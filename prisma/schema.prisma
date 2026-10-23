@@ -1,7 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
 
 generator client {
   provider = "prisma-client"
@@ -22,4 +18,324 @@ enum Gender {
   FEMALE
   OTHER
   PREFER_NOT_TO_SAY
+}
+
+enum LeadStatus {
+  NEW
+  INTERESTED
+  TRIAL_BOOKED
+  CONVERTED
+  LOST
+}
+
+enum Priority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum EnquirySessionStatus {
+  ACTIVE
+  COMPLETED
+  ABANDONED
+}
+
+enum QuestionnaireVersionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum TrialStatus {
+  PENDING
+  CONTACTED
+  CONFIRMED
+  RESCHEDULED
+  DECLINED
+  COMPLETED
+  NO_SHOW
+}
+
+enum InboundMessageStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum OutboundMessageStatus {
+  PENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+model Gym {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  status    GymStatus @default(ACTIVE)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  integrations         WhatsAppIntegration[]
+  customers            Customer[]
+  leads                Lead[]
+  questionnaireVersions QuestionnaireVersion[]
+  enquirySessions      EnquirySession[]
+  membershipPlans      MembershipPlan[]
+  trialRequests        TrialRequest[]
+  activities           ActivityEvent[]
+  inboundMessages      InboundWhatsAppMessage[]
+  outboundMessages     OutboundWhatsAppMessage[]
+}
+
+model WhatsAppIntegration {
+  id                 String   @id @default(cuid())
+  gymId              String
+  phoneNumberId      String   @unique
+  businessAccountId  String?
+  displayPhoneNumber String?
+  encryptedToken     String?
+  isActive            Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  gym              Gym                        @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  inboundMessages  InboundWhatsAppMessage[]
+  outboundMessages OutboundWhatsAppMessage[]
+
+  @@index([gymId, isActive])
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  gymId       String
+  phoneE164   String
+  name        String?
+  age         Int?
+  gender      Gender?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  lead            Lead?
+  enquirySessions EnquirySession[]
+  trialRequests   TrialRequest[]
+  activities      ActivityEvent[]
+
+  @@unique([gymId, phoneE164])
+  @@index([gymId, createdAt])
+}
+
+model Lead {
+  id                   String     @id @default(cuid())
+  gymId                String
+  customerId           String     @unique
+  status               LeadStatus @default(NEW)
+  calculatedPriority   Priority   @default(MEDIUM)
+  priorityOverride     Priority?
+  convertedAt          DateTime?
+  convertedPlanId      String?
+  conversionNotes      String?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  closedAt              DateTime?
+
+  gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  convertedPlan   MembershipPlan?  @relation("LeadConvertedPlan", fields: [convertedPlanId], references: [id], onDelete: SetNull)
+  enquirySessions EnquirySession[]
+  trialRequests   TrialRequest[]
+  activities      ActivityEvent[]
+
+  @@index([gymId, status, updatedAt])
+  @@index([gymId, calculatedPriority])
+  @@index([gymId, convertedAt])
+}
+
+model QuestionnaireVersion {
+  id          String                    @id @default(cuid())
+  gymId       String
+  version     Int
+  status      QuestionnaireVersionStatus @default(DRAFT)
+  config      Json
+  publishedAt DateTime?
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+
+  gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  enquirySessions EnquirySession[]
+
+  @@unique([gymId, version])
+  @@index([gymId, status])
+}
+
+model EnquirySession {
+  id                     String               @id @default(cuid())
+  gymId                  String
+  customerId             String
+  leadId                 String
+  questionnaireVersionId String?
+  status                 EnquirySessionStatus @default(ACTIVE)
+  currentQuestionKey     String?
+  startedAt              DateTime             @default(now())
+  completedAt            DateTime?
+  abandonedAt            DateTime?
+  updatedAt              DateTime             @updatedAt
+
+  gym                 Gym                  @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  customer            Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead                Lead                 @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  questionnaireVersion QuestionnaireVersion? @relation(fields: [questionnaireVersionId], references: [id], onDelete: SetNull)
+  answers             AnswerHistory[]
+  recommendations     RecommendationSnapshot[]
+  trialRequests       TrialRequest[]
+  activities          ActivityEvent[]
+
+  @@index([gymId, customerId, status])
+  @@index([leadId, startedAt])
+}
+
+model AnswerHistory {
+  id          String   @id @default(cuid())
+  sessionId   String
+  questionKey String
+  value       Json
+  revision    Int      @default(1)
+  isCurrent   Boolean  @default(true)
+  answeredAt  DateTime @default(now())
+
+  session EnquirySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, questionKey, revision])
+  @@index([sessionId, questionKey, isCurrent])
+}
+
+model MembershipPlan {
+  id           String   @id @default(cuid())
+  gymId        String
+  name         String
+  description  String?
+  durationDays Int?
+  durationLabel String?
+  price        Decimal  @db.Decimal(10, 2)
+  offerPrice   Decimal? @db.Decimal(10, 2)
+  currency     String   @default("INR")
+  benefits     Json
+  trialOffer   String?
+  isActive     Boolean  @default(true)
+  version      Int      @default(1)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  gym                 Gym                      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  recommendations     RecommendationSnapshot[]
+  convertedLeads      Lead[]                   @relation("LeadConvertedPlan")
+
+  @@index([gymId, isActive, name])
+}
+
+model RecommendationSnapshot {
+  id           String   @id @default(cuid())
+  sessionId    String
+  planId       String?
+  planSnapshot Json
+  reason       String
+  isExactMatch Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  session EnquirySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  plan    MembershipPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId, createdAt])
+}
+
+model TrialRequest {
+  id               String      @id @default(cuid())
+  gymId            String
+  customerId       String
+  leadId           String
+  enquirySessionId String?
+  requestedFor     DateTime
+  status           TrialStatus @default(PENDING)
+  notes            String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  gym      Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  customer Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead     Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  session  EnquirySession?  @relation(fields: [enquirySessionId], references: [id], onDelete: SetNull)
+  activities ActivityEvent[]
+
+  @@index([gymId, status, requestedFor])
+  @@index([leadId, createdAt])
+}
+
+model ActivityEvent {
+  id               String   @id @default(cuid())
+  gymId            String
+  customerId       String?
+  leadId           String?
+  sessionId        String?
+  trialRequestId   String?
+  type             String
+  description      String
+  metadata         Json?
+  createdAt        DateTime @default(now())
+
+  gym          Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  lead         Lead?            @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  session      EnquirySession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  trialRequest TrialRequest?    @relation(fields: [trialRequestId], references: [id], onDelete: SetNull)
+
+  @@index([gymId, createdAt])
+  @@index([leadId, createdAt])
+  @@index([customerId, createdAt])
+}
+
+model InboundWhatsAppMessage {
+  id                String               @id @default(cuid())
+  gymId             String
+  integrationId     String
+  providerMessageId String
+  senderPhoneE164   String
+  providerTimestamp DateTime?
+  receivedAt        DateTime             @default(now())
+  status            InboundMessageStatus @default(RECEIVED)
+  payload           Json
+  processedAt       DateTime?
+  errorMessage      String?
+
+  gym         Gym                 @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  integration WhatsAppIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@unique([integrationId, providerMessageId])
+  @@index([gymId, status, receivedAt])
+  @@index([integrationId, providerTimestamp])
+}
+
+model OutboundWhatsAppMessage {
+  id                String                @id @default(cuid())
+  gymId             String
+  integrationId     String
+  recipientPhoneE164 String
+  providerMessageId String?
+  idempotencyKey    String                @unique
+  content           Json
+  status            OutboundMessageStatus @default(PENDING)
+  attempts          Int                   @default(0)
+  createdAt         DateTime              @default(now())
+  sentAt            DateTime?
+  updatedAt         DateTime              @updatedAt
+  errorMessage      String?
+
+  gym         Gym                 @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  integration WhatsAppIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([gymId, status, createdAt])
+  @@index([integrationId, providerMessageId])
 }
