@@ -1,26 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getGymBySlug } from "@/lib/gym-data";
 import { prisma } from "@/lib/prisma";
 import {
   processInboundMessage,
   normalizePhoneE164,
   type ConversationEngineResult,
 } from "@/lib/conversation";
-
-const ALLOWED_GYM_SLUGS = ["apex-fitness", "pulse-gym", "urban-strength"] as const;
-
-async function resolveTrustedGymBySlug(slug: string) {
-  if (!ALLOWED_GYM_SLUGS.includes(slug as (typeof ALLOWED_GYM_SLUGS)[number])) {
-    throw new Error(`Unauthorized gym selection: "${slug}".`);
-  }
-  const gym = await getGymBySlug(slug);
-  if (!gym || gym.status !== "ACTIVE") {
-    throw new Error(`Gym "${slug}" is not active or not found in database.`);
-  }
-  return gym;
-}
+import { requireActionAuth } from "@/lib/auth";
 
 export interface SimulatorSendMessageResult {
   success: boolean;
@@ -36,7 +23,10 @@ export async function sendSimulatorMessageAction(params: {
 }): Promise<SimulatorSendMessageResult> {
   try {
     const { gymSlug, phone, text, simulateDuplicateMessageId } = params;
-    const gym = await resolveTrustedGymBySlug(gymSlug);
+    const { gym } = await requireActionAuth();
+    if (gymSlug && gymSlug !== gym.slug) {
+      throw new Error(`Unauthorized: You are logged into "${gym.name}" and cannot simulate messages for "${gymSlug}".`);
+    }
 
     const result = await processInboundMessage({
       gymId: gym.id,
@@ -128,7 +118,10 @@ export async function getSimulatorStateAction(params: {
 }): Promise<{ success: boolean; data?: SimulatorStateResult; error?: string }> {
   try {
     const { gymSlug, phone } = params;
-    const gym = await resolveTrustedGymBySlug(gymSlug);
+    const { gym } = await requireActionAuth();
+    if (gymSlug && gymSlug !== gym.slug) {
+      throw new Error(`Unauthorized: You are logged into "${gym.name}" and cannot view state for "${gymSlug}".`);
+    }
     const phoneE164 = normalizePhoneE164(phone);
 
     const customer = await prisma.customer.findUnique({

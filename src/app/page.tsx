@@ -2,6 +2,8 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Suspense } from "react";
+import { requirePageAuth } from "@/lib/auth";
+import { SignOutButton } from "@/components/SignOutButton";
 
 const activeStatuses = ["NEW", "INTERESTED", "TRIAL_BOOKED"] as const;
 
@@ -68,26 +70,7 @@ function MetricCard({
 
 async function DashboardContent() {
   await connection();
-  const gym = await prisma.gym.findUnique({
-    where: { slug: "apex-fitness" },
-    select: { id: true, name: true, status: true },
-  });
-
-  if (!gym || gym.status !== "ACTIVE") {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
-        <div className="max-w-md rounded-2xl border bg-white p-8 text-center">
-          <h1 className="text-xl font-semibold text-zinc-900">
-            Demo gym not found
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600">
-            Confirm that Apex Fitness has been seeded in your development
-            database.
-          </p>
-        </div>
-      </main>
-    );
-  }
+  const { gym, account } = await requirePageAuth("/");
 
   const [
     totalLeads,
@@ -136,7 +119,7 @@ async function DashboardContent() {
             </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">
-                GymFlow · Demo workspace
+                GymFlow · {account.email}
               </p>
               <h1 className="mt-1 text-2xl font-semibold tracking-tight">
                 {gym.name}
@@ -144,7 +127,7 @@ async function DashboardContent() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/leads"
               className="rounded-xl bg-zinc-950 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-700"
@@ -175,6 +158,7 @@ async function DashboardContent() {
             >
               Chatbot simulator
             </Link>
+            <SignOutButton />
           </div>
         </header>
 

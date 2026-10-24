@@ -5,6 +5,10 @@ import type { Prisma } from "../src/generated/prisma/client";
 import { getGymBySlug } from "../src/lib/gym-data";
 import { processInboundMessage } from "../src/lib/conversation/engine";
 import { normalizePhoneE164 } from "../src/lib/conversation/phone";
+import {
+  ensureDraftExistsForGym,
+  publishQuestionnaireInDb,
+} from "../src/lib/chatbot-config";
 
 // Dedicated test phone numbers that won't collide with seed data
 const TEST_PHONES = {
@@ -99,12 +103,21 @@ async function main() {
 
   const gymIds = [apex.id, pulse.id];
 
-  // Capture original demo counts to verify demo data preservation
+  // Initial cleanup to purge test records from previous runs
+  await cleanupTestData(gymIds);
+
+  // Capture pristine demo counts to verify demo data preservation
   const initialApexLeadsCount = await prisma.lead.count({ where: { gymId: apex.id } });
   const initialApexPlansCount = await prisma.membershipPlan.count({ where: { gymId: apex.id } });
 
-  // Initial cleanup
-  await cleanupTestData(gymIds);
+  // Guarantee Apex has a published questionnaire version
+  const publishedApex = await prisma.questionnaireVersion.findFirst({
+    where: { gymId: apex.id, status: "PUBLISHED" },
+  });
+  if (!publishedApex) {
+    await ensureDraftExistsForGym(apex.id, apex.name);
+    await publishQuestionnaireInDb({ gymId: apex.id });
+  }
 
   let tempVersionIdToClean: string | null = null;
 

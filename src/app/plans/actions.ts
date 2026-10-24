@@ -1,25 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getGymBySlug } from "@/lib/gym-data";
 import {
   createMembershipPlanInDb,
   updateMembershipPlanInDb,
   toggleMembershipPlanStatusInDb,
   type SerializedPlan,
 } from "@/lib/plan-mutations";
-
-const DEMO_GYM_SLUG = "apex-fitness";
-
-async function resolveTrustedGym() {
-  const gym = await getGymBySlug(DEMO_GYM_SLUG);
-  if (!gym || gym.status !== "ACTIVE") {
-    throw new Error(
-      `Active demo gym '${DEMO_GYM_SLUG}' not found in the database. Ensure seed has been executed.`
-    );
-  }
-  return gym;
-}
+import { requireActionAuth } from "@/lib/auth";
 
 export interface PlanActionResult {
   success: boolean;
@@ -43,7 +31,7 @@ export async function createPlanAction(payload: {
   isActive?: boolean;
 }): Promise<PlanActionResult> {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await createMembershipPlanInDb({
       gymId: gym.id,
       ...payload,
@@ -91,7 +79,7 @@ export async function updatePlanAction(
   }
 ): Promise<PlanActionResult> {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await updateMembershipPlanInDb({
       gymId: gym.id,
       planId,
@@ -127,7 +115,7 @@ export async function togglePlanStatusAction(
   isActive: boolean
 ): Promise<PlanActionResult> {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await toggleMembershipPlanStatusInDb({
       gymId: gym.id,
       planId,

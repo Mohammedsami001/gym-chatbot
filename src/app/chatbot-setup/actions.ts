@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getGymBySlug } from "@/lib/gym-data";
 import {
   saveDraftQuestionnaireInDb,
   publishQuestionnaireInDb,
@@ -10,17 +9,7 @@ import {
   type SerializedQuestionnaireVersion,
 } from "@/lib/chatbot-config";
 
-const DEMO_GYM_SLUG = "apex-fitness";
-
-async function resolveTrustedGym() {
-  const gym = await getGymBySlug(DEMO_GYM_SLUG);
-  if (!gym || gym.status !== "ACTIVE") {
-    throw new Error(
-      `Active demo gym '${DEMO_GYM_SLUG}' not found in the database. Ensure database is seeded.`
-    );
-  }
-  return gym;
-}
+import { requireActionAuth } from "@/lib/auth";
 
 export interface ChatbotSetupActionResult {
   success: boolean;
@@ -35,7 +24,7 @@ export async function saveDraftAction(
   config: QuestionnaireConfig
 ): Promise<ChatbotSetupActionResult> {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await saveDraftQuestionnaireInDb({
       gymId: gym.id,
       config,
@@ -64,7 +53,7 @@ export async function saveDraftAction(
 
 export async function publishQuestionnaireAction(): Promise<ChatbotSetupActionResult> {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await publishQuestionnaireInDb({
       gymId: gym.id,
     });
@@ -93,7 +82,7 @@ export async function publishQuestionnaireAction(): Promise<ChatbotSetupActionRe
 
 export async function resetDraftToPublishedAction(): Promise<ChatbotSetupActionResult> {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await resetDraftToPublishedInDb({
       gymId: gym.id,
     });

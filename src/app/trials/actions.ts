@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getGymBySlug } from "@/lib/gym-data";
 import {
   markTrialContactedInDb,
   confirmTrialInDb,
@@ -11,17 +10,11 @@ import {
   markTrialNoShowInDb,
 } from "@/lib/trial-mutations";
 
-async function resolveTrustedGym() {
-  const gym = await getGymBySlug("apex-fitness");
-  if (!gym || gym.status !== "ACTIVE") {
-    throw new Error("Demo gym workspace (Apex Fitness) is unavailable.");
-  }
-  return gym;
-}
+import { requireActionAuth } from "@/lib/auth";
 
 export async function markTrialContactedAction(trialId: string) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await markTrialContactedInDb({
       gymId: gym.id,
       trialId,
@@ -42,7 +35,7 @@ export async function markTrialContactedAction(trialId: string) {
     console.error("Failed to mark trial contacted:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while updating the trial request.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while updating the trial request.",
     };
   }
 }
@@ -52,7 +45,7 @@ export async function confirmTrialAction(
   staffConfirmedAvailability: boolean
 ) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await confirmTrialInDb({
       gymId: gym.id,
       trialId,
@@ -74,7 +67,7 @@ export async function confirmTrialAction(
     console.error("Failed to confirm trial:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while confirming the trial request.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while confirming the trial request.",
     };
   }
 }
@@ -85,7 +78,7 @@ export async function rescheduleTrialAction(
   notes?: string
 ) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await rescheduleTrialInDb({
       gymId: gym.id,
       trialId,
@@ -108,14 +101,14 @@ export async function rescheduleTrialAction(
     console.error("Failed to reschedule trial:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while rescheduling the trial request.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while rescheduling the trial request.",
     };
   }
 }
 
 export async function declineTrialAction(trialId: string, reason?: string) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await declineTrialInDb({
       gymId: gym.id,
       trialId,
@@ -137,7 +130,7 @@ export async function declineTrialAction(trialId: string, reason?: string) {
     console.error("Failed to decline trial:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while declining the trial request.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while declining the trial request.",
     };
   }
 }
@@ -147,7 +140,7 @@ export async function markTrialCompletedAction(
   notes?: string
 ) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await markTrialCompletedInDb({
       gymId: gym.id,
       trialId,
@@ -169,14 +162,14 @@ export async function markTrialCompletedAction(
     console.error("Failed to mark trial completed:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while marking the trial completed.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while marking the trial completed.",
     };
   }
 }
 
 export async function markTrialNoShowAction(trialId: string, notes?: string) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await markTrialNoShowInDb({
       gymId: gym.id,
       trialId,
@@ -198,7 +191,7 @@ export async function markTrialNoShowAction(trialId: string, notes?: string) {
     console.error("Failed to mark trial as no-show:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while marking the trial as no-show.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while marking the trial as no-show.",
     };
   }
 }

@@ -88,6 +88,8 @@ model Gym {
   activities            ActivityEvent[]
   inboundMessages       InboundWhatsAppMessage[]
   outboundMessages      OutboundWhatsAppMessage[]
+  account               GymAccount?
+  sessions              DashboardSession[]
 }
 
 model WhatsAppIntegration {
@@ -337,4 +339,40 @@ model OutboundWhatsAppMessage {
 
   @@index([gymId, status, createdAt])
   @@index([integrationId, providerMessageId])
+}
+
+model GymAccount {
+  id                  String             @id @default(cuid())
+  gymId               String             @unique
+  email               String             @unique
+  passwordHash        String
+  failedLoginAttempts Int                @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  gym                 Gym                @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  sessions            DashboardSession[]
+
+  @@index([email])
+  @@index([gymId])
+}
+
+model DashboardSession {
+  id               String     @id @default(cuid())
+  gymAccountId     String
+  gymId            String
+  sessionTokenHash String     @unique
+  expiresAt        DateTime
+  lastActiveAt     DateTime   @default(now())
+  userAgent        String?
+  ipAddress        String?
+  createdAt        DateTime   @default(now())
+
+  account          GymAccount @relation(fields: [gymAccountId], references: [id], onDelete: Cascade)
+  gym              Gym        @relation(fields: [gymId], references: [id], onDelete: Cascade)
+
+  @@index([sessionTokenHash])
+  @@index([gymId, expiresAt])
 }

@@ -2,10 +2,11 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { Suspense } from "react";
 import {
-  getGymBySlug,
   listAllMembershipPlansForGym,
   getMembershipPlanMetricsForGym,
 } from "@/lib/gym-data";
+import { requirePageAuth } from "@/lib/auth";
+import { SignOutButton } from "@/components/SignOutButton";
 import { serializePlan } from "@/lib/plan-mutations";
 import { PlansManager } from "./PlansManager";
 import PlansLoading from "./loading";
@@ -32,29 +33,7 @@ function MetricCard({
 
 async function PlansContent() {
   await connection();
-
-  const gym = await getGymBySlug("apex-fitness");
-
-  if (!gym || gym.status !== "ACTIVE") {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
-        <div className="max-w-md rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-xs">
-          <h1 className="text-xl font-semibold text-zinc-900">
-            Demo gym not found
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600">
-            Confirm that Apex Fitness has been seeded in your development database.
-          </p>
-          <Link
-            href="/"
-            className="mt-6 inline-block rounded-xl bg-zinc-950 px-4 py-2 text-sm font-medium text-white"
-          >
-            Return to Dashboard
-          </Link>
-        </div>
-      </main>
-    );
-  }
+  const { gym } = await requirePageAuth("/plans");
 
   const [rawPlans, metrics] = await Promise.all([
     listAllMembershipPlansForGym(gym.id),
@@ -131,6 +110,7 @@ async function PlansContent() {
               >
                 ← Back to dashboard
               </Link>
+              <SignOutButton />
             </div>
           </div>
 

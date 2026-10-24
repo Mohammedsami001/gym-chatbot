@@ -42,8 +42,14 @@ import {
 export async function processInboundMessage(
   payload: InboundMessagePayload
 ): Promise<ConversationEngineResult> {
-  const { gymId, fromPhone, text, providerMessageId, providerTimestamp } =
-    payload;
+  const {
+    gymId,
+    fromPhone,
+    text,
+    providerMessageId,
+    providerTimestamp,
+    integrationId,
+  } = payload;
 
   if (!gymId) {
     throw new Error("gymId is required to process conversation.");
@@ -69,6 +75,7 @@ export async function processInboundMessage(
     inboundText: text,
     providerMessageId,
     providerTimestamp,
+    integrationId,
   });
 
   if (inboundCheck.isDuplicate && inboundCheck.cachedResult) {

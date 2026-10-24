@@ -2,6 +2,7 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { hashPassword } from "../src/lib/auth/password";
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -156,6 +157,21 @@ async function main() {
     });
 
     console.log(`Seeding ${gym.name}...`);
+
+    // Provision default owner login for demo gym
+    const demoEmail = `owner@${gym.slug.replace("-", "")}.com`;
+    const defaultPassword = `${gym.name.replace(/\s+/g, "")}Owner@2026!`;
+    const passwordHash = await hashPassword(defaultPassword);
+
+    await prisma.gymAccount.upsert({
+      where: { gymId: gym.id },
+      update: { email: demoEmail },
+      create: {
+        gymId: gym.id,
+        email: demoEmail,
+        passwordHash,
+      },
+    });
 
     const plans = [];
 

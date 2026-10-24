@@ -44,6 +44,7 @@ export async function checkAndRecordInboundMessage(params: {
   inboundText: string;
   providerMessageId?: string;
   providerTimestamp?: Date | string;
+  integrationId?: string;
   txOrPrisma?: Prisma.TransactionClient | typeof prisma;
 }): Promise<InboundCheckResult> {
   const {
@@ -52,10 +53,15 @@ export async function checkAndRecordInboundMessage(params: {
     inboundText,
     providerMessageId,
     providerTimestamp,
+    integrationId,
     txOrPrisma = prisma,
   } = params;
 
-  const integration = await getOrCreateDefaultIntegration(gymId, txOrPrisma);
+  const integration = integrationId
+    ? await txOrPrisma.whatsAppIntegration.findUniqueOrThrow({
+        where: { id: integrationId },
+      })
+    : await getOrCreateDefaultIntegration(gymId, txOrPrisma);
   const msgId =
     providerMessageId ||
     `sim_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;

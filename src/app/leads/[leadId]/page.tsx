@@ -2,11 +2,11 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { Suspense } from "react";
 import {
-  getGymBySlug,
   findLeadForGym,
   extractFitnessGoal,
   listMembershipPlansForGym,
 } from "@/lib/gym-data";
+import { requirePageAuth } from "@/lib/auth";
 import {
   LeadDetailClient,
   type SerializedLeadDetail,
@@ -22,29 +22,7 @@ interface LeadDetailProps {
 async function LeadDetailContent({ params }: LeadDetailProps) {
   await connection();
   const { leadId } = await params;
-
-  const gym = await getGymBySlug("apex-fitness");
-
-  if (!gym || gym.status !== "ACTIVE") {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
-        <div className="max-w-md rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-sm">
-          <h1 className="text-xl font-semibold text-zinc-900">
-            Demo gym not found
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600">
-            Confirm that Apex Fitness has been seeded in your development database.
-          </p>
-          <Link
-            href="/leads"
-            className="mt-5 inline-block rounded-xl bg-zinc-950 px-4 py-2 text-sm font-medium text-white"
-          >
-            Back to leads
-          </Link>
-        </div>
-      </main>
-    );
-  }
+  const { gym } = await requirePageAuth(`/leads/${leadId}`);
 
   // Tenant-scoped lead lookup and active membership plans
   const [lead, activePlans] = await Promise.all([

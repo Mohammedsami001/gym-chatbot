@@ -466,6 +466,9 @@ async function main() {
     await resetGymVersions(apex.id);
     await resetGymVersions(pulse.id);
     await ensureDraftExistsForGym(apex.id, apex.name);
+    await publishQuestionnaireInDb({ gymId: apex.id });
+    await ensureDraftExistsForGym(pulse.id, pulse.name);
+    await publishQuestionnaireInDb({ gymId: pulse.id });
     await prisma.$disconnect();
   }
 }

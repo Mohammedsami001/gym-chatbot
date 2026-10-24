@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getGymBySlug } from "@/lib/gym-data";
 import {
   updateLeadStatusInDb,
   updatePriorityOverrideInDb,
@@ -10,16 +9,7 @@ import {
 } from "@/lib/lead-mutations";
 import type { LeadStatus, Priority } from "@/generated/prisma/client";
 
-/**
- * Helper to resolve the trusted server-side demo gym (Apex Fitness).
- */
-async function resolveTrustedGym() {
-  const gym = await getGymBySlug("apex-fitness");
-  if (!gym || gym.status !== "ACTIVE") {
-    throw new Error("Demo gym workspace (Apex Fitness) is unavailable.");
-  }
-  return gym;
-}
+import { requireActionAuth } from "@/lib/auth";
 
 /**
  * Server Action: Update lead status
@@ -30,7 +20,7 @@ export async function updateLeadStatusAction(
   lostReason?: string
 ) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await updateLeadStatusInDb({
       gymId: gym.id,
       leadId,
@@ -53,7 +43,7 @@ export async function updateLeadStatusAction(
     console.error("Failed to update lead status:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while updating the lead status.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while updating the lead status.",
     };
   }
 }
@@ -66,7 +56,7 @@ export async function updatePriorityOverrideAction(
   priority: Priority | null
 ) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await updatePriorityOverrideInDb({
       gymId: gym.id,
       leadId,
@@ -88,7 +78,7 @@ export async function updatePriorityOverrideAction(
     console.error("Failed to update priority override:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while updating the priority override.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while updating the priority override.",
     };
   }
 }
@@ -103,7 +93,7 @@ export async function recordLeadConversionAction(
   notes?: string
 ) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await recordLeadConversionInDb({
       gymId: gym.id,
       leadId,
@@ -127,7 +117,7 @@ export async function recordLeadConversionAction(
     console.error("Failed to record lead conversion:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while recording the conversion.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while recording the conversion.",
     };
   }
 }
@@ -137,7 +127,7 @@ export async function recordLeadConversionAction(
  */
 export async function reopenLeadAction(leadId: string) {
   try {
-    const gym = await resolveTrustedGym();
+    const { gym } = await requireActionAuth();
     const result = await reopenLeadInDb({
       gymId: gym.id,
       leadId,
@@ -158,7 +148,7 @@ export async function reopenLeadAction(leadId: string) {
     console.error("Failed to reopen lead:", error);
     return {
       success: false,
-      error: "An unexpected error occurred while reopening the lead.",
+      error: error instanceof Error ? error.message : "An unexpected error occurred while reopening the lead.",
     };
   }
 }

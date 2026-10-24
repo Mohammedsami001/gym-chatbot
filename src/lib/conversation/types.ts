@@ -14,6 +14,7 @@ export interface InboundMessagePayload {
   providerMessageId?: string;
   providerTimestamp?: Date | string;
   idempotencyKey?: string;
+  integrationId?: string;
 }
 
 export interface OutboundMessage {

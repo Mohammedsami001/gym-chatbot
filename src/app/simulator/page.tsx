@@ -1,29 +1,17 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { requirePageAuth } from "@/lib/auth";
 import { ChatbotSimulator } from "./ChatbotSimulator";
 
 async function SimulatorContent() {
   await connection();
-
-  const gyms = await prisma.gym.findMany({
-    where: {
-      slug: { in: ["apex-fitness", "pulse-gym", "urban-strength"] },
-      status: "ACTIVE",
-    },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-    },
-    orderBy: { name: "asc" },
-  });
+  const { gym } = await requirePageAuth("/simulator");
 
   return (
     <main className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-emerald-500 selection:text-black">
       <ChatbotSimulator
-        gyms={gyms}
-        defaultGymSlug="apex-fitness"
+        gyms={[gym]}
+        defaultGymSlug={gym.slug}
         defaultPhone="+15550009999"
       />
     </main>
