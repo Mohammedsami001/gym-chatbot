@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -79,16 +78,16 @@ model Gym {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  integrations         WhatsAppIntegration[]
-  customers            Customer[]
-  leads                Lead[]
+  integrations          WhatsAppIntegration[]
+  customers             Customer[]
+  leads                 Lead[]
   questionnaireVersions QuestionnaireVersion[]
-  enquirySessions      EnquirySession[]
-  membershipPlans      MembershipPlan[]
-  trialRequests        TrialRequest[]
-  activities           ActivityEvent[]
-  inboundMessages      InboundWhatsAppMessage[]
-  outboundMessages     OutboundWhatsAppMessage[]
+  enquirySessions       EnquirySession[]
+  membershipPlans       MembershipPlan[]
+  trialRequests         TrialRequest[]
+  activities            ActivityEvent[]
+  inboundMessages       InboundWhatsAppMessage[]
+  outboundMessages      OutboundWhatsAppMessage[]
 }
 
 model WhatsAppIntegration {
@@ -98,11 +97,11 @@ model WhatsAppIntegration {
   businessAccountId  String?
   displayPhoneNumber String?
   encryptedToken     String?
-  isActive            Boolean  @default(false)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  isActive           Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  gym              Gym                        @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  gym              Gym                       @relation(fields: [gymId], references: [id], onDelete: Cascade)
   inboundMessages  InboundWhatsAppMessage[]
   outboundMessages OutboundWhatsAppMessage[]
 
@@ -110,14 +109,14 @@ model WhatsAppIntegration {
 }
 
 model Customer {
-  id          String   @id @default(cuid())
-  gymId       String
-  phoneE164   String
-  name        String?
-  age         Int?
-  gender      Gender?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(cuid())
+  gymId     String
+  phoneE164 String
+  name      String?
+  age       Int?
+  gender    Gender?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
   lead            Lead?
@@ -130,18 +129,18 @@ model Customer {
 }
 
 model Lead {
-  id                   String     @id @default(cuid())
-  gymId                String
-  customerId           String     @unique
-  status               LeadStatus @default(NEW)
-  calculatedPriority   Priority   @default(MEDIUM)
-  priorityOverride     Priority?
-  convertedAt          DateTime?
-  convertedPlanId      String?
-  conversionNotes      String?
-  createdAt            DateTime   @default(now())
-  updatedAt            DateTime   @updatedAt
-  closedAt              DateTime?
+  id                 String     @id @default(cuid())
+  gymId              String
+  customerId         String     @unique
+  status             LeadStatus @default(NEW)
+  calculatedPriority Priority   @default(MEDIUM)
+  priorityOverride   Priority?
+  convertedAt        DateTime?
+  convertedPlanId    String?
+  conversionNotes    String?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+  closedAt           DateTime?
 
   gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
   customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -156,14 +155,14 @@ model Lead {
 }
 
 model QuestionnaireVersion {
-  id          String                    @id @default(cuid())
+  id          String                     @id @default(cuid())
   gymId       String
   version     Int
   status      QuestionnaireVersionStatus @default(DRAFT)
   config      Json
   publishedAt DateTime?
-  createdAt   DateTime                  @default(now())
-  updatedAt   DateTime                  @updatedAt
+  createdAt   DateTime                   @default(now())
+  updatedAt   DateTime                   @updatedAt
 
   gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
   enquirySessions EnquirySession[]
@@ -185,14 +184,14 @@ model EnquirySession {
   abandonedAt            DateTime?
   updatedAt              DateTime             @updatedAt
 
-  gym                 Gym                  @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  customer            Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  lead                Lead                 @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  questionnaireVersion QuestionnaireVersion? @relation(fields: [questionnaireVersionId], references: [id], onDelete: SetNull)
-  answers             AnswerHistory[]
-  recommendations     RecommendationSnapshot[]
-  trialRequests       TrialRequest[]
-  activities          ActivityEvent[]
+  gym                  Gym                      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  customer             Customer                 @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead                 Lead                     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  questionnaireVersion QuestionnaireVersion?    @relation(fields: [questionnaireVersionId], references: [id], onDelete: SetNull)
+  answers              AnswerHistory[]
+  recommendations      RecommendationSnapshot[]
+  trialRequests        TrialRequest[]
+  activities           ActivityEvent[]
 
   @@index([gymId, customerId, status])
   @@index([leadId, startedAt])
@@ -214,25 +213,25 @@ model AnswerHistory {
 }
 
 model MembershipPlan {
-  id           String   @id @default(cuid())
-  gymId        String
-  name         String
-  description  String?
-  durationDays Int?
+  id            String   @id @default(cuid())
+  gymId         String
+  name          String
+  description   String?
+  durationDays  Int?
   durationLabel String?
-  price        Decimal  @db.Decimal(10, 2)
-  offerPrice   Decimal? @db.Decimal(10, 2)
-  currency     String   @default("INR")
-  benefits     Json
-  trialOffer   String?
-  isActive     Boolean  @default(true)
-  version      Int      @default(1)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  price         Decimal  @db.Decimal(10, 2)
+  offerPrice    Decimal? @db.Decimal(10, 2)
+  currency      String   @default("INR")
+  benefits      Json
+  trialOffer    String?
+  isActive      Boolean  @default(true)
+  version       Int      @default(1)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  gym                 Gym                      @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  recommendations     RecommendationSnapshot[]
-  convertedLeads      Lead[]                   @relation("LeadConvertedPlan")
+  gym             Gym                      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  recommendations RecommendationSnapshot[]
+  convertedLeads  Lead[]                   @relation("LeadConvertedPlan")
 
   @@index([gymId, isActive, name])
 }
@@ -246,7 +245,7 @@ model RecommendationSnapshot {
   isExactMatch Boolean  @default(false)
   createdAt    DateTime @default(now())
 
-  session EnquirySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session EnquirySession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   plan    MembershipPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
 
   @@index([sessionId, createdAt])
@@ -264,10 +263,10 @@ model TrialRequest {
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
-  gym      Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  customer Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  lead     Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  session  EnquirySession?  @relation(fields: [enquirySessionId], references: [id], onDelete: SetNull)
+  gym        Gym             @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  customer   Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  lead       Lead            @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  session    EnquirySession? @relation(fields: [enquirySessionId], references: [id], onDelete: SetNull)
   activities ActivityEvent[]
 
   @@index([gymId, status, requestedFor])
@@ -275,22 +274,22 @@ model TrialRequest {
 }
 
 model ActivityEvent {
-  id               String   @id @default(cuid())
-  gymId            String
-  customerId       String?
-  leadId           String?
-  sessionId        String?
-  trialRequestId   String?
-  type             String
-  description      String
-  metadata         Json?
-  createdAt        DateTime @default(now())
+  id             String   @id @default(cuid())
+  gymId          String
+  customerId     String?
+  leadId         String?
+  sessionId      String?
+  trialRequestId String?
+  type           String
+  description    String
+  metadata       Json?
+  createdAt      DateTime @default(now())
 
-  gym          Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  lead         Lead?            @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  session      EnquirySession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
-  trialRequest TrialRequest?    @relation(fields: [trialRequestId], references: [id], onDelete: SetNull)
+  gym          Gym             @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  customer     Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  lead         Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  session      EnquirySession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  trialRequest TrialRequest?   @relation(fields: [trialRequestId], references: [id], onDelete: SetNull)
 
   @@index([gymId, createdAt])
   @@index([leadId, createdAt])
@@ -319,19 +318,19 @@ model InboundWhatsAppMessage {
 }
 
 model OutboundWhatsAppMessage {
-  id                String                @id @default(cuid())
-  gymId             String
-  integrationId     String
+  id                 String                @id @default(cuid())
+  gymId              String
+  integrationId      String
   recipientPhoneE164 String
-  providerMessageId String?
-  idempotencyKey    String                @unique
-  content           Json
-  status            OutboundMessageStatus @default(PENDING)
-  attempts          Int                   @default(0)
-  createdAt         DateTime              @default(now())
-  sentAt            DateTime?
-  updatedAt         DateTime              @updatedAt
-  errorMessage      String?
+  providerMessageId  String?
+  idempotencyKey     String                @unique
+  content            Json
+  status             OutboundMessageStatus @default(PENDING)
+  attempts           Int                   @default(0)
+  createdAt          DateTime              @default(now())
+  sentAt             DateTime?
+  updatedAt          DateTime              @updatedAt
+  errorMessage       String?
 
   gym         Gym                 @relation(fields: [gymId], references: [id], onDelete: Cascade)
   integration WhatsAppIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
