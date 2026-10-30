@@ -77,6 +77,45 @@ export async function getLeadMetricsForGym(gymId: string) {
   };
 }
 
+export interface SidebarMetrics {
+  activeLeadsCount: number;
+  pendingTrialsCount: number;
+  isWhatsAppConnected: boolean;
+}
+
+export async function getSidebarMetricsForGym(
+  gymId: string
+): Promise<SidebarMetrics> {
+  const [activeLeadsCount, pendingTrialsCount, activeIntegration] =
+    await Promise.all([
+      prisma.lead.count({
+        where: {
+          gymId,
+          status: { in: ["NEW", "INTERESTED", "TRIAL_BOOKED"] },
+        },
+      }),
+      prisma.trialRequest.count({
+        where: {
+          gymId,
+          status: "PENDING",
+        },
+      }),
+      prisma.whatsAppIntegration.findFirst({
+        where: {
+          gymId,
+          isActive: true,
+        },
+        select: { id: true },
+      }),
+    ]);
+
+  return {
+    activeLeadsCount,
+    pendingTrialsCount,
+    isWhatsAppConnected: !!activeIntegration,
+  };
+}
+
 export function extractFitnessGoal(session?: {
   answers?: Array<{ questionKey: string; value: unknown }>;
 } | null): string {
