@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import {
   listAllMembershipPlansForGym,
   getMembershipPlanMetricsForGym,
+  getSidebarMetricsForGym,
 } from "@/lib/gym-data";
 import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
@@ -45,15 +46,22 @@ async function PlansContent() {
   await connection();
   const { gym, account } = await requirePageAuth("/plans");
 
-  const [rawPlans, metrics] = await Promise.all([
+  const [rawPlans, metrics, sidebarMetrics] = await Promise.all([
     listAllMembershipPlansForGym(gym.id),
     getMembershipPlanMetricsForGym(gym.id),
+    getSidebarMetricsForGym(gym.id),
   ]);
 
   const serializedPlans = rawPlans.map(serializePlan);
 
   return (
-    <DashboardShell gym={gym} userEmail={account?.email}>
+    <DashboardShell
+      gym={gym}
+      userEmail={account?.email}
+      pendingTrialsCount={sidebarMetrics.pendingTrialsCount}
+      activeLeadsCount={sidebarMetrics.activeLeadsCount}
+      isWhatsAppConnected={sidebarMetrics.isWhatsAppConnected}
+    >
       <div className="space-y-6">
         {/* Page Title & Controls */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

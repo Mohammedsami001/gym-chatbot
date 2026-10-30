@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import {
   listTrialRequestsForGym,
   getTrialMetricsForGym,
+  getSidebarMetricsForGym,
 } from "@/lib/gym-data";
 import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
@@ -75,9 +76,10 @@ async function TrialsContent() {
   await connection();
   const { gym, account } = await requirePageAuth("/trials");
 
-  const [trialsData, metrics] = await Promise.all([
+  const [trialsData, metrics, sidebarMetrics] = await Promise.all([
     listTrialRequestsForGym(gym.id),
     getTrialMetricsForGym(gym.id),
+    getSidebarMetricsForGym(gym.id),
   ]);
 
   // Serialize trials safely for Client Component
@@ -129,7 +131,9 @@ async function TrialsContent() {
     <DashboardShell
       gym={gym}
       userEmail={account?.email}
-      pendingTrialsCount={metrics.pendingTrials}
+      pendingTrialsCount={sidebarMetrics.pendingTrialsCount}
+      activeLeadsCount={sidebarMetrics.activeLeadsCount}
+      isWhatsAppConnected={sidebarMetrics.isWhatsAppConnected}
     >
       <div className="space-y-6">
         {/* Page Title & Controls */}

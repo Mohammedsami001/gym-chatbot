@@ -9,6 +9,7 @@ interface DashboardHeaderProps {
   gymName: string;
   gymSlug: string;
   userEmail?: string;
+  isWhatsAppConnected?: boolean;
   onOpenMobileMenu: () => void;
 }
 
@@ -24,6 +25,7 @@ const pageTitles: Record<string, { title: string; category: string }> = {
 export function DashboardHeader({
   gymName,
   userEmail,
+  isWhatsAppConnected = false,
   onOpenMobileMenu,
 }: DashboardHeaderProps) {
   const pathname = usePathname();
@@ -89,8 +91,16 @@ export function DashboardHeader({
 
         {/* Status Indicator */}
         <div className="hidden lg:flex items-center gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-600">
-          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-zinc-700 font-semibold">WhatsApp Cloud API</span>
+          <span
+            className={`h-2 w-2 rounded-full ${
+              isWhatsAppConnected
+                ? "bg-emerald-500 animate-pulse"
+                : "bg-amber-500"
+            }`}
+          />
+          <span className="text-zinc-700 font-semibold">
+            {isWhatsAppConnected ? "WhatsApp: Connected" : "WhatsApp: Setup Pending"}
+          </span>
         </div>
 
         {/* User Email chip */}

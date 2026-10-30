@@ -116,6 +116,7 @@ async function DashboardContent() {
     recentLeads,
     activePlans,
     statusCountsRaw,
+    activeIntegration,
   ] = await Promise.all([
     prisma.lead.count({ where: { gymId: gym.id } }),
     prisma.lead.count({
@@ -144,7 +145,13 @@ async function DashboardContent() {
       where: { gymId: gym.id },
       _count: { _all: true },
     }),
+    prisma.whatsAppIntegration.findFirst({
+      where: { gymId: gym.id, isActive: true },
+      select: { id: true },
+    }),
   ]);
+
+  const isWhatsAppConnected = Boolean(activeIntegration);
 
   const conversionRate =
     totalLeads === 0 ? 0 : Math.round((convertedLeads / totalLeads) * 100);
@@ -167,6 +174,7 @@ async function DashboardContent() {
       userEmail={account.email}
       pendingTrialsCount={pendingTrials}
       activeLeadsCount={activeLeads}
+      isWhatsAppConnected={isWhatsAppConnected}
     >
       <div className="space-y-8">
         {/* Top Welcome Banner */}
@@ -500,17 +508,26 @@ async function DashboardContent() {
                 <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                   Integration Status
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-600/20">
-                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                  Verified
-                </span>
+                {isWhatsAppConnected ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-600/20">
+                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    Verified & Live
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-600/20">
+                    <Clock className="h-3 w-3 text-amber-600" />
+                    Setup Required
+                  </span>
+                )}
               </div>
 
               <h4 className="mt-2 text-sm font-bold text-zinc-900">
                 Meta WhatsApp Cloud API
               </h4>
               <p className="mt-1 text-xs text-zinc-500 leading-relaxed">
-                Webhook listener active at <code className="font-mono text-zinc-700 bg-zinc-100 px-1 py-0.5 rounded text-[10px]">/api/webhook/whatsapp</code> with HMAC-SHA256 signature verification.
+                {isWhatsAppConnected
+                  ? "Webhook listener active at /api/webhook/whatsapp with HMAC-SHA256 signature verification. Responses sending in real time."
+                  : "No active WhatsApp phone number linked to this gym. Inbound webhook events are dropped until an active integration is registered."}
               </p>
 
               <div className="mt-4 pt-4 border-t border-zinc-100 flex items-center justify-between">

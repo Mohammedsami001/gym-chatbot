@@ -14,6 +14,7 @@ interface DashboardShellProps {
   userEmail?: string;
   pendingTrialsCount?: number;
   activeLeadsCount?: number;
+  isWhatsAppConnected?: boolean;
   children: React.ReactNode;
 }
 
@@ -22,18 +23,20 @@ export function DashboardShell({
   userEmail,
   pendingTrialsCount = 0,
   activeLeadsCount = 0,
+  isWhatsAppConnected = false,
   children,
 }: DashboardShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
     <div className="flex min-h-screen bg-zinc-50/70 text-zinc-900 antialiased">
-      {/* Sidebar (Desktop static, Mobile slide-over drawer) */}
+      {/* Sidebar (Desktop sticky, Mobile slide-over drawer) */}
       <Sidebar
         gym={gym}
         userEmail={userEmail}
         pendingTrialsCount={pendingTrialsCount}
         activeLeadsCount={activeLeadsCount}
+        isWhatsAppConnected={isWhatsAppConnected}
         isOpen={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
       />
@@ -44,6 +47,7 @@ export function DashboardShell({
           gymName={gym.name}
           gymSlug={gym.slug}
           userEmail={userEmail}
+          isWhatsAppConnected={isWhatsAppConnected}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
@@ -54,3 +58,4 @@ export function DashboardShell({
     </div>
   );
 }
+

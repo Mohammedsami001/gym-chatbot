@@ -5,6 +5,7 @@ import {
   findLeadForGym,
   extractFitnessGoal,
   listMembershipPlansForGym,
+  getSidebarMetricsForGym,
 } from "@/lib/gym-data";
 import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
@@ -25,15 +26,22 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
   const { leadId } = await params;
   const { gym, account } = await requirePageAuth(`/leads/${leadId}`);
 
-  // Tenant-scoped lead lookup and active membership plans
-  const [lead, activePlans] = await Promise.all([
+  // Tenant-scoped lead lookup, active membership plans, and sidebar badge counts
+  const [lead, activePlans, sidebarMetrics] = await Promise.all([
     findLeadForGym(gym.id, leadId),
     listMembershipPlansForGym(gym.id),
+    getSidebarMetricsForGym(gym.id),
   ]);
 
   if (!lead) {
     return (
-      <DashboardShell gym={gym} userEmail={account?.email}>
+      <DashboardShell
+        gym={gym}
+        userEmail={account?.email}
+        pendingTrialsCount={sidebarMetrics.pendingTrialsCount}
+        activeLeadsCount={sidebarMetrics.activeLeadsCount}
+        isWhatsAppConnected={sidebarMetrics.isWhatsAppConnected}
+      >
         <div className="flex min-h-[400px] items-center justify-center p-6">
           <div className="max-w-md rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-xs">
             <h1 className="text-lg font-bold text-zinc-900">
@@ -127,7 +135,13 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
   }));
 
   return (
-    <DashboardShell gym={gym} userEmail={account?.email}>
+    <DashboardShell
+      gym={gym}
+      userEmail={account?.email}
+      pendingTrialsCount={sidebarMetrics.pendingTrialsCount}
+      activeLeadsCount={sidebarMetrics.activeLeadsCount}
+      isWhatsAppConnected={sidebarMetrics.isWhatsAppConnected}
+    >
       <LeadDetailClient
         lead={serializedLead}
         activePlans={serializedPlans}

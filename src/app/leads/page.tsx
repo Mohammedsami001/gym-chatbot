@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import {
   listLeadsForGym,
   getLeadMetricsForGym,
+  getSidebarMetricsForGym,
   extractFitnessGoal,
 } from "@/lib/gym-data";
 import { requirePageAuth } from "@/lib/auth";
@@ -67,10 +68,12 @@ async function LeadsContent() {
 
   let leadsData;
   let metrics;
+  let sidebarMetrics;
   try {
-    [leadsData, metrics] = await Promise.all([
+    [leadsData, metrics, sidebarMetrics] = await Promise.all([
       listLeadsForGym(gym.id),
       getLeadMetricsForGym(gym.id),
+      getSidebarMetricsForGym(gym.id),
     ]);
   } catch (error) {
     console.error("Failed to load leads for gym:", error);
@@ -125,8 +128,9 @@ async function LeadsContent() {
     <DashboardShell
       gym={gym}
       userEmail={account?.email}
-      pendingTrialsCount={metrics.pendingTrials}
-      activeLeadsCount={metrics.activeLeads}
+      pendingTrialsCount={sidebarMetrics.pendingTrialsCount}
+      activeLeadsCount={sidebarMetrics.activeLeadsCount}
+      isWhatsAppConnected={sidebarMetrics.isWhatsAppConnected}
     >
       <div className="space-y-6">
         {/* Page Title & Controls */}

@@ -27,6 +27,7 @@ interface SidebarProps {
   userEmail?: string;
   pendingTrialsCount?: number;
   activeLeadsCount?: number;
+  isWhatsAppConnected?: boolean;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -45,6 +46,7 @@ export function Sidebar({
   userEmail,
   pendingTrialsCount = 0,
   activeLeadsCount = 0,
+  isWhatsAppConnected = false,
   isOpen,
   onClose,
 }: SidebarProps) {
@@ -63,7 +65,7 @@ export function Sidebar({
       href: "/leads",
       icon: Users,
       badge: activeLeadsCount > 0 ? activeLeadsCount : undefined,
-      badgeColor: "bg-blue-100 text-blue-700",
+      badgeColor: "bg-blue-100 text-blue-700 font-semibold",
     },
     {
       name: "Trial Requests",
@@ -114,14 +116,14 @@ export function Sidebar({
         />
       )}
 
-      {/* Sidebar Panel */}
+      {/* Sidebar Panel: Sticky on desktop so it never disappears on long pages, slide-over on mobile */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-zinc-200/90 bg-white transition-transform duration-300 ease-in-out lg:static lg:w-64 xl:w-72 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-72 flex-col border-r border-zinc-200/90 bg-white transition-transform duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:w-64 xl:w-72 lg:translate-x-0 ${
           isOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
         }`}
       >
         {/* Gym Brand Header */}
-        <div className="flex h-20 items-center justify-between border-b border-zinc-100 px-6">
+        <div className="flex h-20 shrink-0 items-center justify-between border-b border-zinc-100 px-6">
           <Link
             href="/"
             className="flex items-center gap-3.5 focus:outline-none"
@@ -157,7 +159,7 @@ export function Sidebar({
         </div>
 
         {/* Gym Workspace Pill */}
-        <div className="px-4 pt-4 pb-2">
+        <div className="shrink-0 px-4 pt-4 pb-2">
           <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -275,32 +277,50 @@ export function Sidebar({
             </div>
           </div>
 
-          {/* WhatsApp Status Widget */}
+          {/* WhatsApp Status Widget: Reflects accurate connected vs disconnected state */}
           <div className="rounded-xl border border-zinc-200/80 bg-linear-to-b from-zinc-50 to-white p-3.5 shadow-2xs">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
-                <Radio className="h-3.5 w-3.5 text-emerald-500 animate-pulse" />
+                <Radio
+                  className={`h-3.5 w-3.5 ${
+                    isWhatsAppConnected
+                      ? "text-emerald-500 animate-pulse"
+                      : "text-amber-500"
+                  }`}
+                />
                 WhatsApp Cloud API
               </div>
-              <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
-                v22.0
+              <span
+                className={`text-[10px] font-bold uppercase tracking-wider rounded px-1.5 py-0.5 ${
+                  isWhatsAppConnected
+                    ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20"
+                    : "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20"
+                }`}
+              >
+                {isWhatsAppConnected ? "Connected" : "Not Linked"}
               </span>
             </div>
             <p className="mt-1.5 text-[11px] text-zinc-500 leading-relaxed">
-              Inbound webhooks and outbound messaging operational.
+              {isWhatsAppConnected
+                ? "Inbound webhooks and outbound messaging operational."
+                : "No active phone number linked. Inbound messages will be ignored until connected."}
             </p>
             <Link
               href="/simulator"
               onClick={onClose}
-              className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800"
+              className={`mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold ${
+                isWhatsAppConnected
+                  ? "text-emerald-700 hover:text-emerald-800"
+                  : "text-amber-800 hover:text-amber-900"
+              }`}
             >
-              Test conversation flow <ExternalLink className="h-3 w-3" />
+              Test with Simulator <ExternalLink className="h-3 w-3" />
             </Link>
           </div>
         </nav>
 
         {/* Footer User Profile & Logout */}
-        <div className="border-t border-zinc-200/80 bg-zinc-50/50 p-4">
+        <div className="shrink-0 border-t border-zinc-200/80 bg-zinc-50/50 p-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-xs font-bold text-white shadow-xs">
