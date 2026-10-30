@@ -7,6 +7,7 @@ import {
   listMembershipPlansForGym,
 } from "@/lib/gym-data";
 import { requirePageAuth } from "@/lib/auth";
+import { DashboardShell } from "@/components/dashboard";
 import {
   LeadDetailClient,
   type SerializedLeadDetail,
@@ -22,7 +23,7 @@ interface LeadDetailProps {
 async function LeadDetailContent({ params }: LeadDetailProps) {
   await connection();
   const { leadId } = await params;
-  const { gym } = await requirePageAuth(`/leads/${leadId}`);
+  const { gym, account } = await requirePageAuth(`/leads/${leadId}`);
 
   // Tenant-scoped lead lookup and active membership plans
   const [lead, activePlans] = await Promise.all([
@@ -32,40 +33,26 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
 
   if (!lead) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-6">
-        <div className="max-w-md rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500">
-            <svg
-              className="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-          </div>
-          <h1 className="mt-4 text-xl font-semibold text-zinc-900">
-            Lead not found
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600">
-            The requested lead does not exist in this gym workspace or access was restricted.
-          </p>
-          <div className="mt-6">
-            <Link
-              href="/leads"
-              className="rounded-xl bg-zinc-950 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800"
-            >
-              ← Back to Leads
-            </Link>
+      <DashboardShell gym={gym} userEmail={account?.email}>
+        <div className="flex min-h-[400px] items-center justify-center p-6">
+          <div className="max-w-md rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-xs">
+            <h1 className="text-lg font-bold text-zinc-900">
+              Lead not found
+            </h1>
+            <p className="mt-2 text-sm text-zinc-600">
+              The requested lead does not exist in this gym workspace or access was restricted.
+            </p>
+            <div className="mt-6">
+              <Link
+                href="/leads"
+                className="rounded-xl bg-zinc-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800"
+              >
+                ← Back to Leads
+              </Link>
+            </div>
           </div>
         </div>
-      </main>
+      </DashboardShell>
     );
   }
 
@@ -140,18 +127,13 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
   }));
 
   return (
-    <main className="min-h-screen bg-zinc-50 text-zinc-900">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
-        <LeadDetailClient
-          lead={serializedLead}
-          activePlans={serializedPlans}
-          gymName={gym.name}
-        />
-        <footer className="mt-12 border-t border-zinc-200 py-6 text-center text-xs text-zinc-400">
-          GymFlow · {gym.name} · Local development workspace
-        </footer>
-      </div>
-    </main>
+    <DashboardShell gym={gym} userEmail={account?.email}>
+      <LeadDetailClient
+        lead={serializedLead}
+        activePlans={serializedPlans}
+        gymName={gym.name}
+      />
+    </DashboardShell>
   );
 }
 
@@ -159,9 +141,9 @@ export default function LeadDetailPage(props: LeadDetailProps) {
   return (
     <Suspense
       fallback={
-        <main className="flex min-h-screen items-center justify-center bg-zinc-50">
-          <p className="text-sm text-zinc-500">Loading lead details...</p>
-        </main>
+        <div className="flex min-h-screen items-center justify-center bg-zinc-50 text-sm text-zinc-500">
+          Loading lead details...
+        </div>
       }
     >
       <LeadDetailContent {...props} />
