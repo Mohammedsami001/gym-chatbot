@@ -211,7 +211,7 @@ export function LeadDetailClient({
   function handleConfirmLost(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      const result = await updateLeadStatusAction(lead.id, "LOST");
+      const result = await updateLeadStatusAction(lead.id, "LOST", lostReason);
       if (result.success) {
         setIsLostModalOpen(false);
         setLostReason("");

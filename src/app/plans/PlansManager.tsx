@@ -232,14 +232,14 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
     startTransition(async () => {
       const res = await updatePlanAction(editingPlan.id, {
         name: formState.name.trim(),
-        description: formState.description.trim() || undefined,
+        description: formState.description.trim() || null,
         durationValue: formState.durationValue,
         durationUnit: formState.durationUnit,
-        durationLabel: formState.durationLabel.trim() || undefined,
+        durationLabel: formState.durationLabel.trim() || null,
         price: parseFloat(formState.price),
         offerPrice: formState.offerPrice.trim()
           ? parseFloat(formState.offerPrice)
-          : undefined,
+          : null,
         currency: formState.currency,
         facilities: formState.facilitiesText
           .split("\n")
@@ -249,7 +249,7 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
           .split("\n")
           .map((s) => s.trim())
           .filter(Boolean),
-        trialOffer: formState.trialOffer.trim() || undefined,
+        trialOffer: formState.trialOffer.trim() || null,
         isActive: formState.isActive,
       });
 
@@ -580,9 +580,9 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-2">
                   <div className="space-y-1">
-                    <Label className="text-xs text-zinc-700">Price (INR) *</Label>
+                    <Label className="text-xs text-zinc-700">Price *</Label>
                     <Input
                       type="number"
                       required
@@ -592,6 +592,20 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
                       className="h-8 text-xs border-zinc-200 font-mono"
                     />
                     {formErrors.price && <p className="text-[11px] text-zinc-500">{formErrors.price}</p>}
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Currency</Label>
+                    <select
+                      value={formState.currency}
+                      onChange={(e) => setFormState({ ...formState, currency: e.target.value })}
+                      className="w-full h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900"
+                    >
+                      <option value="INR">INR (₹)</option>
+                      <option value="USD">USD ($)</option>
+                      <option value="EUR">EUR (€)</option>
+                      <option value="GBP">GBP (£)</option>
+                    </select>
                   </div>
 
                   <div className="space-y-1">
@@ -676,6 +690,19 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
                   </div>
                 </div>
 
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    id="create-plan-active"
+                    type="checkbox"
+                    checked={formState.isActive}
+                    onChange={(e) => setFormState({ ...formState, isActive: e.target.checked })}
+                    className="h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-950"
+                  />
+                  <Label htmlFor="create-plan-active" className="text-xs text-zinc-800 font-normal cursor-pointer">
+                    Make plan active immediately (available for recommendations)
+                  </Label>
+                </div>
+
                 <div className="flex justify-end gap-2 pt-3 border-t border-zinc-100">
                   <Button type="button" variant="outline" size="sm" onClick={() => setIsCreateModalOpen(false)} className="text-xs">
                     Cancel
@@ -726,9 +753,9 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-2">
                   <div className="space-y-1">
-                    <Label className="text-xs text-zinc-700">Price (INR) *</Label>
+                    <Label className="text-xs text-zinc-700">Price *</Label>
                     <Input
                       type="number"
                       required
@@ -737,6 +764,20 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
                       className="h-8 text-xs border-zinc-200 font-mono"
                     />
                     {formErrors.price && <p className="text-[11px] text-zinc-500">{formErrors.price}</p>}
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Currency</Label>
+                    <select
+                      value={formState.currency}
+                      onChange={(e) => setFormState({ ...formState, currency: e.target.value })}
+                      className="w-full h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900"
+                    >
+                      <option value="INR">INR (₹)</option>
+                      <option value="USD">USD ($)</option>
+                      <option value="EUR">EUR (€)</option>
+                      <option value="GBP">GBP (£)</option>
+                    </select>
                   </div>
 
                   <div className="space-y-1">
@@ -814,6 +855,19 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
                       className="text-xs border-zinc-200 min-h-[70px]"
                     />
                   </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    id="edit-plan-active"
+                    type="checkbox"
+                    checked={formState.isActive}
+                    onChange={(e) => setFormState({ ...formState, isActive: e.target.checked })}
+                    className="h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-950"
+                  />
+                  <Label htmlFor="edit-plan-active" className="text-xs text-zinc-800 font-normal cursor-pointer">
+                    Plan is Active (Available for recommendations)
+                  </Label>
                 </div>
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-zinc-100">

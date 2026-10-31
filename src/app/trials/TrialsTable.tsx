@@ -84,6 +84,7 @@ export function TrialsTable({ trials }: { trials: SerializedTrialRequest[] }) {
   >(null);
 
   // Form Fields
+  const [availabilityChecked, setAvailabilityChecked] = useState(false);
   const [dialogNotes, setDialogNotes] = useState("");
   const [dialogProposedTime, setDialogProposedTime] = useState("");
 
@@ -132,6 +133,7 @@ export function TrialsTable({ trials }: { trials: SerializedTrialRequest[] }) {
     setActiveDialogType(null);
     setDialogNotes("");
     setDialogProposedTime("");
+    setAvailabilityChecked(false);
   };
 
   const openDialog = (
@@ -141,10 +143,18 @@ export function TrialsTable({ trials }: { trials: SerializedTrialRequest[] }) {
     setActiveDialogTrial(trial);
     setActiveDialogType(type);
     setDialogNotes("");
+    setAvailabilityChecked(false);
     if (type === "reschedule") {
-      const now = new Date(trial.requestedFor);
-      now.setHours(now.getHours() + 24);
-      setDialogProposedTime(now.toISOString().slice(0, 16));
+      try {
+        const current = new Date(trial.requestedFor);
+        const tomorrow = new Date(current.getTime() + 24 * 60 * 60 * 1000);
+        const isoLocal = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 16);
+        setDialogProposedTime(isoLocal);
+      } catch {
+        setDialogProposedTime("");
+      }
     }
   };
 
@@ -162,8 +172,12 @@ export function TrialsTable({ trials }: { trials: SerializedTrialRequest[] }) {
   const handleConfirmSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeDialogTrial) return;
+    if (!availabilityChecked) {
+      setFeedback({ type: "error", message: "You must confirm availability and customer agreement." });
+      return;
+    }
     startTransition(async () => {
-      const res = await confirmTrialAction(activeDialogTrial.id, true, dialogNotes);
+      const res = await confirmTrialAction(activeDialogTrial.id, availabilityChecked, dialogNotes);
       if (res.success) {
         closeDialog();
         setFeedback({ type: "success", message: res.message || "Trial confirmed." });
@@ -415,79 +429,86 @@ export function TrialsTable({ trials }: { trials: SerializedTrialRequest[] }) {
 
                       <TableCell className="py-2.5 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
+                          {/* Contacted */}
                           {trial.status === "PENDING" && (
-                            <>
-                              <Button
-                                variant="outline"
-                                size="xs"
-                                onClick={() => handleContacted(trial.id)}
-                                disabled={isPending}
-                                className="h-6 text-[11px] border-zinc-200"
-                              >
-                                Contacted
-                              </Button>
-                              <Button
-                                size="xs"
-                                onClick={() => openDialog(trial, "confirm")}
-                                disabled={isPending}
-                                className="h-6 text-[11px] bg-zinc-950 text-white hover:bg-zinc-800"
-                              >
-                                Confirm
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="xs"
-                                onClick={() => openDialog(trial, "reschedule")}
-                                disabled={isPending}
-                                className="h-6 text-[11px] border-zinc-200"
-                              >
-                                Reschedule
-                              </Button>
-                            </>
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              disabled={isPending}
+                              onClick={() => handleContacted(trial.id)}
+                              className="h-6 text-[11px] border-zinc-200"
+                            >
+                              Contacted
+                            </Button>
                           )}
 
-                          {trial.status === "CONTACTED" && (
-                            <>
-                              <Button
-                                size="xs"
-                                onClick={() => openDialog(trial, "confirm")}
-                                disabled={isPending}
-                                className="h-6 text-[11px] bg-zinc-950 text-white hover:bg-zinc-800"
-                              >
-                                Confirm
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="xs"
-                                onClick={() => openDialog(trial, "reschedule")}
-                                disabled={isPending}
-                                className="h-6 text-[11px] border-zinc-200"
-                              >
-                                Reschedule
-                              </Button>
-                            </>
+                          {/* Confirm */}
+                          {(trial.status === "PENDING" ||
+                            trial.status === "CONTACTED" ||
+                            trial.status === "RESCHEDULED") && (
+                            <Button
+                              size="xs"
+                              disabled={isPending}
+                              onClick={() => openDialog(trial, "confirm")}
+                              className="h-6 text-[11px] bg-zinc-950 text-white hover:bg-zinc-800"
+                            >
+                              Confirm
+                            </Button>
                           )}
 
+                          {/* Reschedule */}
+                          {trial.status !== "COMPLETED" &&
+                            trial.status !== "DECLINED" &&
+                            trial.status !== "NO_SHOW" && (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              disabled={isPending}
+                              onClick={() => openDialog(trial, "reschedule")}
+                              className="h-6 text-[11px] border-zinc-200"
+                            >
+                              Reschedule
+                            </Button>
+                          )}
+
+                          {/* Completed */}
                           {trial.status === "CONFIRMED" && (
-                            <>
-                              <Button
-                                size="xs"
-                                onClick={() => openDialog(trial, "completed")}
-                                disabled={isPending}
-                                className="h-6 text-[11px] bg-zinc-950 text-white hover:bg-zinc-800"
-                              >
-                                Completed
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="xs"
-                                onClick={() => openDialog(trial, "no_show")}
-                                disabled={isPending}
-                                className="h-6 text-[11px] border-zinc-200"
-                              >
-                                No-Show
-                              </Button>
-                            </>
+                            <Button
+                              size="xs"
+                              disabled={isPending}
+                              onClick={() => openDialog(trial, "completed")}
+                              className="h-6 text-[11px] bg-zinc-950 text-white hover:bg-zinc-800"
+                            >
+                              Completed
+                            </Button>
+                          )}
+
+                          {/* No-show */}
+                          {trial.status === "CONFIRMED" && (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              disabled={isPending}
+                              onClick={() => openDialog(trial, "no_show")}
+                              className="h-6 text-[11px] border-zinc-200"
+                            >
+                              No-Show
+                            </Button>
+                          )}
+
+                          {/* Decline */}
+                          {trial.status !== "COMPLETED" &&
+                            trial.status !== "DECLINED" &&
+                            trial.status !== "NO_SHOW" && (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              disabled={isPending}
+                              onClick={() => openDialog(trial, "decline")}
+                              className="h-6 text-[11px] border-zinc-200 text-zinc-500 hover:text-zinc-950"
+                            >
+                              Decline
+                            </Button>
                           )}
 
                           <Button asChild variant="ghost" size="xs" className="h-6 text-[11px]">
@@ -533,11 +554,32 @@ export function TrialsTable({ trials }: { trials: SerializedTrialRequest[] }) {
                     className="text-xs border-zinc-200 min-h-[70px]"
                   />
                 </div>
+                <div className="flex items-start gap-2 pt-1">
+                  <input
+                    id="confirm-availability"
+                    type="checkbox"
+                    required
+                    checked={availabilityChecked}
+                    onChange={(e) => setAvailabilityChecked(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-950"
+                  />
+                  <Label
+                    htmlFor="confirm-availability"
+                    className="text-xs text-zinc-700 leading-normal font-normal cursor-pointer"
+                  >
+                    I confirm trainer and slot availability are verified, and the customer has agreed to this appointment.
+                  </Label>
+                </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <Button type="button" variant="outline" size="sm" onClick={closeDialog} className="text-xs border-zinc-200">
                     Cancel
                   </Button>
-                  <Button type="submit" size="sm" disabled={isPending} className="text-xs bg-zinc-950 text-white hover:bg-zinc-800">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isPending || !availabilityChecked}
+                    className="text-xs bg-zinc-950 text-white hover:bg-zinc-800 disabled:opacity-40"
+                  >
                     Confirm Appointment
                   </Button>
                 </div>

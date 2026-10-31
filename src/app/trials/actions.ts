@@ -42,7 +42,7 @@ export async function markTrialContactedAction(trialId: string) {
 
 export async function confirmTrialAction(
   trialId: string,
-  staffConfirmedAvailability: boolean = true,
+  staffConfirmedAvailability: boolean,
   notes?: string
 ) {
   try {
