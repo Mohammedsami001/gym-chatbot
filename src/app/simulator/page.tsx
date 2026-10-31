@@ -8,7 +8,7 @@ async function SimulatorContent() {
   const { gym } = await requirePageAuth("/simulator");
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-emerald-500 selection:text-black">
+    <main className="min-h-screen bg-zinc-50/60 text-zinc-950 selection:bg-zinc-950 selection:text-white">
       <ChatbotSimulator
         gyms={[gym]}
         defaultGymSlug={gym.slug}
@@ -22,7 +22,7 @@ export default function SimulatorPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-400 text-sm">
+        <div className="flex min-h-screen items-center justify-center bg-white text-zinc-400 text-xs font-mono">
           Loading GymFlow Simulator...
         </div>
       }

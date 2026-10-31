@@ -11,7 +11,9 @@ import { DashboardShell } from "@/components/dashboard";
 import { serializePlan } from "@/lib/plan-mutations";
 import { PlansManager } from "./PlansManager";
 import PlansLoading from "./loading";
-import { CreditCard, CheckCircle2, Archive, Gift } from "lucide-react";
+import { CreditCard, CheckCircle2, Archive, Gift, BotMessageSquare, Smartphone } from "lucide-react";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 
 function MetricCard({
   label,
@@ -25,20 +27,22 @@ function MetricCard({
   icon: React.ComponentType<{ className?: string }>;
 }) {
   return (
-    <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-xs">
-      <div className="flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+    <Card className="border-zinc-200 bg-white shadow-none">
+      <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">
           {label}
-        </p>
-        <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600">
-          <Icon className="h-4 w-4" />
+        </span>
+        <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-600">
+          <Icon className="h-3.5 w-3.5" />
         </div>
-      </div>
-      <p className="mt-2.5 text-3xl font-bold tracking-tight text-zinc-950">
-        {value}
-      </p>
-      <p className="mt-1.5 text-xs text-zinc-500">{detail}</p>
-    </div>
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-bold tracking-tight text-zinc-950 font-mono">
+          {value}
+        </div>
+        <p className="mt-1 text-xs text-zinc-500">{detail}</p>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -64,36 +68,36 @@ async function PlansContent() {
     >
       <div className="space-y-6">
         {/* Page Title & Controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-zinc-200 pb-5">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-950">
+            <h1 className="text-xl font-bold tracking-tight text-zinc-950">
               Membership Plans
             </h1>
-            <p className="mt-1 text-sm text-zinc-500">
+            <p className="mt-0.5 text-xs text-zinc-500">
               Configure gym packages, pricing, discount offers, facilities, and trial passes recommended by the AI bot.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            <Link
-              href="/chatbot-setup"
-              className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 shadow-2xs hover:bg-zinc-100 hover:text-zinc-950 transition"
-            >
-              Configure Chatbot
-            </Link>
-            <Link
-              href="/simulator"
-              className="rounded-xl bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-zinc-800 transition"
-            >
-              Test Recommendations
-            </Link>
+            <Button asChild variant="outline" size="sm" className="text-xs h-8 border-zinc-200">
+              <Link href="/chatbot-setup">
+                <BotMessageSquare className="h-3.5 w-3.5 mr-1 text-zinc-500" />
+                Configure Bot
+              </Link>
+            </Button>
+            <Button asChild size="sm" className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs h-8">
+              <Link href="/simulator">
+                <Smartphone className="h-3.5 w-3.5 mr-1" />
+                Test Recommendations
+              </Link>
+            </Button>
           </div>
         </div>
 
         {/* Summary Metrics */}
         <section
           aria-label="Membership plan metrics"
-          className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
         >
           <MetricCard
             label="Total Plans"
@@ -110,13 +114,13 @@ async function PlansContent() {
           <MetricCard
             label="Inactive Plans"
             value={metrics.inactivePlans}
-            detail="Archived · Excluded from bot"
+            detail="Archived from bot"
             icon={Archive}
           />
           <MetricCard
             label="Trial Passes"
             value={metrics.plansWithTrialOffers}
-            detail="Includes free trial workout"
+            detail="Includes trial workout"
             icon={Gift}
           />
         </section>

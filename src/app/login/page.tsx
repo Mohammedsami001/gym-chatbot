@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { LoginForm } from "./LoginForm";
+import { Dumbbell } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface LoginPageProps {
   searchParams: Promise<{
@@ -13,27 +15,27 @@ async function LoginContent({ searchParams }: LoginPageProps) {
   const { callbackUrl } = await searchParams;
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-50 px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
-          <div className="text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-950 text-xl font-bold text-white shadow-sm">
-              G
+    <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-50/50 px-4 py-12 antialiased selection:bg-zinc-950 selection:text-white">
+      <div className="w-full max-w-sm">
+        <Card className="border-zinc-200 bg-white shadow-none">
+          <CardHeader className="text-center pb-4">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-950 text-white">
+              <Dumbbell className="h-5 w-5" />
             </div>
-            <h1 className="mt-4 text-2xl font-bold tracking-tight text-zinc-900">
-              GymFlow Dashboard
-            </h1>
-            <p className="mt-2 text-sm text-zinc-500">
-              Sign in to manage enquiries, leads, plans, and chatbot settings.
+            <CardTitle className="mt-3 text-lg font-bold tracking-tight text-zinc-950">
+              GymFlow Portal
+            </CardTitle>
+            <CardDescription className="text-xs text-zinc-500">
+              Sign in with your gym credentials to access your dashboard.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LoginForm callbackUrl={callbackUrl} />
+            <p className="mt-6 text-center text-[11px] font-mono text-zinc-400">
+              Tenant-isolated gym workspace
             </p>
-          </div>
-
-          <LoginForm callbackUrl={callbackUrl} />
-
-          <div className="mt-6 border-t border-zinc-100 pt-6 text-center text-xs text-zinc-400">
-            Protected gym owner portal · Multi-tenant isolated workspace
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </div>
     </main>
   );
@@ -43,7 +45,7 @@ export default function LoginPage(props: LoginPageProps) {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-zinc-50 text-sm text-zinc-500">
+        <div className="flex min-h-screen items-center justify-center bg-white text-xs font-mono text-zinc-400">
           Loading login portal...
         </div>
       }

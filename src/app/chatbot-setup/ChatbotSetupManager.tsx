@@ -20,6 +20,8 @@ import {
   isQuestionVisibleInPreview,
   ESSENTIAL_QUESTION_KEYS,
 } from "@/lib/chatbot-schema";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
 interface ChatbotSetupManagerProps {
   gymName: string;
@@ -417,28 +419,23 @@ export function ChatbotSetupManager({
   return (
     <div className="space-y-6">
       {/* Top Header & Gym Info */}
-      <div className="flex flex-col gap-4 border-b border-zinc-200 pb-6 sm:flex-row sm:items-center sm:justify-between">
+      {/* Header & Meta */}
+      <div className="flex flex-col gap-4 border-b border-zinc-200 pb-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-zinc-950 text-white shadow-xs transition hover:bg-zinc-800"
-            title="Return to Dashboard"
-          >
-            <span className="text-sm font-bold">GF</span>
-          </Link>
           <div>
             <div className="flex items-center gap-2">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">
-                GymFlow · {gymName} ({gymSlug})
+              <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 font-mono">
+                {gymName} · {gymSlug} · Questionnaire Engine
               </p>
               {publishedVersion && (
-                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 border border-emerald-200">
+                <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0 border-zinc-200">
                   Live: v{publishedVersion.version}
-                </span>
+                </Badge>
               )}
             </div>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950">
-              Chatbot Setup &amp; Questionnaire
+            <h1 className="mt-1 text-xl font-bold tracking-tight text-zinc-950">
+              Chatbot Setup
             </h1>
           </div>
         </div>
@@ -446,65 +443,57 @@ export function ChatbotSetupManager({
         {/* Global Save / Publish Quick Controls */}
         <div className="flex flex-wrap items-center gap-2">
           {hasUnsavedDraftEdits && (
-            <span className="inline-flex items-center rounded-md bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 border border-amber-200">
-              Unsaved draft changes
-            </span>
+            <Badge variant="outline" className="text-[10px] font-mono text-zinc-600 border-zinc-300">
+              Unsaved edits
+            </Badge>
           )}
 
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => handleSaveDraft()}
             disabled={isPending || !hasUnsavedDraftEdits}
-            className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-xs font-medium text-zinc-800 shadow-xs transition hover:bg-zinc-50 disabled:opacity-50"
+            className="h-8 text-xs border-zinc-200"
           >
             {isPending ? "Saving..." : "Save Draft"}
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={handlePublish}
             disabled={isPending || !publishValidation.isValid}
-            className="rounded-xl bg-zinc-950 px-4 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-zinc-800 disabled:opacity-50"
+            className="h-8 text-xs bg-zinc-950 text-white hover:bg-zinc-800"
           >
-            {isPending ? "Publishing..." : "Publish to WhatsApp"}
-          </button>
+            {isPending ? "Publishing..." : "Publish Flow"}
+          </Button>
 
-          <Link
-            href="/simulator"
-            className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 shadow-xs transition hover:bg-emerald-100"
-          >
-            Launch Simulator →
-          </Link>
-
-          <Link
-            href="/"
-            className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-xs transition hover:bg-zinc-100 hover:text-zinc-950"
-          >
-            ← Back
-          </Link>
+          <Button asChild variant="outline" size="sm" className="h-8 text-xs border-zinc-200">
+            <Link href="/simulator">
+              Simulator →
+            </Link>
+          </Button>
         </div>
       </div>
 
       {/* Global Feedback Banner */}
       {feedback && (
-        <div
-          className={`rounded-2xl border p-4 text-sm ${
-            feedback.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-red-200 bg-red-50 text-red-900"
-          }`}
-        >
+        <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-900">
           <div className="flex items-center justify-between">
-            <div className="font-medium">{feedback.message}</div>
+            <div className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />
+              <span className="font-medium">{feedback.message}</span>
+            </div>
             <button
               onClick={() => setFeedback(null)}
-              className="text-xs opacity-60 hover:opacity-100"
+              className="text-zinc-400 hover:text-zinc-950"
             >
-              Dismiss
+              ✕
             </button>
           </div>
           {feedback.errors && feedback.errors.length > 0 && (
-            <ul className="mt-2 list-disc list-inside space-y-1 text-xs">
+            <ul className="mt-2 list-disc list-inside space-y-0.5 text-[11px] text-zinc-600">
               {feedback.errors.map((err, i) => (
                 <li key={i}>{err}</li>
               ))}
@@ -514,54 +503,28 @@ export function ChatbotSetupManager({
       )}
 
       {/* Main Tab Navigation */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 pb-3">
-        <button
-          type="button"
-          onClick={() => setActiveTab("general")}
-          className={`rounded-xl px-4 py-2 text-xs font-medium transition ${
-            activeTab === "general"
-              ? "bg-zinc-950 text-white"
-              : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
-          }`}
-        >
-          1. General Settings
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("questions")}
-          className={`rounded-xl px-4 py-2 text-xs font-medium transition ${
-            activeTab === "questions"
-              ? "bg-zinc-950 text-white"
-              : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
-          }`}
-        >
-          2. Questionnaire Editor ({workingConfig.questions.length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("preview")}
-          className={`rounded-xl px-4 py-2 text-xs font-medium transition ${
-            activeTab === "preview"
-              ? "bg-zinc-950 text-white"
-              : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
-          }`}
-        >
-          3. Interactive Preview
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("publishing")}
-          className={`rounded-xl px-4 py-2 text-xs font-medium transition ${
-            activeTab === "publishing"
-              ? "bg-zinc-950 text-white"
-              : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
-          }`}
-        >
-          4. Publishing &amp; History ({allVersions.length})
-        </button>
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-200 pb-3">
+        {[
+          { key: "general", label: "General Settings" },
+          { key: "questions", label: `Questions (${workingConfig.questions.length})` },
+          { key: "preview", label: "Interactive Preview" },
+          { key: "publishing", label: `Publishing & History (${allVersions.length})` },
+        ].map((tab) => (
+          <Button
+            key={tab.key}
+            type="button"
+            variant={activeTab === tab.key ? "default" : "outline"}
+            size="sm"
+            onClick={() => setActiveTab(tab.key as TabType)}
+            className={`h-8 text-xs ${
+              activeTab === tab.key
+                ? "bg-zinc-950 text-white"
+                : "border-zinc-200 text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100"
+            }`}
+          >
+            {tab.label}
+          </Button>
+        ))}
       </div>
 
       {/* =====================================================================
@@ -790,19 +753,19 @@ export function ChatbotSetupManager({
                           </span>
                         )}
                         {!q.isEnabled && (
-                          <span className="inline-flex items-center rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-medium text-rose-700">
+                          <span className="inline-flex items-center rounded border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[10px] font-mono text-zinc-400">
                             Disabled
                           </span>
                         )}
                         {isEssential && (
-                          <span className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700 border border-blue-200">
-                            Essential Journey Field
+                          <span className="inline-flex items-center rounded border border-zinc-950 bg-zinc-950 px-2 py-0.5 text-[10px] font-mono font-medium text-white">
+                            Essential Field
                           </span>
                         )}
                       </div>
 
                       {/* Question Text */}
-                      <p className="text-sm font-semibold text-zinc-900">{q.text}</p>
+                      <p className="text-sm font-semibold text-zinc-950">{q.text}</p>
                       {q.helpText && (
                         <p className="text-xs text-zinc-500">{q.helpText}</p>
                       )}
@@ -813,7 +776,7 @@ export function ChatbotSetupManager({
                           {q.options.map((opt) => (
                             <span
                               key={opt.id}
-                              className="rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] text-zinc-600"
+                              className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] text-zinc-700 font-mono"
                             >
                               {opt.label}
                             </span>
@@ -823,23 +786,23 @@ export function ChatbotSetupManager({
 
                       {/* Conditional Rule Summary */}
                       {q.conditionalRule && (
-                        <div className="mt-2 rounded-xl border border-violet-200 bg-violet-50/70 p-2.5 text-xs text-violet-900">
-                          <span className="font-semibold">Conditional Follow-up:</span>{" "}
-                          Triggers only when{" "}
+                        <div className="mt-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-xs text-zinc-800">
+                          <span className="font-semibold text-zinc-950">Conditional Follow-up:</span>{" "}
+                          Triggers when{" "}
                           <span className="font-mono font-medium">
                             {q.conditionalRule.dependsOnQuestionKey}
                           </span>{" "}
                           {q.conditionalRule.operator === "equals" && "is"}
                           {q.conditionalRule.operator === "not_equals" && "is not"}
                           {q.conditionalRule.operator === "in" && "is one of"}{" "}
-                          <span className="font-semibold">
+                          <span className="font-semibold font-mono">
                             {Array.isArray(q.conditionalRule.value)
                               ? q.conditionalRule.value.join(", ")
                               : q.conditionalRule.value}
                           </span>
                           {!parentQuestion && (
-                            <span className="ml-2 font-bold text-red-600">
-                              (Warning: parent question not found)
+                            <span className="ml-2 font-medium text-zinc-500">
+                              (Parent question not found)
                             </span>
                           )}
                         </div>
@@ -854,7 +817,7 @@ export function ChatbotSetupManager({
                         onClick={() => moveQuestion(idx, "up")}
                         disabled={idx === 0}
                         title="Move Up"
-                        className="rounded-lg border border-zinc-200 p-1.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-30"
+                        className="rounded border border-zinc-200 p-1.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-30"
                       >
                         ▲
                       </button>
@@ -864,7 +827,7 @@ export function ChatbotSetupManager({
                         onClick={() => moveQuestion(idx, "down")}
                         disabled={idx === workingConfig.questions.length - 1}
                         title="Move Down"
-                        className="rounded-lg border border-zinc-200 p-1.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-30"
+                        className="rounded border border-zinc-200 p-1.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-30"
                       >
                         ▼
                       </button>
@@ -872,7 +835,7 @@ export function ChatbotSetupManager({
                       <button
                         type="button"
                         onClick={() => openEditQuestionModal(idx)}
-                        className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
+                        className="rounded border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-100"
                       >
                         Edit
                       </button>
@@ -880,7 +843,7 @@ export function ChatbotSetupManager({
                       <button
                         type="button"
                         onClick={() => duplicateQuestion(idx)}
-                        className="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
+                        className="rounded border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-100"
                       >
                         Duplicate
                       </button>
@@ -889,10 +852,10 @@ export function ChatbotSetupManager({
                         type="button"
                         onClick={() => toggleQuestionEnabled(idx)}
                         disabled={isEssential && q.isEnabled}
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                        className={`rounded border px-2.5 py-1 text-xs font-medium ${
                           q.isEnabled
                             ? "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
-                            : "border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100"
+                            : "border-zinc-950 text-white bg-zinc-950 hover:bg-zinc-800"
                         }`}
                       >
                         {q.isEnabled ? "Disable" : "Enable"}
@@ -903,7 +866,7 @@ export function ChatbotSetupManager({
                         onClick={() => deleteQuestion(idx)}
                         disabled={isEssential}
                         title={isEssential ? "Essential journey questions cannot be deleted" : "Delete question"}
-                        className="rounded-lg border border-red-200 px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-30"
+                        className="rounded border border-zinc-200 px-2 py-1 text-xs font-medium text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 disabled:opacity-30"
                       >
                         Delete
                       </button>
@@ -934,12 +897,12 @@ export function ChatbotSetupManager({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-semibold text-zinc-900">
+                <h2 className="text-base font-semibold text-zinc-950">
                   Questionnaire Preview Simulator
                 </h2>
-                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                  In-Memory Only (0 DB Writes)
-                </span>
+                <Badge variant="outline" className="text-[10px] font-mono border-zinc-200">
+                  In-Memory (0 DB Writes)
+                </Badge>
               </div>
               <p className="mt-0.5 text-xs text-zinc-500">
                 Walk through the questions as a lead would experience them. Test validations and conditional branches.
@@ -1379,12 +1342,10 @@ export function ChatbotSetupManager({
                       <td className="py-3 px-3 font-bold text-zinc-900">v{v.version}</td>
                       <td className="py-3 px-3">
                         <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-mono font-medium ${
                             v.status === "PUBLISHED"
-                              ? "bg-emerald-100 text-emerald-800 font-bold"
-                              : v.status === "DRAFT"
-                              ? "bg-amber-100 text-amber-800 font-medium"
-                              : "bg-zinc-100 text-zinc-600"
+                              ? "bg-zinc-950 text-white border-zinc-950"
+                              : "border-zinc-200 text-zinc-600 bg-zinc-50"
                           }`}
                         >
                           {v.status}

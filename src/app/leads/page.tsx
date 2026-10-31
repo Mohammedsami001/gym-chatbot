@@ -11,7 +11,9 @@ import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
 import { LeadsTable, type SerializedLead } from "./LeadsTable";
 import LeadsLoading from "./loading";
-import { Users, Activity, Flame, CalendarCheck2 } from "lucide-react";
+import { Users, Activity, Flame, CalendarCheck2, Smartphone } from "lucide-react";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 
 function formatDate(date: Date) {
   return new Intl.DateTimeFormat("en-IN", {
@@ -26,39 +28,29 @@ function MetricCard({
   value,
   detail,
   icon: Icon,
-  highlight = false,
 }: {
   label: string;
   value: string | number;
   detail: string;
   icon: React.ComponentType<{ className?: string }>;
-  highlight?: boolean;
 }) {
   return (
-    <div
-      className={`rounded-2xl border p-5 transition-all shadow-xs ${
-        highlight
-          ? "border-amber-300 bg-linear-to-b from-amber-50/50 to-white"
-          : "border-zinc-200/80 bg-white"
-      }`}
-    >
-      <div className="flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+    <Card className="border-zinc-200 bg-white shadow-none">
+      <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">
           {label}
-        </p>
-        <div
-          className={`flex h-8 w-8 items-center justify-center rounded-xl ${
-            highlight ? "bg-amber-100 text-amber-700" : "bg-zinc-100 text-zinc-600"
-          }`}
-        >
-          <Icon className="h-4 w-4" />
+        </span>
+        <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-600">
+          <Icon className="h-3.5 w-3.5" />
         </div>
-      </div>
-      <p className="mt-2.5 text-3xl font-bold tracking-tight text-zinc-950">
-        {value}
-      </p>
-      <p className="mt-1.5 text-xs text-zinc-500">{detail}</p>
-    </div>
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-bold tracking-tight text-zinc-950 font-mono">
+          {value}
+        </div>
+        <p className="mt-1 text-xs text-zinc-500">{detail}</p>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -80,19 +72,16 @@ async function LeadsContent() {
     return (
       <DashboardShell gym={gym} userEmail={account?.email}>
         <div className="flex min-h-[400px] items-center justify-center p-6">
-          <div className="max-w-md rounded-2xl border border-red-200 bg-white p-8 text-center shadow-xs">
-            <h1 className="text-lg font-bold text-zinc-900">
+          <div className="max-w-md rounded-lg border border-zinc-200 bg-white p-8 text-center shadow-none">
+            <h1 className="text-base font-bold text-zinc-950">
               Unable to load leads
             </h1>
-            <p className="mt-2 text-sm text-zinc-600">
+            <p className="mt-2 text-xs text-zinc-500">
               A database error occurred while querying lead records. Please try refreshing the page.
             </p>
-            <Link
-              href="/"
-              className="mt-6 inline-block rounded-xl bg-zinc-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800"
-            >
-              Return to Dashboard
-            </Link>
+            <Button asChild size="sm" className="mt-5 bg-zinc-950 text-white">
+              <Link href="/">Return to Dashboard</Link>
+            </Button>
           </div>
         </div>
       </DashboardShell>
@@ -134,36 +123,35 @@ async function LeadsContent() {
     >
       <div className="space-y-6">
         {/* Page Title & Controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-zinc-200 pb-5">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-950">
+            <h1 className="text-xl font-bold tracking-tight text-zinc-950">
               Leads Management
             </h1>
-            <p className="mt-1 text-sm text-zinc-500">
-              Review incoming WhatsApp enquiries, monitor conversation progression, and track member conversions.
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Inbound WhatsApp enquiries, conversation qualifications, and member conversion records.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            <Link
-              href="/simulator"
-              className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 shadow-2xs hover:bg-zinc-100 hover:text-zinc-950 transition"
-            >
-              Test New Lead
-            </Link>
-            <Link
-              href="/trials"
-              className="rounded-xl bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-zinc-800 transition"
-            >
-              View Free Trials ({metrics.pendingTrials})
-            </Link>
+            <Button asChild variant="outline" size="sm" className="text-xs h-8 border-zinc-200">
+              <Link href="/simulator">
+                <Smartphone className="h-3.5 w-3.5 mr-1 text-zinc-500" />
+                Test Lead
+              </Link>
+            </Button>
+            <Button asChild size="sm" className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs h-8">
+              <Link href="/trials">
+                View Trials ({metrics.pendingTrials})
+              </Link>
+            </Button>
           </div>
         </div>
 
         {/* Summary Metrics */}
         <section
           aria-label="Lead metrics"
-          className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
         >
           <MetricCard
             label="Total Leads"
@@ -174,21 +162,20 @@ async function LeadsContent() {
           <MetricCard
             label="Active Leads"
             value={metrics.activeLeads}
-            detail="New, interested, or trial booked"
+            detail="New, interested, or booked"
             icon={Activity}
           />
           <MetricCard
             label="High Priority"
             value={metrics.highPriorityLeads}
-            detail="High score or manual override"
+            detail="High intent or override"
             icon={Flame}
           />
           <MetricCard
             label="Pending Trials"
             value={metrics.pendingTrials}
-            detail="Requires staff confirmation"
+            detail="Requires confirmation"
             icon={CalendarCheck2}
-            highlight={metrics.pendingTrials > 0}
           />
         </section>
 

@@ -9,6 +9,14 @@ import {
   reopenLeadAction,
 } from "./actions";
 import type { LeadStatus, Priority } from "@/generated/prisma/client";
+import { ArrowLeft, Check, User, Target, CalendarCheck2, Activity, ShieldCheck, X } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Separator } from "@/components/ui/separator";
 
 export interface SerializedPlan {
   id: string;
@@ -67,20 +75,6 @@ export interface SerializedLeadDetail {
   fitnessGoal: string;
 }
 
-const statusBadgeStyles: Record<string, string> = {
-  NEW: "bg-blue-50 text-blue-700 border-blue-200/60",
-  INTERESTED: "bg-amber-50 text-amber-700 border-amber-200/60",
-  TRIAL_BOOKED: "bg-violet-50 text-violet-700 border-violet-200/60",
-  CONVERTED: "bg-emerald-50 text-emerald-700 border-emerald-200/60",
-  LOST: "bg-zinc-100 text-zinc-600 border-zinc-200",
-};
-
-const priorityBadgeStyles: Record<string, string> = {
-  HIGH: "bg-red-50 text-red-700 border-red-200/60",
-  MEDIUM: "bg-amber-50 text-amber-700 border-amber-200/60",
-  LOW: "bg-zinc-100 text-zinc-600 border-zinc-200",
-};
-
 function formatDate(isoDate: string) {
   return new Intl.DateTimeFormat("en-IN", {
     day: "numeric",
@@ -99,36 +93,6 @@ function formatCurrency(amount: number, currency: string = "INR") {
   }).format(amount);
 }
 
-function getActivityBadgeStyle(type: string): string {
-  switch (type) {
-    case "LEAD_CONVERTED":
-      return "bg-emerald-50 text-emerald-700 border-emerald-200";
-    case "LEAD_MARKED_LOST":
-      return "bg-zinc-100 text-zinc-600 border-zinc-200";
-    case "LEAD_REOPENED":
-      return "bg-blue-50 text-blue-700 border-blue-200";
-    case "PRIORITY_OVERRIDE_APPLIED":
-    case "PRIORITY_OVERRIDE_CHANGED":
-      return "bg-amber-50 text-amber-700 border-amber-200";
-    case "PRIORITY_OVERRIDE_RESET":
-      return "bg-zinc-50 text-zinc-600 border-zinc-200";
-    case "TRIAL_CONFIRMED":
-      return "bg-emerald-50 text-emerald-700 border-emerald-200";
-    case "TRIAL_CONTACTED":
-      return "bg-blue-50 text-blue-700 border-blue-200";
-    case "TRIAL_RESCHEDULED":
-      return "bg-purple-50 text-purple-700 border-purple-200";
-    case "TRIAL_DECLINED":
-      return "bg-zinc-100 text-zinc-600 border-zinc-200";
-    case "TRIAL_COMPLETED":
-      return "bg-teal-50 text-teal-700 border-teal-200";
-    case "TRIAL_NO_SHOW":
-      return "bg-rose-50 text-rose-700 border-rose-200";
-    default:
-      return "bg-zinc-50 text-zinc-700 border-zinc-200";
-  }
-}
-
 export function LeadDetailClient({
   lead,
   activePlans,
@@ -144,23 +108,20 @@ export function LeadDetailClient({
     message: string;
   } | null>(null);
 
-  // Modals state
+  // Modals
   const [isConversionModalOpen, setIsConversionModalOpen] = useState(false);
   const [isLostModalOpen, setIsLostModalOpen] = useState(false);
   const [isReopenModalOpen, setIsReopenModalOpen] = useState(false);
 
-  // Conversion Form State
+  // Conversion Form
   const todayDate = new Date().toISOString().split("T")[0];
-  const [selectedPlanId, setSelectedPlanId] = useState(
-    activePlans[0]?.id || ""
-  );
+  const [selectedPlanId, setSelectedPlanId] = useState(activePlans[0]?.id || "");
   const [conversionDate, setConversionDate] = useState(todayDate);
   const [conversionNotes, setConversionNotes] = useState("");
 
-  // Lost Form State
+  // Lost Form
   const [lostReason, setLostReason] = useState("");
 
-  // Handle simple status changes
   function handleStatusChange(newStatus: LeadStatus) {
     if (newStatus === lead.status) return;
 
@@ -195,15 +156,11 @@ export function LeadDetailClient({
     });
   }
 
-  // Handle priority changes
   function handlePriorityChange(newPriority: Priority | null) {
     if (newPriority === lead.priorityOverride) return;
 
     startTransition(async () => {
-      const result = await updatePriorityOverrideAction(
-        lead.id,
-        newPriority
-      );
+      const result = await updatePriorityOverrideAction(lead.id, newPriority);
       if (result.success) {
         setFeedback({
           type: "success",
@@ -218,7 +175,6 @@ export function LeadDetailClient({
     });
   }
 
-  // Handle conversion submission
   function handleConfirmConversion(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPlanId || !conversionDate) {
@@ -252,32 +208,26 @@ export function LeadDetailClient({
     });
   }
 
-  // Handle mark as lost submission
   function handleConfirmLost(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      const result = await updateLeadStatusAction(
-        lead.id,
-        "LOST",
-        lostReason
-      );
+      const result = await updateLeadStatusAction(lead.id, "LOST", lostReason);
       if (result.success) {
         setIsLostModalOpen(false);
         setLostReason("");
         setFeedback({
           type: "success",
-          message: result.message || "Lead marked as Lost.",
+          message: result.message || "Lead marked as lost.",
         });
       } else {
         setFeedback({
           type: "error",
-          message: result.error || "Failed to mark lead as Lost.",
+          message: result.error || "Failed to update status.",
         });
       }
     });
   }
 
-  // Handle reopen confirmation
   function handleConfirmReopen() {
     startTransition(async () => {
       const result = await reopenLeadAction(lead.id);
@@ -285,7 +235,7 @@ export function LeadDetailClient({
         setIsReopenModalOpen(false);
         setFeedback({
           type: "success",
-          message: result.message || "Lead reopened successfully.",
+          message: result.message || "Lead reopened.",
         });
       } else {
         setFeedback({
@@ -302,766 +252,552 @@ export function LeadDetailClient({
       {feedback && (
         <div
           role="alert"
-          className={`flex items-center justify-between rounded-xl border p-4 text-sm font-medium shadow-xs ${
-            feedback.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-red-200 bg-red-50 text-red-800"
-          }`}
+          className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-900"
         >
           <div className="flex items-center gap-2">
-            {feedback.type === "success" ? (
-              <svg
-                className="h-5 w-5 text-emerald-600"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-            ) : (
-              <svg
-                className="h-5 w-5 text-red-600"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-            )}
+            <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />
             <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-xs font-semibold hover:opacity-70"
+            className="text-zinc-400 hover:text-zinc-950"
           >
-            ✕
+            <X className="h-3 w-3" />
           </button>
         </div>
       )}
 
       {/* Header & Meta */}
-      <div className="border-b border-zinc-200 pb-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <Link
-            href="/leads"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 hover:text-zinc-950"
-          >
-            ← Back to all leads
-          </Link>
-          <span className="text-xs font-medium text-zinc-400">
-            Workspace · {gymName}
+      <div className="border-b border-zinc-200 pb-5">
+        <div className="flex items-center justify-between gap-4">
+          <Button asChild variant="ghost" size="xs" className="h-7 text-xs text-zinc-500 hover:text-zinc-950 px-0">
+            <Link href="/leads">
+              <ArrowLeft className="h-3 w-3 mr-1" />
+              Back to all leads
+            </Link>
+          </Button>
+          <span className="text-[11px] font-mono text-zinc-400">
+            {gymName}
           </span>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-zinc-950">
+              <h1 className="text-xl font-bold tracking-tight text-zinc-950">
                 {lead.customer.name || "Unnamed Customer"}
               </h1>
               {isPending && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 animate-pulse">
+                <span className="text-[10px] font-mono text-zinc-400 animate-pulse">
                   Saving...
                 </span>
               )}
             </div>
-            <p className="mt-1 font-mono text-xs text-zinc-500">
+            <p className="font-mono text-xs text-zinc-500 mt-0.5">
               {lead.customer.phoneE164}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-block rounded-full border px-3 py-1 text-xs font-medium ${
-                statusBadgeStyles[lead.status] || "bg-zinc-100 text-zinc-600"
+            <Badge variant="outline" className="text-xs font-mono px-2 py-0.5 border-zinc-200">
+              {lead.status.replaceAll("_", " ")}
+            </Badge>
+
+            <Badge
+              variant="outline"
+              className={`text-xs font-mono px-2 py-0.5 ${
+                lead.effectivePriority === "HIGH"
+                  ? "bg-zinc-950 text-white border-zinc-950"
+                  : "bg-zinc-100 text-zinc-800 border-zinc-200"
               }`}
             >
-              Status: {lead.status.replaceAll("_", " ")}
-            </span>
+              Priority: {lead.effectivePriority}
+              {lead.priorityOverride && " (override)"}
+            </Badge>
 
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${
-                priorityBadgeStyles[lead.effectivePriority] ||
-                "bg-zinc-100 text-zinc-600"
-              }`}
-            >
-              Effective Priority: {lead.effectivePriority}
-              {lead.priorityOverride && (
-                <span className="text-[10px] font-normal opacity-75">
-                  (override)
-                </span>
-              )}
-            </span>
-
-            {/* Quick Reopen button if Lost or Converted */}
             {(lead.status === "LOST" || lead.status === "CONVERTED") && (
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="xs"
                 onClick={() => setIsReopenModalOpen(true)}
                 disabled={isPending}
-                className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition disabled:opacity-50"
+                className="h-7 text-xs border-zinc-200"
               >
                 Reopen Lead
-              </button>
+              </Button>
             )}
           </div>
         </div>
       </div>
 
-      {/* Conversion Banner if lead is Converted */}
+      {/* Conversion Banner if Converted */}
       {lead.status === "CONVERTED" && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 shadow-xs">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <Card className="border-zinc-200 bg-zinc-50/50 shadow-none">
+          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-white text-xs font-bold">
-                  ✓
-                </span>
-                <h3 className="font-semibold text-emerald-950">
-                  Converted to Membership
+              <div className="flex items-center gap-1.5">
+                <Check className="h-4 w-4 text-zinc-950" />
+                <h3 className="text-xs font-bold text-zinc-950 uppercase tracking-wide">
+                  Converted Member
                 </h3>
               </div>
-              <p className="mt-1 text-sm text-emerald-900">
-                Plan:{" "}
-                <span className="font-semibold">
-                  {lead.convertedPlan?.name || "Membership Plan"}
-                </span>{" "}
+              <p className="mt-1 text-xs text-zinc-600">
+                Plan: <strong className="text-zinc-950">{lead.convertedPlan?.name || "Membership Plan"}</strong>
                 {lead.convertedPlan && (
-                  <span className="text-emerald-700">
-                    ({formatCurrency(lead.convertedPlan.price, lead.convertedPlan.currency)}
-                    {lead.convertedPlan.durationDays
-                      ? ` · ${lead.convertedPlan.durationDays} days`
-                      : ""})
+                  <span className="font-mono ml-1 text-zinc-500">
+                    ({formatCurrency(lead.convertedPlan.price, lead.convertedPlan.currency)})
                   </span>
                 )}
                 {lead.convertedAt && (
-                  <span className="ml-2 text-xs text-emerald-700">
-                    · Converted on {formatDate(lead.convertedAt)}
+                  <span className="ml-2 font-mono text-[11px] text-zinc-400">
+                    · {formatDate(lead.convertedAt)}
                   </span>
                 )}
               </p>
               {lead.conversionNotes && (
-                <p className="mt-2 text-xs italic text-emerald-800">
-                  Notes: &ldquo;{lead.conversionNotes}&rdquo;
+                <p className="mt-1 text-xs italic text-zinc-500">
+                  Note: &ldquo;{lead.conversionNotes}&rdquo;
                 </p>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsConversionModalOpen(true)}
-                disabled={isPending}
-                className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-100 transition disabled:opacity-50"
-              >
-                Edit Conversion
-              </button>
-            </div>
-          </div>
-        </div>
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => setIsConversionModalOpen(true)}
+              disabled={isPending}
+              className="text-xs border-zinc-200 bg-white"
+            >
+              Edit Conversion
+            </Button>
+          </CardContent>
+        </Card>
       )}
 
       {/* Main Grid: Management Cards */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {/* Customer Information Card */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <h2 className="text-sm font-semibold text-zinc-900">
-            Customer Information
-          </h2>
-          <dl className="mt-4 divide-y divide-zinc-100 text-sm">
-            <div className="flex justify-between py-2.5">
-              <dt className="text-zinc-500">Full Name</dt>
-              <dd className="font-medium text-zinc-900">
-                {lead.customer.name || "Not provided"}
-              </dd>
+        <Card className="border-zinc-200 bg-white shadow-none">
+          <CardHeader className="pb-3 border-b border-zinc-100">
+            <CardTitle className="text-sm font-semibold text-zinc-950 flex items-center gap-2">
+              <User className="h-4 w-4 text-zinc-400" />
+              Customer Information
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-3 text-xs divide-y divide-zinc-100">
+            <div className="flex justify-between py-2">
+              <span className="text-zinc-500">Full Name</span>
+              <span className="font-medium text-zinc-950">{lead.customer.name || "Not provided"}</span>
             </div>
-            <div className="flex justify-between py-2.5">
-              <dt className="text-zinc-500">WhatsApp Phone</dt>
-              <dd className="font-mono text-xs font-medium text-zinc-900">
-                {lead.customer.phoneE164}
-              </dd>
+            <div className="flex justify-between py-2">
+              <span className="text-zinc-500">WhatsApp Phone</span>
+              <span className="font-mono text-zinc-950">{lead.customer.phoneE164}</span>
             </div>
-            <div className="flex justify-between py-2.5">
-              <dt className="text-zinc-500">Age</dt>
-              <dd className="font-medium text-zinc-900">
-                {lead.customer.age ? `${lead.customer.age} years` : "Not provided"}
-              </dd>
+            <div className="flex justify-between py-2">
+              <span className="text-zinc-500">Age</span>
+              <span className="font-medium text-zinc-950">{lead.customer.age ? `${lead.customer.age} years` : "Not provided"}</span>
             </div>
-            <div className="flex justify-between py-2.5">
-              <dt className="text-zinc-500">Gender</dt>
-              <dd className="font-medium text-zinc-900">
-                {lead.customer.gender
-                  ? lead.customer.gender.replaceAll("_", " ")
-                  : "Not specified"}
-              </dd>
+            <div className="flex justify-between py-2">
+              <span className="text-zinc-500">Gender</span>
+              <span className="font-medium text-zinc-950">{lead.customer.gender || "Not specified"}</span>
             </div>
-            <div className="flex justify-between py-2.5">
-              <dt className="text-zinc-500">Customer Since</dt>
-              <dd className="text-xs text-zinc-600">
-                {formatDate(lead.customer.createdAt)}
-              </dd>
+            <div className="flex justify-between py-2">
+              <span className="text-zinc-500">First Contact</span>
+              <span className="font-mono text-zinc-500">{formatDate(lead.customer.createdAt)}</span>
             </div>
-          </dl>
-        </div>
+          </CardContent>
+        </Card>
 
-        {/* Lead Status & Priority Management Card */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <h2 className="text-sm font-semibold text-zinc-900">
-            Lead Lifecycle & Priority Controls
-          </h2>
-
-          {/* Interactive Status Controls */}
-          <div className="mt-4 border-b border-zinc-100 pb-5">
-            <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              Update Lead Status
-            </label>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {(
-                [
-                  { value: "NEW", label: "New" },
-                  { value: "INTERESTED", label: "Interested" },
-                  { value: "TRIAL_BOOKED", label: "Trial Booked" },
-                  { value: "CONVERTED", label: "Converted" },
-                  { value: "LOST", label: "Lost" },
-                ] as const
-              ).map((st) => {
-                const isActive = lead.status === st.value;
-                return (
-                  <button
-                    key={st.value}
-                    type="button"
+        {/* Lead Management & Status Controls */}
+        <Card className="border-zinc-200 bg-white shadow-none">
+          <CardHeader className="pb-3 border-b border-zinc-100">
+            <CardTitle className="text-sm font-semibold text-zinc-950 flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-zinc-400" />
+              Lead Status & Controls
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-3 space-y-4 text-xs">
+            {/* Status Selector Buttons */}
+            <div>
+              <p className="font-medium text-zinc-700 mb-2">Update Stage</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(["NEW", "INTERESTED", "TRIAL_BOOKED", "CONVERTED", "LOST"] as LeadStatus[]).map((st) => (
+                  <Button
+                    key={st}
+                    variant={lead.status === st ? "default" : "outline"}
+                    size="xs"
+                    onClick={() => handleStatusChange(st)}
                     disabled={isPending}
-                    onClick={() => handleStatusChange(st.value)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
-                      isActive
-                        ? "bg-zinc-950 text-white shadow-xs"
-                        : "border border-zinc-200 bg-zinc-50/60 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
-                    } disabled:opacity-50`}
+                    className={`h-7 text-xs ${
+                      lead.status === st
+                        ? "bg-zinc-950 text-white"
+                        : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+                    }`}
                   >
-                    {st.label}
-                    {isActive && " ✓"}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-2 text-[11px] text-zinc-400">
-              * Selecting &ldquo;Converted&rdquo; opens the plan selection workflow.
-            </p>
-          </div>
-
-          {/* Interactive Priority Controls */}
-          <div className="mt-5 border-b border-zinc-100 pb-5">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                Priority Controls
-              </label>
-              <span className="text-[11px] text-zinc-400">
-                Calculated:{" "}
-                <span className="font-semibold text-zinc-700">
-                  {lead.calculatedPriority}
-                </span>
-              </span>
-            </div>
-
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-              {(["HIGH", "MEDIUM", "LOW"] as const).map((p) => {
-                const isSelected = lead.priorityOverride === p;
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    disabled={isPending}
-                    onClick={() => handlePriorityChange(p)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
-                      isSelected
-                        ? "bg-zinc-950 text-white shadow-xs"
-                        : "border border-zinc-200 bg-zinc-50/60 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
-                    } disabled:opacity-50`}
-                  >
-                    {p.charAt(0) + p.slice(1).toLowerCase()}
-                    {isSelected && " (override)"}
-                  </button>
-                );
-              })}
-
-              {lead.priorityOverride && (
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => handlePriorityChange(null)}
-                  className="rounded-xl border border-dashed border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 transition disabled:opacity-50"
-                >
-                  Reset to Auto
-                </button>
-              )}
-            </div>
-
-            <div className="mt-2 text-[11px] text-zinc-500">
-              Effective Priority:{" "}
-              <span className="font-semibold text-zinc-900">
-                {lead.effectivePriority}
-              </span>{" "}
-              {lead.priorityOverride ? (
-                <span className="text-amber-600 font-medium">
-                  (Manual override active)
-                </span>
-              ) : (
-                <span className="text-zinc-400">(Automatic calculation)</span>
-              )}
-            </div>
-          </div>
-
-          {/* Timestamps */}
-          <dl className="mt-4 divide-y divide-zinc-100 text-xs">
-            <div className="flex justify-between py-2 text-zinc-500">
-              <dt>Last Updated</dt>
-              <dd className="font-medium text-zinc-700">
-                {formatDate(lead.updatedAt)}
-              </dd>
-            </div>
-            {lead.closedAt && (
-              <div className="flex justify-between py-2 text-zinc-500">
-                <dt>Closed At</dt>
-                <dd className="font-medium text-zinc-700">
-                  {formatDate(lead.closedAt)}
-                </dd>
+                    {st.replaceAll("_", " ")}
+                  </Button>
+                ))}
               </div>
-            )}
-          </dl>
-        </div>
+            </div>
+
+            <Separator className="bg-zinc-100" />
+
+            {/* Priority Override Controls */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="font-medium text-zinc-700">Priority Override</p>
+                {lead.priorityOverride && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => handlePriorityChange(null)}
+                    disabled={isPending}
+                    className="h-6 text-[11px] text-zinc-500 hover:text-zinc-950"
+                  >
+                    Reset to Auto
+                  </Button>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                {(["HIGH", "MEDIUM", "LOW"] as Priority[]).map((pr) => (
+                  <Button
+                    key={pr}
+                    variant={lead.priorityOverride === pr ? "default" : "outline"}
+                    size="xs"
+                    onClick={() => handlePriorityChange(pr)}
+                    disabled={isPending}
+                    className={`h-7 text-xs flex-1 ${
+                      lead.priorityOverride === pr
+                        ? "bg-zinc-950 text-white"
+                        : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+                    }`}
+                  >
+                    {pr}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Fitness Goal & Enquiry Sessions Card */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <h2 className="text-sm font-semibold text-zinc-900">
-            Enquiry & Goals
-          </h2>
-          <div className="mt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">
-              Fitness Goal
-            </p>
-            <p className="mt-1 text-sm font-medium text-zinc-800">
-              {lead.fitnessGoal === "Not provided" ? (
-                <span className="italic text-zinc-400">Not provided</span>
-              ) : (
-                lead.fitnessGoal
-              )}
-            </p>
-          </div>
-
-          <div className="mt-6 border-t border-zinc-100 pt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">
-              Enquiry Sessions ({lead.enquirySessions.length})
-            </p>
-            {lead.enquirySessions.length === 0 ? (
-              <p className="mt-2 text-xs italic text-zinc-500">
-                No automated enquiry sessions recorded yet.
+        <Card className="border-zinc-200 bg-white shadow-none">
+          <CardHeader className="pb-3 border-b border-zinc-100">
+            <CardTitle className="text-sm font-semibold text-zinc-950 flex items-center gap-2">
+              <Target className="h-4 w-4 text-zinc-400" />
+              Fitness Goals & Enquiry Sessions
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-3 space-y-4 text-xs">
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                Primary Goal
+              </span>
+              <p className="mt-1 font-medium text-zinc-900 text-sm">
+                {lead.fitnessGoal === "Not provided" ? (
+                  <span className="italic text-zinc-400 text-xs">Not provided</span>
+                ) : (
+                  lead.fitnessGoal
+                )}
               </p>
-            ) : (
-              <ul className="mt-3 space-y-2">
-                {lead.enquirySessions.map((session) => (
-                  <li
-                    key={session.id}
-                    className="rounded-xl border border-zinc-100 bg-zinc-50 p-3 text-xs"
-                  >
-                    <div className="flex justify-between font-medium text-zinc-800">
-                      <span>Status: {session.status}</span>
-                      <span>{formatDate(session.startedAt)}</span>
-                    </div>
-                    {session.answers.length > 0 && (
-                      <div className="mt-2 border-t border-zinc-200/60 pt-2 text-zinc-600">
-                        {session.answers.map((a) => (
-                          <p key={a.id}>
-                            <span className="font-medium text-zinc-700">
-                              {a.questionKey}:
-                            </span>{" "}
-                            {typeof a.value === "string"
-                              ? a.value
-                              : JSON.stringify(a.value)}
-                          </p>
-                        ))}
+            </div>
+
+            <Separator className="bg-zinc-100" />
+
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                Questionnaire Sessions ({lead.enquirySessions.length})
+              </span>
+              {lead.enquirySessions.length === 0 ? (
+                <p className="mt-2 text-zinc-400 italic">No automated enquiry sessions recorded yet.</p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {lead.enquirySessions.map((session) => (
+                    <div key={session.id} className="rounded-md border border-zinc-100 bg-zinc-50 p-2.5">
+                      <div className="flex justify-between font-mono text-[11px] text-zinc-500">
+                        <span>{session.status}</span>
+                        <span>{formatDate(session.startedAt)}</span>
                       </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
+                      {session.answers.length > 0 && (
+                        <div className="mt-2 space-y-1 text-zinc-700 pt-1.5 border-t border-zinc-200/50">
+                          {session.answers.map((a) => (
+                            <p key={a.id}>
+                              <span className="font-medium text-zinc-900">{a.questionKey}:</span>{" "}
+                              {typeof a.value === "string" ? a.value : JSON.stringify(a.value)}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Trial Requests Card */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-900">
+        <Card className="border-zinc-200 bg-white shadow-none">
+          <CardHeader className="pb-3 border-b border-zinc-100 flex flex-row items-center justify-between">
+            <CardTitle className="text-sm font-semibold text-zinc-950 flex items-center gap-2">
+              <CalendarCheck2 className="h-4 w-4 text-zinc-400" />
               Trial Requests ({lead.trialRequests.length})
-            </h2>
-            <Link
-              href="/trials"
-              className="text-xs font-medium text-zinc-600 transition hover:text-zinc-950 hover:underline"
-            >
-              Manage trial requests →
-            </Link>
-          </div>
-          {lead.trialRequests.length === 0 ? (
-            <p className="mt-4 text-xs italic text-zinc-500">
-              No free-trial requests booked for this lead.
-            </p>
-          ) : (
-            <ul className="mt-4 space-y-3">
-              {lead.trialRequests.map((trial) => {
-                const trialBadgeStyle =
-                  trial.status === "PENDING"
-                    ? "bg-amber-50 text-amber-700 border-amber-200"
-                    : trial.status === "CONFIRMED"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : trial.status === "CONTACTED"
-                    ? "bg-blue-50 text-blue-700 border-blue-200"
-                    : trial.status === "RESCHEDULED"
-                    ? "bg-purple-50 text-purple-700 border-purple-200"
-                    : trial.status === "COMPLETED"
-                    ? "bg-teal-50 text-teal-700 border-teal-200"
-                    : trial.status === "NO_SHOW"
-                    ? "bg-rose-50 text-rose-700 border-rose-200"
-                    : "bg-zinc-100 text-zinc-700 border-zinc-200";
-
-                return (
-                  <li
-                    key={trial.id}
-                    className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-4"
-                  >
+            </CardTitle>
+            <Button asChild variant="ghost" size="xs" className="h-6 text-[11px] text-zinc-500 hover:text-zinc-950">
+              <Link href="/trials">Manage trials →</Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="pt-3 text-xs">
+            {lead.trialRequests.length === 0 ? (
+              <p className="text-zinc-400 italic">No free-trial requests booked for this lead.</p>
+            ) : (
+              <div className="space-y-2">
+                {lead.trialRequests.map((trial) => (
+                  <div key={trial.id} className="rounded-md border border-zinc-200 bg-zinc-50/50 p-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-zinc-900">
-                        Requested for {formatDate(trial.requestedFor)}
+                      <span className="font-medium text-zinc-950">
+                        {formatDate(trial.requestedFor)}
                       </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${trialBadgeStyle}`}
-                      >
+                      <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0 border-zinc-200">
                         {trial.status.replaceAll("_", " ")}
-                      </span>
+                      </Badge>
                     </div>
                     {trial.notes && (
-                      <p className="mt-2 text-xs text-zinc-600">
-                        Notes: {trial.notes}
-                      </p>
+                      <p className="mt-1 text-zinc-500 text-[11px]">Note: {trial.notes}</p>
                     )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Activity Timeline Section */}
-      <section
-        aria-label="Activity timeline"
-        className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
-      >
-        <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
+      {/* Activity Timeline Card */}
+      <Card className="border-zinc-200 bg-white shadow-none">
+        <CardHeader className="pb-3 border-b border-zinc-100 flex flex-row items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-zinc-900">
+            <CardTitle className="text-sm font-semibold text-zinc-950 flex items-center gap-2">
+              <Activity className="h-4 w-4 text-zinc-400" />
               Activity Timeline
-            </h2>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              Chronological audit log of lead status updates, priority overrides, and conversions.
-            </p>
+            </CardTitle>
+            <CardDescription className="text-xs text-zinc-500">
+              Audit log of status updates, priority overrides, and conversions
+            </CardDescription>
           </div>
-          <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-600">
+          <span className="text-xs font-mono text-zinc-400">
             {lead.activities.length} {lead.activities.length === 1 ? "event" : "events"}
           </span>
-        </div>
-
-        {lead.activities.length === 0 ? (
-          <div className="py-8 text-center">
-            <p className="text-sm font-medium text-zinc-600">
-              No activity events recorded yet.
-            </p>
-            <p className="mt-1 text-xs text-zinc-400">
-              Status changes, priority overrides, and conversions will appear here.
-            </p>
-          </div>
-        ) : (
-          <div className="mt-6 flow-root">
-            <ul className="-mb-8">
-              {lead.activities.map((activity, idx) => {
-                const isLast = idx === lead.activities.length - 1;
-                return (
-                  <li key={activity.id}>
-                    <div className="relative pb-8">
-                      {!isLast && (
-                        <span
-                          className="absolute top-4 left-4 -ml-px h-full w-0.5 bg-zinc-200"
-                          aria-hidden="true"
-                        />
+        </CardHeader>
+        <CardContent className="pt-4">
+          {lead.activities.length === 0 ? (
+            <p className="text-xs text-zinc-400 italic">No activity recorded yet.</p>
+          ) : (
+            <div className="relative pl-4 space-y-4 border-l border-zinc-200">
+              {lead.activities.map((act) => (
+                <div key={act.id} className="relative">
+                  <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-zinc-950" />
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-medium text-zinc-900">{act.description}</p>
+                      {act.metadata && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {Object.entries(act.metadata).map(([k, v]) => {
+                            if (v === null || v === undefined) return null;
+                            return (
+                              <Badge key={k} variant="outline" className="text-[10px] font-mono border-zinc-200 text-zinc-600 px-1 py-0">
+                                {k}: {String(v)}
+                              </Badge>
+                            );
+                          })}
+                        </div>
                       )}
-                      <div className="relative flex space-x-3">
-                        <div>
-                          <span
-                            className={`flex h-8 w-8 items-center justify-center rounded-full border text-xs font-bold ${getActivityBadgeStyle(
-                              activity.type
-                            )}`}
-                          >
-                            •
-                          </span>
-                        </div>
-                        <div className="flex min-w-0 flex-1 justify-between space-x-4 pt-1.5">
-                          <div>
-                            <p className="text-sm font-medium text-zinc-900">
-                              {activity.description}
-                            </p>
-                            {activity.metadata && (
-                              <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-500">
-                                {Object.entries(activity.metadata).map(
-                                  ([k, v]) => {
-                                    if (v === null || v === undefined) return null;
-                                    return (
-                                      <span
-                                        key={k}
-                                        className="rounded-md bg-zinc-50 border border-zinc-200/60 px-2 py-0.5 font-mono text-[11px]"
-                                      >
-                                        {k}: {String(v)}
-                                      </span>
-                                    );
-                                  }
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          <div className="whitespace-nowrap text-right text-xs text-zinc-400">
-                            <time dateTime={activity.createdAt}>
-                              {formatDate(activity.createdAt)}
-                            </time>
-                          </div>
-                        </div>
-                      </div>
                     </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-      </section>
+                    <time className="text-[11px] font-mono text-zinc-400 whitespace-nowrap">
+                      {formatDate(act.createdAt)}
+                    </time>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Conversion Modal */}
       {isConversionModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="conversion-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-xs"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-              <h3
-                id="conversion-modal-title"
-                className="text-base font-semibold text-zinc-900"
-              >
-                Record Membership Conversion
-              </h3>
-              <button
-                type="button"
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 backdrop-blur-xs p-4">
+          <Card className="w-full max-w-md border-zinc-200 bg-white shadow-xl">
+            <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-zinc-100">
+              <CardTitle className="text-sm font-semibold text-zinc-950">Record Conversion</CardTitle>
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 onClick={() => setIsConversionModalOpen(false)}
-                className="text-zinc-400 hover:text-zinc-700"
+                className="text-zinc-400 hover:text-zinc-950"
               >
-                ✕
-              </button>
-            </div>
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <form onSubmit={handleConfirmConversion} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="plan-select" className="text-xs text-zinc-700">Membership Plan</Label>
+                  <select
+                    id="plan-select"
+                    required
+                    value={selectedPlanId}
+                    onChange={(e) => setSelectedPlanId(e.target.value)}
+                    className="w-full h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-900 focus:outline-none"
+                  >
+                    {activePlans.length === 0 ? (
+                      <option value="">No active plans available</option>
+                    ) : (
+                      activePlans.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} — {formatCurrency(p.price, p.currency)}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
 
-            <form onSubmit={handleConfirmConversion} className="mt-4 space-y-4">
-              <div>
-                <label
-                  htmlFor="plan-select"
-                  className="block text-xs font-semibold uppercase tracking-wide text-zinc-700"
-                >
-                  Membership Plan <span className="text-red-500">*</span>
-                </label>
-                <select
-                  id="plan-select"
-                  required
-                  value={selectedPlanId}
-                  onChange={(e) => setSelectedPlanId(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                >
-                  {activePlans.length === 0 ? (
-                    <option value="">No active plans available</option>
-                  ) : (
-                    activePlans.map((plan) => (
-                      <option key={plan.id} value={plan.id}>
-                        {plan.name} — {formatCurrency(plan.price, plan.currency)}{" "}
-                        ({plan.durationDays ? `${plan.durationDays} days` : plan.durationLabel || "standard"})
-                      </option>
-                    ))
-                  )}
-                </select>
-                <p className="mt-1 text-[11px] text-zinc-500">
-                  Only active plans configured for Apex Fitness are shown.
-                </p>
-              </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="conv-date" className="text-xs text-zinc-700">Conversion Date</Label>
+                  <Input
+                    id="conv-date"
+                    type="date"
+                    required
+                    value={conversionDate}
+                    onChange={(e) => setConversionDate(e.target.value)}
+                    className="h-8 text-xs border-zinc-200"
+                  />
+                </div>
 
-              <div>
-                <label
-                  htmlFor="conversion-date"
-                  className="block text-xs font-semibold uppercase tracking-wide text-zinc-700"
-                >
-                  Conversion Date <span className="text-red-500">*</span>
-                </label>
-                <input
-                  id="conversion-date"
-                  type="date"
-                  required
-                  value={conversionDate}
-                  onChange={(e) => setConversionDate(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="conv-notes" className="text-xs text-zinc-700">Notes (Optional)</Label>
+                  <Textarea
+                    id="conv-notes"
+                    value={conversionNotes}
+                    onChange={(e) => setConversionNotes(e.target.value)}
+                    placeholder="Staff notes, payment reference..."
+                    className="text-xs border-zinc-200 min-h-[70px]"
+                  />
+                </div>
 
-              <div>
-                <label
-                  htmlFor="conversion-notes"
-                  className="block text-xs font-semibold uppercase tracking-wide text-zinc-700"
-                >
-                  Conversion Notes (optional)
-                </label>
-                <textarea
-                  id="conversion-notes"
-                  rows={3}
-                  value={conversionNotes}
-                  onChange={(e) => setConversionNotes(e.target.value)}
-                  placeholder="e.g. Attended free trial, interested in personal training..."
-                  className="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              <div className="mt-6 flex justify-end gap-2 border-t border-zinc-100 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsConversionModalOpen(false)}
-                  disabled={isPending}
-                  className="rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending || activePlans.length === 0}
-                  className="rounded-xl bg-zinc-950 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-zinc-800 disabled:opacity-50"
-                >
-                  {isPending ? "Recording..." : "Confirm Conversion"}
-                </button>
-              </div>
-            </form>
-          </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsConversionModalOpen(false)}
+                    className="text-xs border-zinc-200"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isPending || activePlans.length === 0}
+                    className="text-xs bg-zinc-950 text-white hover:bg-zinc-800"
+                  >
+                    Confirm Conversion
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
         </div>
       )}
 
-      {/* Mark as Lost Modal */}
+      {/* Lost Modal */}
       {isLostModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="lost-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-xs"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl">
-            <h3
-              id="lost-modal-title"
-              className="text-base font-semibold text-zinc-900"
-            >
-              Mark Lead as Lost
-            </h3>
-            <p className="mt-1.5 text-xs text-zinc-600">
-              This closes the lead without deleting customer information or activity history. You can reopen it at any time.
-            </p>
-
-            <form onSubmit={handleConfirmLost} className="mt-4 space-y-4">
-              <div>
-                <label
-                  htmlFor="lost-reason"
-                  className="block text-xs font-semibold uppercase tracking-wide text-zinc-700"
-                >
-                  Reason (optional)
-                </label>
-                <textarea
-                  id="lost-reason"
-                  rows={2}
-                  value={lostReason}
-                  onChange={(e) => setLostReason(e.target.value)}
-                  placeholder="e.g. Relocated to another city, pricing too high..."
-                  className="mt-1.5 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsLostModalOpen(false)}
-                  disabled={isPending}
-                  className="rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="rounded-xl bg-zinc-950 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-zinc-800 disabled:opacity-50"
-                >
-                  {isPending ? "Updating..." : "Confirm Lost"}
-                </button>
-              </div>
-            </form>
-          </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 backdrop-blur-xs p-4">
+          <Card className="w-full max-w-md border-zinc-200 bg-white shadow-xl">
+            <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-zinc-100">
+              <CardTitle className="text-sm font-semibold text-zinc-950">Mark Lead as Lost</CardTitle>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setIsLostModalOpen(false)}
+                className="text-zinc-400 hover:text-zinc-950"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <form onSubmit={handleConfirmLost} className="space-y-4">
+                <p className="text-xs text-zinc-500">
+                  Moving this lead to Lost will archive them from active pipeline views.
+                </p>
+                <div className="space-y-1.5">
+                  <Label htmlFor="lost-reason" className="text-xs text-zinc-700">Reason (Optional)</Label>
+                  <Input
+                    id="lost-reason"
+                    value={lostReason}
+                    onChange={(e) => setLostReason(e.target.value)}
+                    placeholder="Pricing too high, moved away, etc."
+                    className="h-8 text-xs border-zinc-200"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsLostModalOpen(false)}
+                    className="text-xs border-zinc-200"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isPending}
+                    className="text-xs bg-zinc-950 text-white hover:bg-zinc-800"
+                  >
+                    Confirm Lost
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
         </div>
       )}
 
       {/* Reopen Modal */}
       {isReopenModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reopen-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-xs"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl">
-            <h3
-              id="reopen-modal-title"
-              className="text-base font-semibold text-zinc-900"
-            >
-              Reopen Closed Lead
-            </h3>
-            <p className="mt-2 text-xs leading-relaxed text-zinc-600">
-              Are you sure you want to reopen this lead? The status will be reset to{" "}
-              <strong className="text-zinc-900">New</strong>. All historical conversion information and activity timeline events will be preserved.
-            </p>
-
-            <div className="mt-6 flex justify-end gap-2 border-t border-zinc-100 pt-4">
-              <button
-                type="button"
-                onClick={() => setIsReopenModalOpen(false)}
-                disabled={isPending}
-                className="rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmReopen}
-                disabled={isPending}
-                className="rounded-xl bg-zinc-950 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-zinc-800 disabled:opacity-50"
-              >
-                {isPending ? "Reopening..." : "Confirm Reopen"}
-              </button>
-            </div>
-          </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 backdrop-blur-xs p-4">
+          <Card className="w-full max-w-sm border-zinc-200 bg-white shadow-xl">
+            <CardHeader className="pb-3 border-b border-zinc-100">
+              <CardTitle className="text-sm font-semibold text-zinc-950">Reopen Lead</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-4">
+              <p className="text-xs text-zinc-500">
+                Are you sure you want to return this customer to the active leads pipeline?
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsReopenModalOpen(false)}
+                  className="text-xs border-zinc-200"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleConfirmReopen}
+                  disabled={isPending}
+                  className="text-xs bg-zinc-950 text-white hover:bg-zinc-800"
+                >
+                  Reopen
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>
