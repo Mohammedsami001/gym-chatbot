@@ -7,6 +7,11 @@ import {
   getSimulatorStateAction,
   type SimulatorStateResult,
 } from "./actions";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { RefreshCw, Zap, RotateCcw, Send, Dumbbell, ShieldCheck } from "lucide-react";
 
 interface ChatMessage {
   id: string;
@@ -38,7 +43,7 @@ export function ChatbotSimulator({
     {
       id: "sys_init",
       sender: "bot",
-      text: "👋 Welcome to the *GymFlow Chatbot Simulator*!\n\nType *Hi*, *Hello*, or click a quick command below to begin an enquiry as a prospective customer.",
+      text: "👋 Welcome to the GymFlow Chatbot Simulator.\n\nType Hi, Hello, or tap one of the quick options below to start an enquiry as a prospective customer.",
       quickReplies: ["Hi", "View Plans", "START OVER"],
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
@@ -145,75 +150,63 @@ export function ChatbotSimulator({
   const selectedGym = gyms.find((g) => g.slug === selectedGymSlug) || gyms[0];
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="flex flex-col min-h-screen bg-zinc-50/50 text-zinc-950">
       {/* Dev Environment Notice Bar */}
-      <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-center text-xs font-medium text-amber-300 flex items-center justify-center gap-2">
-        <span className="inline-block h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+      <div className="border-b border-zinc-200 bg-zinc-100/80 px-4 py-2 text-center text-xs font-medium text-zinc-700 flex items-center justify-center gap-2">
+        <span className="inline-block h-2 w-2 rounded-full bg-zinc-950" />
         <span>
-          <strong>Local Development Simulator</strong> — Executes real server-side conversation engine, database models, and lead scoring. No real WhatsApp messages are sent.
+          <strong>Local Development Simulator</strong> — Executes server-side conversation engine, database models, and lead scoring. Zero external WhatsApp messages sent.
         </span>
       </div>
 
       {/* Main App Navigation Bar */}
-      <header className="border-b border-zinc-800 bg-zinc-900/60 backdrop-blur-md px-4 py-3 sm:px-6">
+      <header className="border-b border-zinc-200 bg-white px-4 py-3 sm:px-6">
         <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-black font-black text-sm shadow-md shadow-emerald-500/20"
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-950 text-white font-bold text-xs"
             >
-              GF
+              <Dumbbell className="h-4 w-4 text-white" />
             </Link>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs uppercase tracking-widest text-zinc-400 font-semibold">
+                <span className="text-xs uppercase tracking-wider text-zinc-500 font-semibold">
                   GymFlow Engine
                 </span>
-                <span className="rounded bg-zinc-800 px-2 py-0.5 text-[10px] font-mono text-zinc-300 border border-zinc-700">
+                <Badge variant="outline" className="text-[10px] font-mono border-zinc-200 text-zinc-700">
                   {selectedGym.name}
-                </span>
+                </Badge>
               </div>
-              <h1 className="text-base font-semibold text-zinc-100">
+              <h1 className="text-sm font-semibold text-zinc-950">
                 WhatsApp Chatbot Simulator
               </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/"
-              className="rounded-lg border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 hover:text-white transition"
-            >
-              Dashboard
-            </Link>
-            <Link
-              href="/leads"
-              className="rounded-lg border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 hover:text-white transition"
-            >
-              Leads
-            </Link>
-            <Link
-              href="/trials"
-              className="rounded-lg border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 hover:text-white transition"
-            >
-              Trials
-            </Link>
-            <Link
-              href="/chatbot-setup"
-              className="rounded-lg border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-700 hover:text-white transition"
-            >
-              Chatbot Setup
-            </Link>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button asChild variant="ghost" size="sm" className="text-xs text-zinc-600 hover:text-zinc-950">
+              <Link href="/">Dashboard</Link>
+            </Button>
+            <Button asChild variant="ghost" size="sm" className="text-xs text-zinc-600 hover:text-zinc-950">
+              <Link href="/leads">Leads</Link>
+            </Button>
+            <Button asChild variant="ghost" size="sm" className="text-xs text-zinc-600 hover:text-zinc-950">
+              <Link href="/trials">Trials</Link>
+            </Button>
+            <Button asChild variant="ghost" size="sm" className="text-xs text-zinc-600 hover:text-zinc-950">
+              <Link href="/chatbot-setup">Chatbot Setup</Link>
+            </Button>
           </div>
         </div>
       </header>
 
       {/* Workspace Control Bar */}
-      <div className="border-b border-zinc-800/80 bg-zinc-900/30 px-4 py-2.5 sm:px-6">
+      <div className="border-b border-zinc-200 bg-white/70 px-4 py-2.5 sm:px-6">
         <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-4 text-xs">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
-              <label htmlFor={gymSelectId} className="text-zinc-400 font-medium">Gym Workspace:</label>
+              <label htmlFor={gymSelectId} className="text-zinc-500 font-medium">Gym Workspace:</label>
               <select
                 id={gymSelectId}
                 value={selectedGymSlug}
@@ -221,7 +214,7 @@ export function ChatbotSimulator({
                   setSelectedGymSlug(e.target.value);
                   setMessages([]);
                 }}
-                className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
+                className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-hidden"
               >
                 {gyms.map((g) => (
                   <option key={g.slug} value={g.slug}>
@@ -232,51 +225,60 @@ export function ChatbotSimulator({
             </div>
 
             <div className="flex items-center gap-2">
-              <label htmlFor={phoneInputId} className="text-zinc-400 font-medium">Customer Phone:</label>
-              <input
+              <label htmlFor={phoneInputId} className="text-zinc-500 font-medium">Customer Phone:</label>
+              <Input
                 id={phoneInputId}
                 type="text"
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
                 placeholder="+15550009999"
-                className="w-36 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs font-mono text-zinc-100 focus:border-emerald-500 focus:outline-hidden"
+                className="h-8 w-36 text-xs font-mono border-zinc-200 bg-white"
               />
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => loadState(selectedGymSlug, phoneInput)}
-                className="rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
+                className="h-8 px-2 text-xs border-zinc-200 bg-white hover:bg-zinc-50"
                 title="Sync state from database"
               >
+                <RefreshCw className="h-3 w-3 mr-1" />
                 Sync
-              </button>
+              </Button>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={handleSimulateDuplicate}
               disabled={!lastMessageId || isPending}
-              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-amber-300 hover:bg-amber-500/20 transition disabled:opacity-40"
+              className="h-8 text-xs border-zinc-200 text-zinc-800 hover:bg-zinc-100"
               title="Test idempotency by re-submitting with duplicate providerMessageId"
             >
-              ⚡ Test Duplicate Delivery (Idempotency)
-            </button>
+              <Zap className="h-3 w-3 mr-1" />
+              Test Duplicate Delivery
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={handleResetSession}
               disabled={isPending}
-              className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-700 transition disabled:opacity-40"
+              className="h-8 text-xs border-zinc-200 text-zinc-700 hover:bg-zinc-100"
             >
-              ↺ Reset / Start Over
-            </button>
+              <RotateCcw className="h-3 w-3 mr-1" />
+              Reset Session
+            </Button>
           </div>
         </div>
       </div>
 
       {errorBanner && (
-        <div className="bg-red-500/10 border-b border-red-500/20 px-4 py-2 text-xs text-red-400 text-center">
+        <div className="border-b border-zinc-200 bg-zinc-100 px-4 py-2 text-xs text-zinc-800 text-center font-medium">
           {errorBanner}
         </div>
       )}
@@ -284,35 +286,35 @@ export function ChatbotSimulator({
       {/* Main Grid: Chat Screen (Left/Center) + Live Inspector (Right) */}
       <div className="flex-1 mx-auto max-w-7xl w-full p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Chat Phone Container */}
-        <div className="lg:col-span-7 flex flex-col h-[750px] rounded-2xl border border-zinc-800 bg-zinc-900 shadow-xl overflow-hidden">
+        <div className="lg:col-span-7 flex flex-col h-[750px] rounded-xl border border-zinc-200 bg-white shadow-xs overflow-hidden">
           {/* Chat WhatsApp Top Bar */}
-          <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-950/80 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50/50 px-4 py-3">
             <div className="flex items-center gap-3">
               <div className="relative">
-                <div className="h-9 w-9 rounded-full bg-emerald-600 flex items-center justify-center font-bold text-white text-xs">
+                <div className="h-9 w-9 rounded-full bg-zinc-950 flex items-center justify-center font-bold text-white text-xs">
                   {selectedGym.name.slice(0, 2).toUpperCase()}
                 </div>
-                <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-zinc-950" />
+                <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-zinc-950 ring-2 ring-white" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-zinc-100">{selectedGym.name}</p>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-sm font-semibold text-zinc-950">{selectedGym.name}</p>
+                <p className="text-[11px] text-zinc-500">
                   {dbState?.session
                     ? `Session active · Questionnaire v${dbState.session.versionNumber || 1}`
-                    : "Verified GymFlow Concierge"}
+                    : "Verified Gym Concierge"}
                 </p>
               </div>
             </div>
 
             <div className="text-right">
-              <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400 border border-emerald-500/20">
-                Online
-              </span>
+              <Badge variant="outline" className="border-zinc-200 text-zinc-700 text-[10px] font-mono">
+                Active
+              </Badge>
             </div>
           </div>
 
           {/* Messages Flow Area */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-zinc-950/40">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-zinc-50/30">
             {messages.map((m) => {
               const isCustomer = m.sender === "customer";
               return (
@@ -321,20 +323,21 @@ export function ChatbotSimulator({
                   className={`flex flex-col ${isCustomer ? "items-end" : "items-start"}`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs sm:text-sm whitespace-pre-wrap leading-relaxed shadow-sm ${
+                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs sm:text-sm whitespace-pre-wrap leading-relaxed shadow-xs ${
                       isCustomer
-                        ? "bg-emerald-600 text-white rounded-br-xs"
-                        : "bg-zinc-800 text-zinc-100 rounded-bl-xs border border-zinc-700/60"
+                        ? "bg-zinc-950 text-white rounded-br-xs"
+                        : "bg-white text-zinc-900 rounded-bl-xs border border-zinc-200"
                     }`}
                   >
                     {m.text}
                     {m.isIdempotentReplay && (
-                      <div className="mt-1.5 pt-1 border-t border-zinc-700/60 text-[10px] text-amber-300 font-mono flex items-center gap-1">
-                        <span>⚡ Idempotent Replay (0 duplicate DB writes)</span>
+                      <div className="mt-1.5 pt-1 border-t border-zinc-200 text-[10px] text-zinc-400 font-mono flex items-center gap-1">
+                        <ShieldCheck className="h-3 w-3" />
+                        <span>Idempotent Replay (0 duplicate writes)</span>
                       </div>
                     )}
                   </div>
-                  <span className="mt-1 px-1 text-[10px] text-zinc-500 font-mono">
+                  <span className="mt-1 px-1 text-[10px] text-zinc-400 font-mono">
                     {m.timestamp}
                   </span>
 
@@ -347,7 +350,7 @@ export function ChatbotSimulator({
                           type="button"
                           onClick={() => handleSendMessage(qr)}
                           disabled={isPending}
-                          className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition disabled:opacity-40"
+                          className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-100 hover:border-zinc-400 transition-colors disabled:opacity-40"
                         >
                           {qr}
                         </button>
@@ -361,50 +364,18 @@ export function ChatbotSimulator({
           </div>
 
           {/* Quick Actions Shortcuts Toolbar */}
-          <div className="border-t border-zinc-800/80 bg-zinc-900/90 px-3 py-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="text-zinc-500 font-mono text-[10px]">Shortcuts:</span>
-            <button
-              type="button"
-              onClick={() => handleSendMessage("BACK")}
-              className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-300 hover:bg-zinc-700"
-            >
-              BACK
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSendMessage("START OVER")}
-              className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-300 hover:bg-zinc-700"
-            >
-              START OVER
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSendMessage("PLANS")}
-              className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-300 hover:bg-zinc-700"
-            >
-              PLANS
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSendMessage("JOIN")}
-              className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-300 hover:bg-zinc-700"
-            >
-              JOIN
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSendMessage("TRIAL")}
-              className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-300 hover:bg-zinc-700"
-            >
-              TRIAL
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSendMessage("DELETE")}
-              className="rounded bg-zinc-800 px-2 py-0.5 text-zinc-300 hover:bg-zinc-700"
-            >
-              DELETE (Privacy)
-            </button>
+          <div className="border-t border-zinc-100 bg-zinc-50 px-3 py-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-zinc-400 font-mono text-[10px]">Shortcuts:</span>
+            {["BACK", "START OVER", "PLANS", "JOIN", "TRIAL", "DELETE"].map((cmd) => (
+              <button
+                key={cmd}
+                type="button"
+                onClick={() => handleSendMessage(cmd)}
+                className="rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-zinc-700 hover:bg-zinc-100 font-mono text-[10px] transition"
+              >
+                {cmd}
+              </button>
+            ))}
           </div>
 
           {/* Chat Input Bar */}
@@ -413,197 +384,193 @@ export function ChatbotSimulator({
               e.preventDefault();
               handleSendMessage();
             }}
-            className="border-t border-zinc-800 bg-zinc-950 p-3 flex items-center gap-2"
+            className="border-t border-zinc-200 bg-white p-3 flex items-center gap-2"
           >
-            <input
+            <Input
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Type your message as a customer..."
               disabled={isPending}
-              className="flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs sm:text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-hidden disabled:opacity-50"
+              className="flex-1 text-xs sm:text-sm border-zinc-200 bg-white focus-visible:ring-zinc-950"
             />
-            <button
+            <Button
               type="submit"
               disabled={isPending || !inputText.trim()}
-              className="rounded-xl bg-emerald-500 px-4 py-2 text-xs sm:text-sm font-semibold text-black hover:bg-emerald-400 transition shadow-sm disabled:opacity-40"
+              className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs font-medium shadow-none px-4"
             >
+              <Send className="h-3.5 w-3.5 mr-1" />
               {isPending ? "Sending..." : "Send"}
-            </button>
+            </Button>
           </form>
         </div>
 
         {/* Live Database Inspector Panel */}
-        <div className="lg:col-span-5 flex flex-col h-[750px] rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 shadow-xl overflow-y-auto space-y-4">
-          <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+        <div className="lg:col-span-5 flex flex-col h-[750px] rounded-xl border border-zinc-200 bg-white p-5 shadow-xs overflow-y-auto space-y-4">
+          <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
               Live Database Inspector
             </h2>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="xs"
               onClick={() => loadState(selectedGymSlug, phoneInput)}
-              className="text-xs text-emerald-400 hover:underline"
+              className="text-xs text-zinc-600 hover:text-zinc-950"
             >
-              Refresh ↻
-            </button>
+              <RefreshCw className="h-3 w-3 mr-1" />
+              Refresh
+            </Button>
           </div>
 
           {/* Customer & Lead Card */}
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-zinc-200">Customer &amp; Lead</span>
+          <Card className="border-zinc-200 bg-zinc-50/50 shadow-none">
+            <CardHeader className="p-3 pb-2 flex flex-row items-center justify-between">
+              <CardTitle className="text-xs font-semibold text-zinc-900">Customer &amp; Lead</CardTitle>
               {dbState?.lead && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    dbState.lead.status === "NEW"
-                      ? "bg-blue-500/20 text-blue-400"
-                      : dbState.lead.status === "INTERESTED"
-                      ? "bg-purple-500/20 text-purple-400"
-                      : dbState.lead.status === "TRIAL_BOOKED"
-                      ? "bg-amber-500/20 text-amber-400"
-                      : dbState.lead.status === "CONVERTED"
-                      ? "bg-emerald-500/20 text-emerald-400"
-                      : "bg-zinc-700 text-zinc-300"
-                  }`}
-                >
+                <Badge variant="outline" className="border-zinc-300 font-mono text-[10px]">
                   {dbState.lead.status}
-                </span>
+                </Badge>
               )}
-            </div>
-
-            {dbState?.customer ? (
-              <div className="space-y-1 text-zinc-400">
-                <p>
-                  Name: <span className="text-zinc-200 font-medium">{dbState.customer.name || "—"}</span>
-                </p>
-                <p>
-                  Phone: <span className="font-mono text-zinc-200">{dbState.customer.phoneE164}</span>
-                </p>
-                <p>
-                  Age / Gender:{" "}
-                  <span className="text-zinc-200">
-                    {dbState.customer.age ?? "—"} / {dbState.customer.gender ?? "—"}
-                  </span>
-                </p>
-                <p>
-                  Priority:{" "}
-                  <span className="font-semibold text-emerald-400">
-                    {dbState.lead?.priorityOverride ?? dbState.lead?.calculatedPriority ?? "—"}
-                  </span>
-                </p>
-              </div>
-            ) : (
-              <p className="text-zinc-500 italic">No customer created yet for this phone number.</p>
-            )}
-          </div>
+            </CardHeader>
+            <CardContent className="p-3 pt-0 text-xs">
+              {dbState?.customer ? (
+                <div className="space-y-1 text-zinc-600">
+                  <p>
+                    Name: <span className="text-zinc-950 font-medium">{dbState.customer.name || "—"}</span>
+                  </p>
+                  <p>
+                    Phone: <span className="font-mono text-zinc-950">{dbState.customer.phoneE164}</span>
+                  </p>
+                  <p>
+                    Age / Gender:{" "}
+                    <span className="text-zinc-950">
+                      {dbState.customer.age ?? "—"} / {dbState.customer.gender ?? "—"}
+                    </span>
+                  </p>
+                  <p>
+                    Priority:{" "}
+                    <span className="font-semibold text-zinc-950 font-mono">
+                      {dbState.lead?.priorityOverride ?? dbState.lead?.calculatedPriority ?? "—"}
+                    </span>
+                  </p>
+                </div>
+              ) : (
+                <p className="text-zinc-400 italic">No customer created yet for this phone number.</p>
+              )}
+            </CardContent>
+          </Card>
 
           {/* Active Session Card */}
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-zinc-200">Enquiry Session</span>
+          <Card className="border-zinc-200 bg-zinc-50/50 shadow-none">
+            <CardHeader className="p-3 pb-2 flex flex-row items-center justify-between">
+              <CardTitle className="text-xs font-semibold text-zinc-900">Enquiry Session</CardTitle>
               {dbState?.session && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    dbState.session.status === "ACTIVE"
-                      ? "bg-emerald-500/20 text-emerald-400"
-                      : dbState.session.status === "COMPLETED"
-                      ? "bg-blue-500/20 text-blue-400"
-                      : "bg-zinc-700 text-zinc-400"
-                  }`}
-                >
+                <Badge variant="outline" className="border-zinc-300 font-mono text-[10px]">
                   {dbState.session.status}
-                </span>
+                </Badge>
               )}
-            </div>
-
-            {dbState?.session ? (
-              <div className="space-y-1 text-zinc-400">
-                <p>
-                  Session ID: <span className="font-mono text-[10px] text-zinc-300">{dbState.session.id}</span>
-                </p>
-                <p>
-                  Questionnaire Version:{" "}
-                  <span className="text-zinc-200 font-semibold">
-                    v{dbState.session.versionNumber || "—"} (Immutable)
-                  </span>
-                </p>
-                <p>
-                  Current Question:{" "}
-                  <span className="font-mono text-emerald-400">
-                    {dbState.session.currentQuestionKey || "(Completed)"}
-                  </span>
-                </p>
-              </div>
-            ) : (
-              <p className="text-zinc-500 italic">No session started yet.</p>
-            )}
-          </div>
+            </CardHeader>
+            <CardContent className="p-3 pt-0 text-xs">
+              {dbState?.session ? (
+                <div className="space-y-1 text-zinc-600">
+                  <p>
+                    Session ID: <span className="font-mono text-[10px] text-zinc-700">{dbState.session.id}</span>
+                  </p>
+                  <p>
+                    Questionnaire Version:{" "}
+                    <span className="text-zinc-950 font-medium">
+                      v{dbState.session.versionNumber || "—"} (Immutable)
+                    </span>
+                  </p>
+                  <p>
+                    Current Question:{" "}
+                    <span className="font-mono text-zinc-950 font-semibold">
+                      {dbState.session.currentQuestionKey || "(Completed)"}
+                    </span>
+                  </p>
+                </div>
+              ) : (
+                <p className="text-zinc-400 italic">No session started yet.</p>
+              )}
+            </CardContent>
+          </Card>
 
           {/* Current Answers Ledger */}
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5 space-y-2 text-xs flex-1">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-zinc-200">
+          <Card className="border-zinc-200 bg-zinc-50/50 shadow-none flex-1">
+            <CardHeader className="p-3 pb-2">
+              <CardTitle className="text-xs font-semibold text-zinc-900">
                 Current Answers ({dbState?.answers.length || 0})
-              </span>
-            </div>
-
-            {dbState?.answers && dbState.answers.length > 0 ? (
-              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                {dbState.answers.map((a) => (
-                  <div
-                    key={a.questionKey}
-                    className="rounded-lg bg-zinc-900 p-2 border border-zinc-800/80 flex items-start justify-between gap-2"
-                  >
-                    <div>
-                      <p className="font-mono font-semibold text-zinc-300">{a.questionKey}</p>
-                      <p className="text-zinc-100 font-medium mt-0.5">
-                        {Array.isArray(a.value) ? a.value.join(", ") : String(a.value)}
-                      </p>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-3 pt-0 text-xs">
+              {dbState?.answers && dbState.answers.length > 0 ? (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  {dbState.answers.map((a) => (
+                    <div
+                      key={a.questionKey}
+                      className="rounded-md bg-white p-2 border border-zinc-200 flex items-start justify-between gap-2"
+                    >
+                      <div>
+                        <p className="font-mono font-semibold text-zinc-900">{a.questionKey}</p>
+                        <p className="text-zinc-700 font-medium mt-0.5">
+                          {Array.isArray(a.value) ? a.value.join(", ") : String(a.value)}
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="text-[10px] font-mono border-zinc-200 text-zinc-500">
+                        rev {a.revision}
+                      </Badge>
                     </div>
-                    <span className="text-[10px] font-mono text-zinc-500">rev {a.revision}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-zinc-500 italic">No answers recorded yet.</p>
-            )}
-          </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-zinc-400 italic">No answers recorded yet.</p>
+              )}
+            </CardContent>
+          </Card>
 
           {/* Recommendation Snapshot Card */}
           {dbState?.recommendation && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3.5 space-y-1 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-emerald-300">Recommended Plan Snapshot</span>
-                <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300 font-bold">
+            <Card className="border-zinc-300 bg-zinc-100/50 shadow-none">
+              <CardHeader className="p-3 pb-1 flex flex-row items-center justify-between">
+                <CardTitle className="text-xs font-semibold text-zinc-950">Recommended Plan</CardTitle>
+                <Badge variant="outline" className="border-zinc-300 text-zinc-800 text-[10px]">
                   {dbState.recommendation.isExactMatch ? "Exact Match" : "Closest Fit"}
-                </span>
-              </div>
-              <p className="text-sm font-bold text-zinc-100 mt-1">
-                {dbState.recommendation.planName} (₹{dbState.recommendation.price})
-              </p>
-              <p className="text-zinc-300 mt-0.5">{dbState.recommendation.reason}</p>
-            </div>
+                </Badge>
+              </CardHeader>
+              <CardContent className="p-3 pt-1 text-xs">
+                <p className="text-sm font-bold text-zinc-950">
+                  {dbState.recommendation.planName} (₹{dbState.recommendation.price})
+                </p>
+                <p className="text-zinc-600 mt-1">{dbState.recommendation.reason}</p>
+              </CardContent>
+            </Card>
           )}
 
           {/* Trial Requests Card */}
           {dbState?.trialRequests && dbState.trialRequests.length > 0 && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5 space-y-1.5 text-xs">
-              <span className="font-semibold text-amber-300">Registered Trial Pass</span>
-              {dbState.trialRequests.map((tr) => (
-                <div key={tr.id} className="text-zinc-300 text-[11px]">
-                  <p>
-                    Slot:{" "}
-                    <span className="font-medium text-white">
-                      {new Date(tr.requestedFor).toLocaleString()}
-                    </span>
-                  </p>
-                  <p>
-                    Status: <span className="text-amber-400 font-bold">{tr.status}</span> ·{" "}
-                    {tr.notes || "Pending staff confirmation"}
-                  </p>
-                </div>
-              ))}
-            </div>
+            <Card className="border-zinc-300 bg-zinc-100/50 shadow-none">
+              <CardHeader className="p-3 pb-1">
+                <CardTitle className="text-xs font-semibold text-zinc-950">Registered Trial Pass</CardTitle>
+              </CardHeader>
+              <CardContent className="p-3 pt-1 text-xs space-y-1.5">
+                {dbState.trialRequests.map((tr) => (
+                  <div key={tr.id} className="text-zinc-700 text-[11px]">
+                    <p>
+                      Slot:{" "}
+                      <span className="font-medium text-zinc-950">
+                        {new Date(tr.requestedFor).toLocaleString()}
+                      </span>
+                    </p>
+                    <p>
+                      Status:{" "}
+                      <span className="font-semibold text-zinc-950 font-mono">{tr.status}</span> ·{" "}
+                      {tr.notes || "Pending staff confirmation"}
+                    </p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
           )}
         </div>
       </div>

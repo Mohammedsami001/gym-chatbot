@@ -2,25 +2,37 @@
 
 import { useTransition } from "react";
 import { logoutAction } from "@/app/login/actions";
+import { Button } from "@/components/ui/button";
+import { LogOut } from "lucide-react";
 
-export function SignOutButton({ className }: { className?: string }) {
+export function SignOutButton({
+  className,
+  variant = "outline",
+  size = "sm",
+  showIcon = false,
+}: {
+  className?: string;
+  variant?: "outline" | "ghost" | "default" | "secondary";
+  size?: "default" | "sm" | "xs" | "icon" | "lg";
+  showIcon?: boolean;
+}) {
   const [isPending, startTransition] = useTransition();
 
   return (
-    <button
+    <Button
       type="button"
+      variant={variant}
+      size={size}
       onClick={() => {
         startTransition(async () => {
           await logoutAction();
         });
       }}
       disabled={isPending}
-      className={
-        className ??
-        "rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
-      }
+      className={className}
     >
+      {showIcon && <LogOut className="h-3.5 w-3.5" />}
       {isPending ? "Signing out..." : "Sign Out"}
-    </button>
+    </Button>
   );
 }

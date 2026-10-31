@@ -2,6 +2,19 @@
 
 import { useId, useMemo, useState } from "react";
 import Link from "next/link";
+import { Search, X, Users, ArrowUpRight } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 export type LeadStatusType =
   | "NEW"
@@ -37,20 +50,6 @@ const statusLabels: Record<LeadStatusType, string> = {
   TRIAL_BOOKED: "Trial Booked",
   CONVERTED: "Converted",
   LOST: "Lost",
-};
-
-const statusBadgeStyles: Record<LeadStatusType, string> = {
-  NEW: "bg-blue-50 text-blue-700 border-blue-200/60",
-  INTERESTED: "bg-amber-50 text-amber-700 border-amber-200/60",
-  TRIAL_BOOKED: "bg-violet-50 text-violet-700 border-violet-200/60",
-  CONVERTED: "bg-emerald-50 text-emerald-700 border-emerald-200/60",
-  LOST: "bg-zinc-100 text-zinc-600 border-zinc-200",
-};
-
-const priorityBadgeStyles: Record<PriorityType, string> = {
-  HIGH: "bg-red-50 text-red-700 border-red-200/60",
-  MEDIUM: "bg-amber-50 text-amber-700 border-amber-200/60",
-  LOW: "bg-zinc-100 text-zinc-600 border-zinc-200",
 };
 
 function formatGender(gender: string | null): string | null {
@@ -100,68 +99,49 @@ export function LeadsTable({ leads }: { leads: SerializedLead[] }) {
   }, [leads, searchQuery, selectedStatus, selectedPriority]);
 
   const hasActiveFilters =
-    searchQuery.trim() !== "" ||
+    searchQuery.trim().length > 0 ||
     selectedStatus !== "ALL" ||
     selectedPriority !== "ALL";
 
-  function handleResetFilters() {
+  const handleResetFilters = () => {
     setSearchQuery("");
     setSelectedStatus("ALL");
     setSelectedPriority("ALL");
-  }
+  };
 
   return (
-    <div className="space-y-4">
-      {/* Search and Filters Bar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm md:flex-row md:items-center md:justify-between">
-        {/* Search Input */}
-        <div className="relative flex-1">
-          <label htmlFor={searchInputId} className="sr-only">
-            Search leads by name or phone
-          </label>
-          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-zinc-400">
-            <svg
-              className="h-4 w-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-          </div>
-          <input
+    <div className="space-y-3.5">
+      {/* Controls Bar: Search & Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Search Input using shadcn Input */}
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
+          <Input
             id={searchInputId}
-            type="text"
+            type="search"
+            placeholder="Search by name or WhatsApp number..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by customer name or phone..."
-            className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 py-2.5 pl-10 pr-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-950 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-950"
+            className="pl-8 h-8 text-xs bg-white border-zinc-200 focus-visible:ring-zinc-950"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              aria-label="Clear search"
-              className="absolute inset-y-0 right-0 flex items-center pr-3 text-xs font-semibold text-zinc-400 hover:text-zinc-700"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-950"
             >
-              ✕
+              <X className="h-3 w-3" />
             </button>
           )}
         </div>
 
         {/* Filter Dropdowns */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Status Filter */}
           <div className="flex items-center gap-1.5">
             <label
               htmlFor={statusSelectId}
-              className="text-xs font-medium text-zinc-500"
+              className="text-xs text-zinc-500 font-medium"
             >
               Status:
             </label>
@@ -169,7 +149,7 @@ export function LeadsTable({ leads }: { leads: SerializedLead[] }) {
               id={statusSelectId}
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-800 shadow-xs focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+              className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800 shadow-none focus:border-zinc-950 focus:outline-none"
             >
               <option value="ALL">All statuses</option>
               <option value="NEW">New</option>
@@ -184,7 +164,7 @@ export function LeadsTable({ leads }: { leads: SerializedLead[] }) {
           <div className="flex items-center gap-1.5">
             <label
               htmlFor={prioritySelectId}
-              className="text-xs font-medium text-zinc-500"
+              className="text-xs text-zinc-500 font-medium"
             >
               Priority:
             </label>
@@ -192,7 +172,7 @@ export function LeadsTable({ leads }: { leads: SerializedLead[] }) {
               id={prioritySelectId}
               value={selectedPriority}
               onChange={(e) => setSelectedPriority(e.target.value)}
-              className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-800 shadow-xs focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+              className="h-8 rounded-md border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800 shadow-none focus:border-zinc-950 focus:outline-none"
             >
               <option value="ALL">All priorities</option>
               <option value="HIGH">High</option>
@@ -201,131 +181,75 @@ export function LeadsTable({ leads }: { leads: SerializedLead[] }) {
             </select>
           </div>
 
-          {/* Reset button when filters are active */}
           {hasActiveFilters && (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="xs"
               onClick={handleResetFilters}
-              className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 transition-colors"
+              className="h-8 text-xs text-zinc-600 border-zinc-200 hover:bg-zinc-100"
             >
               Reset
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
-      {/* Filter status & counter line */}
-      <div className="flex items-center justify-between px-1 text-xs text-zinc-500">
+      {/* Filter status line */}
+      <div className="flex items-center justify-between text-xs text-zinc-500 px-0.5">
         <p>
-          Showing <span className="font-semibold text-zinc-900">{filteredLeads.length}</span>{" "}
-          of <span className="font-semibold text-zinc-900">{leads.length}</span>{" "}
-          {leads.length === 1 ? "lead" : "leads"}
+          Showing <span className="font-medium text-zinc-950">{filteredLeads.length}</span>{" "}
+          of <span className="font-medium text-zinc-950">{leads.length}</span> {leads.length === 1 ? "lead" : "leads"}
           {hasActiveFilters && " (filtered)"}
         </p>
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="text-xs font-medium text-zinc-600 hover:text-zinc-950 underline underline-offset-2"
-          >
-            Clear all filters
-          </button>
-        )}
       </div>
 
       {/* Table Container or Empty States */}
       {leads.length === 0 ? (
-        // Empty State: Gym has no leads at all
-        <div className="rounded-2xl border border-zinc-200 bg-white p-12 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
-            <svg
-              className="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-              />
-            </svg>
+        <Card className="border-zinc-200 bg-white shadow-none p-12 text-center">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 text-zinc-500">
+            <Users className="h-5 w-5" />
           </div>
-          <h3 className="mt-4 text-base font-semibold text-zinc-900">
+          <h3 className="mt-3 text-sm font-semibold text-zinc-950">
             No leads yet
           </h3>
-          <p className="mt-1 text-sm text-zinc-500">
-            New WhatsApp enquiries and trial requests will appear here once prospects reach out.
+          <p className="mt-1 text-xs text-zinc-500">
+            Inbound WhatsApp enquiries will appear here automatically.
           </p>
-        </div>
+        </Card>
       ) : filteredLeads.length === 0 ? (
-        // Empty State: Filters returned 0 matches
-        <div className="rounded-2xl border border-zinc-200 bg-white p-12 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-zinc-100 text-zinc-400">
-            <svg
-              className="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-          </div>
-          <h3 className="mt-4 text-base font-semibold text-zinc-900">
+        <Card className="border-zinc-200 bg-white shadow-none p-12 text-center">
+          <h3 className="text-sm font-semibold text-zinc-950">
             No leads match your criteria
           </h3>
-          <p className="mt-1 text-sm text-zinc-500">
-            No leads matched your search term or active filters.
+          <p className="mt-1 text-xs text-zinc-500">
+            Try adjusting your search query or filters.
           </p>
-          <div className="mt-5">
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="rounded-xl bg-zinc-950 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800"
-            >
-              Reset search & filters
-            </button>
-          </div>
-        </div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleResetFilters}
+            className="mt-4 bg-zinc-950 text-white"
+          >
+            Reset filters
+          </Button>
+        </Card>
       ) : (
-        // Main Leads Table
-        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500">
-                <tr>
-                  <th scope="col" className="px-5 py-3.5 font-medium">
-                    Customer
-                  </th>
-                  <th scope="col" className="px-5 py-3.5 font-medium">
-                    WhatsApp Number
-                  </th>
-                  <th scope="col" className="px-5 py-3.5 font-medium">
-                    Fitness Goal
-                  </th>
-                  <th scope="col" className="px-5 py-3.5 font-medium">
-                    Priority
-                  </th>
-                  <th scope="col" className="px-5 py-3.5 font-medium">
-                    Lead Status
-                  </th>
-                  <th scope="col" className="px-5 py-3.5 font-medium">
-                    Last Activity
-                  </th>
-                  <th scope="col" className="px-5 py-3.5 text-right font-medium">
-                    Action
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
+        <Card className="border-zinc-200 bg-white shadow-none overflow-hidden">
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-zinc-100 bg-zinc-50/50 hover:bg-transparent">
+                  <TableHead className="text-xs font-medium text-zinc-500 h-9">Customer</TableHead>
+                  <TableHead className="text-xs font-medium text-zinc-500 h-9">WhatsApp Number</TableHead>
+                  <TableHead className="text-xs font-medium text-zinc-500 h-9">Fitness Goal</TableHead>
+                  <TableHead className="text-xs font-medium text-zinc-500 h-9">Priority</TableHead>
+                  <TableHead className="text-xs font-medium text-zinc-500 h-9">Status</TableHead>
+                  <TableHead className="text-xs font-medium text-zinc-500 h-9">Updated</TableHead>
+                  <TableHead className="text-xs font-medium text-zinc-500 h-9 text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {filteredLeads.map((lead) => {
                   const secondaryDetails = [
                     lead.customer.age ? `${lead.customer.age} yrs` : null,
@@ -335,109 +259,73 @@ export function LeadsTable({ leads }: { leads: SerializedLead[] }) {
                     .join(" · ");
 
                   return (
-                    <tr
-                      key={lead.id}
-                      className="transition-colors hover:bg-zinc-50/70"
-                    >
-                      {/* 1. Customer */}
-                      <td className="px-5 py-4">
-                        <p className="font-medium text-zinc-900">
-                          {lead.customer.name || "Unnamed customer"}
+                    <TableRow key={lead.id} className="border-zinc-100 hover:bg-zinc-50/50">
+                      <TableCell className="py-2.5">
+                        <p className="font-medium text-xs text-zinc-950">
+                          {lead.customer.name || "Unnamed Customer"}
                         </p>
                         {secondaryDetails ? (
-                          <p className="mt-0.5 text-xs text-zinc-500">
+                          <p className="text-[11px] text-zinc-400">
                             {secondaryDetails}
                           </p>
                         ) : (
-                          <p className="mt-0.5 text-xs text-zinc-400">
+                          <p className="text-[11px] text-zinc-400">
                             Prospect
                           </p>
                         )}
-                      </td>
+                      </TableCell>
 
-                      {/* 2. WhatsApp number */}
-                      <td className="whitespace-nowrap px-5 py-4 font-mono text-xs text-zinc-700">
+                      <TableCell className="py-2.5 font-mono text-xs text-zinc-600 whitespace-nowrap">
                         {lead.customer.phoneE164}
-                      </td>
+                      </TableCell>
 
-                      {/* 3. Fitness goal */}
-                      <td className="px-5 py-4">
+                      <TableCell className="py-2.5 text-xs text-zinc-700 max-w-[200px] truncate">
                         {lead.fitnessGoal === "Not provided" ? (
-                          <span className="text-xs italic text-zinc-400">
-                            Not provided
-                          </span>
+                          <span className="italic text-zinc-400 text-[11px]">Not provided</span>
                         ) : (
-                          <span className="text-xs font-medium text-zinc-800">
-                            {lead.fitnessGoal}
-                          </span>
+                          lead.fitnessGoal
                         )}
-                      </td>
+                      </TableCell>
 
-                      {/* 4. Priority */}
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold ${
-                            priorityBadgeStyles[lead.effectivePriority]
+                      <TableCell className="py-2.5 whitespace-nowrap">
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] font-mono px-1.5 py-0 ${
+                            lead.effectivePriority === "HIGH"
+                              ? "bg-zinc-950 text-white border-zinc-950"
+                              : "bg-zinc-100 text-zinc-700 border-zinc-200"
                           }`}
                         >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              lead.effectivePriority === "HIGH"
-                                ? "bg-red-500"
-                                : lead.effectivePriority === "MEDIUM"
-                                ? "bg-amber-500"
-                                : "bg-zinc-400"
-                            }`}
-                            aria-hidden="true"
-                          />
-                          {lead.effectivePriority.charAt(0) +
-                            lead.effectivePriority.slice(1).toLowerCase()}
-                          {lead.priorityOverride && (
-                            <span
-                              className="text-[10px] font-normal opacity-75"
-                              title="Manual priority override"
-                            >
-                              (override)
-                            </span>
-                          )}
-                        </span>
-                      </td>
+                          {lead.effectivePriority}
+                          {lead.priorityOverride && " (override)"}
+                        </Badge>
+                      </TableCell>
 
-                      {/* 5. Lead status */}
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <span
-                          className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                            statusBadgeStyles[lead.status]
-                          }`}
-                        >
+                      <TableCell className="py-2.5 whitespace-nowrap">
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-zinc-200 text-zinc-700">
                           {statusLabels[lead.status]}
-                        </span>
-                      </td>
+                        </Badge>
+                      </TableCell>
 
-                      {/* 6. Last Activity */}
-                      <td className="whitespace-nowrap px-5 py-4 text-xs text-zinc-500">
+                      <TableCell className="py-2.5 text-[11px] font-mono text-zinc-500 whitespace-nowrap">
                         {lead.formattedUpdatedAt}
-                      </td>
+                      </TableCell>
 
-                      {/* 7. Action */}
-                      <td className="whitespace-nowrap px-5 py-4 text-right">
-                        <Link
-                          href={`/leads/${lead.id}`}
-                          className="inline-flex items-center rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-xs transition hover:bg-zinc-50 hover:text-zinc-950"
-                        >
-                          View details
-                          <span aria-hidden="true" className="ml-1 text-zinc-400">
-                            →
-                          </span>
-                        </Link>
-                      </td>
-                    </tr>
+                      <TableCell className="py-2.5 text-right whitespace-nowrap">
+                        <Button asChild variant="ghost" size="xs" className="h-6 text-[11px]">
+                          <Link href={`/leads/${lead.id}`}>
+                            <span>View</span>
+                            <ArrowUpRight className="h-3 w-3 ml-0.5" />
+                          </Link>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

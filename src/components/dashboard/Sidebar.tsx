@@ -12,11 +12,14 @@ import {
   LogOut,
   X,
   Dumbbell,
-  Radio,
-  ExternalLink,
+  ArrowUpRight,
 } from "lucide-react";
 import { useTransition } from "react";
 import { logoutAction } from "@/app/login/actions";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Separator } from "@/components/ui/separator";
 
 interface SidebarProps {
   gym: {
@@ -37,7 +40,6 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string | number;
-  badgeColor?: string;
   exact?: boolean;
 }
 
@@ -65,14 +67,12 @@ export function Sidebar({
       href: "/leads",
       icon: Users,
       badge: activeLeadsCount > 0 ? activeLeadsCount : undefined,
-      badgeColor: "bg-blue-100 text-blue-700 font-semibold",
     },
     {
       name: "Trial Requests",
       href: "/trials",
       icon: CalendarCheck2,
       badge: pendingTrialsCount > 0 ? pendingTrialsCount : undefined,
-      badgeColor: "bg-amber-100 text-amber-800 font-bold animate-pulse",
     },
     {
       name: "Membership Plans",
@@ -88,11 +88,10 @@ export function Sidebar({
       icon: BotMessageSquare,
     },
     {
-      name: "Chatbot Simulator",
+      name: "WhatsApp Simulator",
       href: "/simulator",
       icon: Smartphone,
-      badge: "Test",
-      badgeColor: "bg-emerald-100 text-emerald-800 font-semibold",
+      badge: "Sim",
     },
   ];
 
@@ -110,83 +109,84 @@ export function Sidebar({
       {/* Mobile Backdrop Overlay */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-40 bg-zinc-950/60 backdrop-blur-xs transition-opacity lg:hidden"
+          className="fixed inset-0 z-40 bg-zinc-950/40 backdrop-blur-xs transition-opacity lg:hidden"
           onClick={onClose}
           aria-hidden="true"
         />
       )}
 
-      {/* Sidebar Panel: Sticky on desktop so it never disappears on long pages, slide-over on mobile */}
+      {/* Sidebar Panel: Minimalist monochrome */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-72 flex-col border-r border-zinc-200/90 bg-white transition-transform duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:w-64 xl:w-72 lg:translate-x-0 ${
-          isOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
+        className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-72 flex-col border-r border-zinc-200 bg-white transition-transform duration-200 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:w-64 xl:w-72 lg:translate-x-0 ${
+          isOpen ? "translate-x-0 shadow-xl" : "-translate-x-full"
         }`}
       >
-        {/* Gym Brand Header */}
-        <div className="flex h-20 shrink-0 items-center justify-between border-b border-zinc-100 px-6">
+        {/* Brand Header */}
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-zinc-100 px-5">
           <Link
             href="/"
-            className="flex items-center gap-3.5 focus:outline-none"
+            className="flex items-center gap-3 focus:outline-none group"
             onClick={onClose}
           >
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-950 text-white shadow-sm ring-1 ring-zinc-950/10 transition group-hover:scale-105">
-              <Dumbbell className="h-5 w-5 text-emerald-400" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-white transition group-hover:bg-zinc-800">
+              <Dumbbell className="h-4 w-4 text-white" />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-base font-bold tracking-tight text-zinc-950 truncate">
+                <span className="text-sm font-semibold tracking-tight text-zinc-950">
                   GymFlow
                 </span>
-                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-600/20">
-                  SaaS
-                </span>
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-mono text-zinc-500 border-zinc-200">
+                  AI
+                </Badge>
               </div>
-              <p className="truncate text-xs text-zinc-500 font-medium">
+              <p className="truncate text-xs text-zinc-400 font-medium">
                 {gym.name}
               </p>
             </div>
           </Link>
 
           {/* Mobile Close Button */}
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-xs"
             onClick={onClose}
-            className="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600 lg:hidden"
-            aria-label="Close sidebar"
+            className="text-zinc-500 hover:text-zinc-950 lg:hidden"
+            aria-label="Close navigation"
           >
-            <X className="h-5 w-5" />
-          </button>
+            <X className="h-4 w-4" />
+          </Button>
         </div>
 
-        {/* Gym Workspace Pill */}
+        {/* Workspace Pill */}
         <div className="shrink-0 px-4 pt-4 pb-2">
-          <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-3">
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                 Workspace
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/80 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live
+              <span className="flex items-center gap-1 text-[10px] font-medium text-zinc-600">
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />
+                Active
               </span>
             </div>
             <p className="mt-1 text-xs font-semibold text-zinc-900 truncate">
               {gym.name}
             </p>
-            <p className="text-[11px] text-zinc-500 font-mono truncate">
+            <p className="text-[11px] text-zinc-400 font-mono truncate">
               /{gym.slug}
             </p>
           </div>
         </div>
 
         {/* Navigation Sections */}
-        <nav className="flex-1 space-y-6 overflow-y-auto px-4 py-3">
+        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-3">
           {/* Main Section */}
           <div>
-            <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+            <div className="px-3 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
               Management
             </div>
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {mainNavItems.map((item) => {
                 const active = isActive(item);
                 const Icon = item.icon;
@@ -195,18 +195,16 @@ export function Sidebar({
                     key={item.href}
                     href={item.href}
                     onClick={onClose}
-                    className={`group flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
+                    className={`group flex items-center justify-between rounded-md px-3 py-2 text-xs font-medium transition-colors ${
                       active
-                        ? "bg-zinc-950 text-white shadow-xs"
+                        ? "bg-zinc-950 text-white"
                         : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950"
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <Icon
-                        className={`h-4.5 w-4.5 shrink-0 transition-colors ${
-                          active
-                            ? "text-emerald-400"
-                            : "text-zinc-400 group-hover:text-zinc-900"
+                        className={`h-4 w-4 shrink-0 transition-colors ${
+                          active ? "text-white" : "text-zinc-400 group-hover:text-zinc-950"
                         }`}
                       />
                       <span className="truncate">{item.name}</span>
@@ -214,10 +212,10 @@ export function Sidebar({
 
                     {item.badge !== undefined && (
                       <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-semibold shrink-0 ${
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-mono font-medium shrink-0 ${
                           active
                             ? "bg-zinc-800 text-zinc-100"
-                            : item.badgeColor ?? "bg-zinc-100 text-zinc-600"
+                            : "bg-zinc-100 text-zinc-700 border border-zinc-200"
                         }`}
                       >
                         {item.badge}
@@ -229,12 +227,14 @@ export function Sidebar({
             </div>
           </div>
 
+          <Separator className="bg-zinc-100" />
+
           {/* AI & Automation Section */}
           <div>
-            <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+            <div className="px-3 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
               AI Receptionist
             </div>
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {automationNavItems.map((item) => {
                 const active = isActive(item);
                 const Icon = item.icon;
@@ -243,18 +243,16 @@ export function Sidebar({
                     key={item.href}
                     href={item.href}
                     onClick={onClose}
-                    className={`group flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
+                    className={`group flex items-center justify-between rounded-md px-3 py-2 text-xs font-medium transition-colors ${
                       active
-                        ? "bg-zinc-950 text-white shadow-xs"
+                        ? "bg-zinc-950 text-white"
                         : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950"
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <Icon
-                        className={`h-4.5 w-4.5 shrink-0 transition-colors ${
-                          active
-                            ? "text-emerald-400"
-                            : "text-zinc-400 group-hover:text-zinc-900"
+                        className={`h-4 w-4 shrink-0 transition-colors ${
+                          active ? "text-white" : "text-zinc-400 group-hover:text-zinc-950"
                         }`}
                       />
                       <span className="truncate">{item.name}</span>
@@ -262,10 +260,10 @@ export function Sidebar({
 
                     {item.badge !== undefined && (
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold shrink-0 ${
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-mono font-medium shrink-0 ${
                           active
                             ? "bg-zinc-800 text-zinc-100"
-                            : item.badgeColor ?? "bg-zinc-100 text-zinc-600"
+                            : "bg-zinc-100 text-zinc-700 border border-zinc-200"
                         }`}
                       >
                         {item.badge}
@@ -277,79 +275,79 @@ export function Sidebar({
             </div>
           </div>
 
-          {/* WhatsApp Status Widget: Reflects accurate connected vs disconnected state */}
-          <div className="rounded-xl border border-zinc-200/80 bg-linear-to-b from-zinc-50 to-white p-3.5 shadow-2xs">
+          {/* WhatsApp Status Widget: Minimal monochrome */}
+          <div className="rounded-lg border border-zinc-200/90 bg-zinc-50/40 p-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
-                <Radio
-                  className={`h-3.5 w-3.5 ${
+              <div className="flex items-center gap-2 text-xs font-medium text-zinc-900">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
                     isWhatsAppConnected
-                      ? "text-emerald-500 animate-pulse"
-                      : "text-amber-500"
+                      ? "bg-zinc-950 ring-2 ring-zinc-300"
+                      : "bg-transparent border border-zinc-400"
                   }`}
                 />
-                WhatsApp Cloud API
+                WhatsApp API
               </div>
-              <span
-                className={`text-[10px] font-bold uppercase tracking-wider rounded px-1.5 py-0.5 ${
-                  isWhatsAppConnected
-                    ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20"
-                    : "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20"
-                }`}
+              <Badge
+                variant="outline"
+                className="text-[10px] font-mono px-1.5 py-0 border-zinc-200 text-zinc-600"
               >
                 {isWhatsAppConnected ? "Connected" : "Not Linked"}
-              </span>
+              </Badge>
             </div>
-            <p className="mt-1.5 text-[11px] text-zinc-500 leading-relaxed">
+            <p className="mt-1.5 text-[11px] text-zinc-500 leading-normal">
               {isWhatsAppConnected
                 ? "Inbound webhooks and outbound messaging operational."
-                : "No active phone number linked. Inbound messages will be ignored until connected."}
+                : "No phone linked. Inbound messages are dropped."}
             </p>
-            <Link
-              href="/simulator"
-              onClick={onClose}
-              className={`mt-2.5 inline-flex items-center gap-1 text-[11px] font-semibold ${
-                isWhatsAppConnected
-                  ? "text-emerald-700 hover:text-emerald-800"
-                  : "text-amber-800 hover:text-amber-900"
-              }`}
+            <Button
+              asChild
+              variant="outline"
+              size="xs"
+              className="mt-2.5 w-full text-xs font-normal justify-between border-zinc-200 bg-white hover:bg-zinc-50"
             >
-              Test with Simulator <ExternalLink className="h-3 w-3" />
-            </Link>
+              <Link href="/simulator" onClick={onClose}>
+                <span>Open Simulator</span>
+                <ArrowUpRight className="h-3 w-3 text-zinc-400" />
+              </Link>
+            </Button>
           </div>
         </nav>
 
         {/* Footer User Profile & Logout */}
-        <div className="shrink-0 border-t border-zinc-200/80 bg-zinc-50/50 p-4">
+        <div className="shrink-0 border-t border-zinc-100 bg-zinc-50/50 p-3">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-xs font-bold text-white shadow-xs">
-                {userInitial}
-              </div>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Avatar className="h-8 w-8 rounded-lg border border-zinc-200 bg-zinc-950 text-white">
+                <AvatarFallback className="bg-zinc-950 text-white text-xs font-medium">
+                  {userInitial}
+                </AvatarFallback>
+              </Avatar>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-zinc-900">
-                  {userEmail ?? "Gym Administrator"}
+                <p className="truncate text-xs font-medium text-zinc-950">
+                  {userEmail ?? "Admin"}
                 </p>
-                <p className="text-[11px] text-zinc-500 font-medium truncate">
-                  Dashboard Owner
+                <p className="text-[10px] text-zinc-400 font-mono truncate">
+                  Owner
                 </p>
               </div>
             </div>
 
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-xs"
               onClick={() => {
                 startLogout(async () => {
                   await logoutAction();
                 });
               }}
               disabled={isLoggingOut}
-              className="rounded-xl p-2 text-zinc-400 hover:bg-zinc-200/80 hover:text-zinc-800 transition disabled:opacity-50"
+              className="text-zinc-400 hover:text-zinc-950"
               title="Sign Out"
-              aria-label="Sign Out"
             >
-              <LogOut className="h-4 w-4" />
-            </button>
+              <LogOut className="h-3.5 w-3.5" />
+            </Button>
           </div>
         </div>
       </aside>

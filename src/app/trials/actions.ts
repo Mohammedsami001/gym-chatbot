@@ -42,7 +42,8 @@ export async function markTrialContactedAction(trialId: string) {
 
 export async function confirmTrialAction(
   trialId: string,
-  staffConfirmedAvailability: boolean
+  staffConfirmedAvailability: boolean = true,
+  notes?: string
 ) {
   try {
     const { gym } = await requireActionAuth();
@@ -50,6 +51,7 @@ export async function confirmTrialAction(
       gymId: gym.id,
       trialId,
       staffConfirmedAvailability,
+      notes,
     });
 
     if (result.success) {

@@ -7,6 +7,13 @@ import {
   togglePlanStatusAction,
 } from "./actions";
 import type { SerializedPlan } from "@/lib/plan-mutations";
+import { Search, X, Plus, Check, Gift } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 function formatCurrency(amount: number, currency = "INR") {
   try {
@@ -70,18 +77,16 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
     targetActive: boolean;
   } | null>(null);
 
-  // Form State for Create / Edit
+  // Form State
   const [formState, setFormState] = useState<PlanFormState>(initialFormState);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const searchInputId = useId();
 
-  // Filtered plans
   const filteredPlans = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     return plans.filter((plan) => {
-      // Search filter
       if (q) {
         const nameMatch = plan.name.toLowerCase().includes(q);
         const descMatch = plan.description?.toLowerCase().includes(q) ?? false;
@@ -94,7 +99,6 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
         }
       }
 
-      // Status filter
       if (statusFilter === "ACTIVE" && !plan.isActive) return false;
       if (statusFilter === "INACTIVE" && plan.isActive) return false;
 
@@ -102,293 +106,229 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
     });
   }, [plans, searchQuery, statusFilter]);
 
-  const hasActiveFilters = searchQuery.trim() !== "" || statusFilter !== "ALL";
+  const hasActiveFilters = searchQuery.trim().length > 0 || statusFilter !== "ALL";
 
-  function handleResetFilters() {
+  const handleResetFilters = () => {
     setSearchQuery("");
     setStatusFilter("ALL");
-  }
+  };
 
-  // Open Create Modal
-  function handleOpenCreate() {
+  const handleOpenCreate = () => {
     setFormState(initialFormState);
     setFormErrors({});
     setIsCreateModalOpen(true);
-  }
+  };
 
-  // Open Edit Modal
-  function handleOpenEdit(plan: SerializedPlan) {
-    let durVal = 1;
-    let durUnit = "months";
+  const handleOpenEdit = (plan: SerializedPlan) => {
+    setEditingPlan(plan);
+    setFormErrors({});
 
-    if (plan.durationDays) {
-      if (plan.durationDays % 365 === 0) {
-        durVal = plan.durationDays / 365;
-        durUnit = "years";
-      } else if (plan.durationDays % 30 === 0) {
-        durVal = plan.durationDays / 30;
-        durUnit = "months";
-      } else if (plan.durationDays % 7 === 0) {
-        durVal = plan.durationDays / 7;
-        durUnit = "weeks";
-      } else {
-        durVal = plan.durationDays;
-        durUnit = "days";
-      }
+    let dVal = plan.durationDays || 30;
+    let dUnit = "days";
+    if (dVal % 30 === 0) {
+      dVal = dVal / 30;
+      dUnit = "months";
     }
 
     setFormState({
       name: plan.name,
       description: plan.description || "",
-      durationValue: durVal,
-      durationUnit: durUnit,
+      durationValue: dVal,
+      durationUnit: dUnit,
       durationLabel: plan.durationLabel || "",
       price: String(plan.price),
-      offerPrice: plan.offerPrice !== null ? String(plan.offerPrice) : "",
-      currency: plan.currency || "INR",
+      offerPrice: plan.offerPrice ? String(plan.offerPrice) : "",
+      currency: plan.currency,
       facilitiesText: plan.facilities.join("\n"),
       benefitsText: plan.benefits.join("\n"),
       trialOffer: plan.trialOffer || "",
       isActive: plan.isActive,
     });
-    setFormErrors({});
-    setEditingPlan(plan);
-  }
+  };
 
-  // Client-side validation
-  function validateForm(): boolean {
-    const errors: Record<string, string> = {};
+  const handleToggleStatus = (plan: SerializedPlan, targetActive: boolean) => {
+    startTransition(async () => {
+      const res = await togglePlanStatusAction(plan.id, targetActive);
+      if (res.success) {
+        setStatusDialogPlan(null);
+        setFeedback({
+          type: "success",
+          message: res.message || "Plan status updated.",
+        });
+      } else {
+        setFeedback({
+          type: "error",
+          message: res.error || "Failed to update status.",
+        });
+      }
+    });
+  };
 
-    if (!formState.name.trim() || formState.name.trim().length < 2) {
-      errors.name = "Plan name must be at least 2 characters.";
-    }
-
-    if (!formState.durationValue || formState.durationValue <= 0) {
-      errors.durationValue = "Duration must be greater than 0.";
-    }
-
-    const priceNum = Number(formState.price);
-    if (isNaN(priceNum) || priceNum <= 0) {
-      errors.price = "Price must be a valid number greater than 0.";
-    }
-
-    if (formState.offerPrice.trim() !== "") {
-      const offerNum = Number(formState.offerPrice);
-      if (isNaN(offerNum) || offerNum < 0) {
-        errors.offerPrice = "Offer price cannot be negative.";
-      } else if (priceNum > 0 && offerNum >= priceNum) {
-        errors.offerPrice = "Offer price must be strictly less than regular price.";
+  const validateForm = () => {
+    const errs: Record<string, string> = {};
+    if (!formState.name.trim()) errs.name = "Plan name is required.";
+    const p = parseFloat(formState.price);
+    if (isNaN(p) || p <= 0) errs.price = "Valid price is required.";
+    if (formState.offerPrice.trim()) {
+      const op = parseFloat(formState.offerPrice);
+      if (isNaN(op) || op < 0) {
+        errs.offerPrice = "Offer price must be a valid amount.";
+      } else if (op >= p) {
+        errs.offerPrice = "Offer price must be less than regular price.";
       }
     }
+    setFormErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
 
-    setFormErrors(errors);
-    return Object.keys(errors).length === 0;
-  }
-
-  // Submit Create
-  function handleCreateSubmit(e: React.FormEvent) {
+  const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
 
     startTransition(async () => {
-      const facilities = formState.facilitiesText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const benefits = formState.benefitsText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      const result = await createPlanAction({
-        name: formState.name,
-        description: formState.description || undefined,
-        durationValue: Number(formState.durationValue),
+      const res = await createPlanAction({
+        name: formState.name.trim(),
+        description: formState.description.trim() || undefined,
+        durationValue: formState.durationValue,
         durationUnit: formState.durationUnit,
-        durationLabel: formState.durationLabel || undefined,
-        price: Number(formState.price),
-        offerPrice:
-          formState.offerPrice.trim() !== ""
-            ? Number(formState.offerPrice)
-            : null,
+        durationLabel: formState.durationLabel.trim() || undefined,
+        price: parseFloat(formState.price),
+        offerPrice: formState.offerPrice.trim()
+          ? parseFloat(formState.offerPrice)
+          : undefined,
         currency: formState.currency,
-        facilities,
-        benefits,
-        trialOffer: formState.trialOffer || undefined,
+        facilities: formState.facilitiesText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        benefits: formState.benefitsText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        trialOffer: formState.trialOffer.trim() || undefined,
         isActive: formState.isActive,
       });
 
-      if (result.success) {
+      if (res.success) {
+        setIsCreateModalOpen(false);
         setFeedback({
           type: "success",
-          message: result.message || "Membership plan created successfully.",
+          message: res.message || "Plan created successfully.",
         });
-        setIsCreateModalOpen(false);
       } else {
         setFeedback({
           type: "error",
-          message: result.error || "Failed to create membership plan.",
+          message: res.error || "Failed to create plan.",
         });
       }
     });
-  }
+  };
 
-  // Submit Edit
-  function handleEditSubmit(e: React.FormEvent) {
+  const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPlan) return;
     if (!validateForm()) return;
 
     startTransition(async () => {
-      const facilities = formState.facilitiesText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const benefits = formState.benefitsText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      const result = await updatePlanAction(editingPlan.id, {
-        name: formState.name,
-        description: formState.description || null,
-        durationValue: Number(formState.durationValue),
+      const res = await updatePlanAction(editingPlan.id, {
+        name: formState.name.trim(),
+        description: formState.description.trim() || undefined,
+        durationValue: formState.durationValue,
         durationUnit: formState.durationUnit,
-        durationLabel: formState.durationLabel || null,
-        price: Number(formState.price),
-        offerPrice:
-          formState.offerPrice.trim() !== ""
-            ? Number(formState.offerPrice)
-            : null,
+        durationLabel: formState.durationLabel.trim() || undefined,
+        price: parseFloat(formState.price),
+        offerPrice: formState.offerPrice.trim()
+          ? parseFloat(formState.offerPrice)
+          : undefined,
         currency: formState.currency,
-        facilities,
-        benefits,
-        trialOffer: formState.trialOffer || null,
+        facilities: formState.facilitiesText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        benefits: formState.benefitsText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        trialOffer: formState.trialOffer.trim() || undefined,
         isActive: formState.isActive,
       });
 
-      if (result.success) {
-        setFeedback({
-          type: "success",
-          message: result.message || "Membership plan updated successfully.",
-        });
+      if (res.success) {
         setEditingPlan(null);
-      } else {
-        setFeedback({
-          type: "error",
-          message: result.error || "Failed to update membership plan.",
-        });
-      }
-    });
-  }
-
-  // Submit Toggle Status (Activate / Deactivate)
-  function handleConfirmStatusChange() {
-    if (!statusDialogPlan) return;
-
-    const { plan, targetActive } = statusDialogPlan;
-
-    startTransition(async () => {
-      const result = await togglePlanStatusAction(plan.id, targetActive);
-      if (result.success) {
         setFeedback({
           type: "success",
-          message: result.message || `Plan status updated.`,
+          message: res.message || "Plan updated successfully.",
         });
-        setStatusDialogPlan(null);
       } else {
         setFeedback({
           type: "error",
-          message: result.error || "Failed to update plan status.",
+          message: res.error || "Failed to update plan.",
         });
       }
     });
-  }
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Feedback Alert */}
+    <div className="space-y-4">
+      {/* Feedback banner */}
       {feedback && (
-        <div
-          role="alert"
-          className={`flex items-start justify-between rounded-2xl border p-4 text-sm shadow-xs transition ${
-            feedback.type === "success"
-              ? "border-emerald-200 bg-emerald-50/80 text-emerald-900"
-              : "border-red-200 bg-red-50/80 text-red-900"
-          }`}
-        >
+        <div className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-900">
           <div className="flex items-center gap-2">
-            <span
-              className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                feedback.type === "success"
-                  ? "bg-emerald-200 text-emerald-800"
-                  : "bg-red-200 text-red-800"
-              }`}
-            >
-              {feedback.type === "success" ? "✓" : "!"}
-            </span>
-            <p className="font-medium">{feedback.message}</p>
+            <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />
+            <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="rounded-lg p-1 text-xs opacity-60 hover:opacity-100"
+            className="text-zinc-400 hover:text-zinc-950"
           >
-            Dismiss ✕
+            <X className="h-3 w-3" />
           </button>
         </div>
       )}
 
-      {/* Filter & Action Controls Bar */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
-          {/* Search Input */}
-          <div className="relative min-w-[240px] max-w-sm flex-1">
-            <label htmlFor={searchInputId} className="sr-only">
-              Search membership plans
-            </label>
-            <input
-              id={searchInputId}
-              type="search"
-              placeholder="Search by name, feature, or trial..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 py-2 pr-4 pl-9 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-950 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-950"
-            />
-            <svg
-              className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-zinc-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
+      {/* Controls Bar: Search & Status Filter */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Search */}
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
+          <Input
+            id={searchInputId}
+            type="search"
+            placeholder="Search plans by name, feature..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-8 h-8 text-xs bg-white border-zinc-200 focus-visible:ring-zinc-950"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-950"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-          </div>
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
 
-          {/* Status Filter Tabs */}
-          <div className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 p-1 text-xs">
-            <span className="sr-only">Filter by status</span>
+        {/* Filter Tabs & Create Button */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs">
             {(
               [
-                { key: "ALL", label: "All Plans" },
-                { key: "ACTIVE", label: "Active (Eligible)" },
-                { key: "INACTIVE", label: "Inactive (Archived)" },
+                { key: "ALL", label: "All" },
+                { key: "ACTIVE", label: "Active" },
+                { key: "INACTIVE", label: "Archived" },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.key}
                 type="button"
                 onClick={() => setStatusFilter(tab.key)}
-                className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                className={`rounded px-2.5 py-1 text-xs font-medium transition ${
                   statusFilter === tab.key
                     ? "bg-white text-zinc-950 shadow-xs"
-                    : "text-zinc-600 hover:text-zinc-950"
+                    : "text-zinc-500 hover:text-zinc-950"
                 }`}
               >
                 {tab.label}
@@ -396,181 +336,143 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
             ))}
           </div>
 
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={handleResetFilters}
-              className="text-xs font-medium text-zinc-500 hover:text-zinc-900 underline"
-            >
-              Reset filters
-            </button>
-          )}
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleOpenCreate}
+            className="h-8 text-xs bg-zinc-950 text-white hover:bg-zinc-800"
+          >
+            <Plus className="h-3.5 w-3.5 mr-1" />
+            Create Plan
+          </Button>
         </div>
-
-        {/* Create Plan Button */}
-        <button
-          type="button"
-          onClick={handleOpenCreate}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-zinc-950 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-950 focus:ring-offset-2"
-        >
-          <span className="text-base leading-none">+</span>
-          <span>Create New Plan</span>
-        </button>
       </div>
 
-      {/* Plans List / Grid */}
+      {/* Counter */}
+      <div className="text-xs text-zinc-500 px-0.5">
+        Showing <span className="font-medium text-zinc-950">{filteredPlans.length}</span> of{" "}
+        <span className="font-medium text-zinc-950">{plans.length}</span> plans
+      </div>
+
+      {/* Plans Grid */}
       {filteredPlans.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-200 bg-white p-12 text-center shadow-xs">
-          <p className="text-base font-semibold text-zinc-900">
-            {hasActiveFilters ? "No matching plans found" : "No membership plans yet"}
-          </p>
-          <p className="mt-1 text-sm text-zinc-500">
+        <Card className="border-zinc-200 bg-white shadow-none p-12 text-center">
+          <h3 className="text-sm font-semibold text-zinc-950">
+            {hasActiveFilters ? "No matching plans" : "No membership plans yet"}
+          </h3>
+          <p className="mt-1 text-xs text-zinc-500">
             {hasActiveFilters
               ? "Try adjusting your search keywords or filter status."
-              : "Get started by creating your gym's first membership plan."}
+              : "Get started by adding your gym's first package."}
           </p>
-          <div className="mt-6 flex justify-center gap-3">
+          <div className="mt-4">
             {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 shadow-xs hover:bg-zinc-50"
-              >
-                Clear all filters
-              </button>
+              <Button variant="outline" size="sm" onClick={handleResetFilters} className="text-xs">
+                Clear filters
+              </Button>
             ) : (
-              <button
-                type="button"
-                onClick={handleOpenCreate}
-                className="rounded-xl bg-zinc-950 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-zinc-800"
-              >
-                Create your first plan
-              </button>
+              <Button size="sm" onClick={handleOpenCreate} className="text-xs bg-zinc-950 text-white">
+                Create first plan
+              </Button>
             )}
           </div>
-        </div>
+        </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredPlans.map((plan) => {
             const hasDiscount =
               plan.offerPrice !== null && plan.offerPrice < plan.price;
             const savings = hasDiscount ? plan.price - (plan.offerPrice as number) : 0;
 
             return (
-              <div
+              <Card
                 key={plan.id}
-                className={`flex flex-col justify-between rounded-2xl border bg-white p-6 shadow-sm transition hover:shadow-md ${
-                  plan.isActive ? "border-zinc-200" : "border-zinc-200/80 bg-zinc-50/40 opacity-80"
+                className={`border-zinc-200 bg-white shadow-none flex flex-col justify-between transition hover:border-zinc-300 ${
+                  plan.isActive ? "" : "opacity-70 bg-zinc-50/50"
                 }`}
               >
-                {/* Plan Header */}
-                <div>
-                  <div className="flex items-start justify-between gap-3">
+                <CardHeader className="pb-3 border-b border-zinc-100">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-base font-semibold text-zinc-950">
+                      <div className="flex items-center gap-1.5">
+                        <CardTitle className="text-sm font-semibold text-zinc-950">
                           {plan.name}
-                        </h3>
-                        <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-mono font-medium text-zinc-500">
+                        </CardTitle>
+                        <span className="text-[10px] font-mono text-zinc-400">
                           v{plan.version}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-xs font-medium text-zinc-500">
+                      <p className="text-xs text-zinc-500 mt-0.5">
                         {plan.durationLabel || `${plan.durationDays} Days`}
-                        {plan.durationDays && ` · ${plan.durationDays} days validity`}
+                        {plan.durationDays && ` · ${plan.durationDays} days`}
                       </p>
                     </div>
 
-                    {/* Status Badge */}
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] font-mono px-1.5 py-0 ${
                         plan.isActive
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                          : "border-zinc-200 bg-zinc-100 text-zinc-600"
+                          ? "bg-zinc-950 text-white border-zinc-950"
+                          : "border-zinc-200 text-zinc-500"
                       }`}
                     >
-                      {plan.isActive ? "Active" : "Inactive"}
-                    </span>
+                      {plan.isActive ? "Active" : "Archived"}
+                    </Badge>
                   </div>
+                </CardHeader>
 
-                  {/* Pricing Display */}
-                  <div className="mt-4 flex items-baseline gap-2">
-                    {hasDiscount ? (
-                      <>
-                        <span className="text-2xl font-bold tracking-tight text-zinc-950">
-                          {plan.formattedOfferPrice}
-                        </span>
-                        <span className="text-sm font-medium text-zinc-400 line-through">
+                <CardContent className="pt-3.5 space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-3">
+                    {/* Price */}
+                    <div className="flex items-baseline gap-2">
+                      {hasDiscount ? (
+                        <>
+                          <span className="text-xl font-bold tracking-tight text-zinc-950 font-mono">
+                            {plan.formattedOfferPrice}
+                          </span>
+                          <span className="text-xs text-zinc-400 line-through font-mono">
+                            {plan.formattedPrice}
+                          </span>
+                          <Badge variant="outline" className="text-[10px] font-mono border-zinc-200 text-zinc-700">
+                            Save {formatCurrency(savings, plan.currency)}
+                          </Badge>
+                        </>
+                      ) : (
+                        <span className="text-xl font-bold tracking-tight text-zinc-950 font-mono">
                           {plan.formattedPrice}
                         </span>
-                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200/60">
-                          Save {formatCurrency(savings, plan.currency)}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-2xl font-bold tracking-tight text-zinc-950">
-                        {plan.formattedPrice}
+                      )}
+                      <span className="text-xs text-zinc-400">
+                        / {plan.durationLabel || "term"}
                       </span>
+                    </div>
+
+                    {/* Description */}
+                    {plan.description && (
+                      <p className="text-xs text-zinc-600 leading-normal">
+                        {plan.description}
+                      </p>
                     )}
-                    <span className="text-xs font-medium text-zinc-400">
-                      / {plan.durationLabel || "term"}
-                    </span>
-                  </div>
 
-                  {/* Description */}
-                  {plan.description && (
-                    <p className="mt-3 text-xs leading-relaxed text-zinc-600">
-                      {plan.description}
-                    </p>
-                  )}
-
-                  {/* Recommendation Availability Notice */}
-                  <div className="mt-4 rounded-xl border border-zinc-100 bg-zinc-50 p-2.5 text-[11px]">
-                    <div className="flex items-center gap-1.5 font-medium">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          plan.isActive ? "bg-emerald-500" : "bg-zinc-400"
-                        }`}
-                      />
-                      <span
-                        className={
-                          plan.isActive ? "text-emerald-900" : "text-zinc-600"
-                        }
-                      >
-                        {plan.isActive
-                          ? "Available for WhatsApp Chatbot recommendations"
-                          : "Excluded from recommendations & new conversions"}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Trial Offer Callout */}
-                  {plan.trialOffer && (
-                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-violet-200 bg-violet-50/60 p-2.5 text-xs text-violet-900">
-                      <span className="text-sm">🎁</span>
-                      <div>
-                        <p className="font-semibold text-violet-950 text-[11px]">
-                          Free Trial Offer Attached
-                        </p>
-                        <p className="text-[11px] text-violet-800">
-                          {plan.trialOffer}
-                        </p>
+                    {/* Trial Offer */}
+                    {plan.trialOffer && (
+                      <div className="flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-50 p-2 text-xs text-zinc-800">
+                        <Gift className="h-3.5 w-3.5 text-zinc-600 shrink-0" />
+                        <span className="truncate">{plan.trialOffer}</span>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Facilities & Benefits List */}
-                  <div className="mt-4 space-y-3 border-t border-zinc-100 pt-3">
+                    {/* Facilities / Benefits */}
                     {plan.facilities.length > 0 && (
                       <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                          Facilities Included
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap gap-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Facilities
+                        </span>
+                        <div className="mt-1 flex flex-wrap gap-1">
                           {plan.facilities.map((fac, idx) => (
                             <span
                               key={idx}
-                              className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-700"
+                              className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700"
                             >
                               {fac}
                             </span>
@@ -581,13 +483,13 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
 
                     {plan.benefits.length > 0 && (
                       <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                          Benefits & Perks
-                        </p>
-                        <ul className="mt-1 space-y-1 text-xs text-zinc-600">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Benefits
+                        </span>
+                        <ul className="mt-1 space-y-0.5 text-xs text-zinc-600">
                           {plan.benefits.map((b, idx) => (
-                            <li key={idx} className="flex items-start gap-1.5 text-[11px]">
-                              <span className="text-emerald-600">✓</span>
+                            <li key={idx} className="flex items-start gap-1 text-[11px]">
+                              <Check className="h-3 w-3 text-zinc-950 shrink-0 mt-0.5" />
                               <span>{b}</span>
                             </li>
                           ))}
@@ -595,45 +497,46 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
                       </div>
                     )}
                   </div>
-                </div>
 
-                {/* Plan Footer & Actions */}
-                <div className="mt-6 border-t border-zinc-100 pt-4">
-                  <div className="flex items-center justify-between text-xs text-zinc-400 mb-3">
-                    <span>Updated {plan.formattedUpdatedAt}</span>
-                    <span>{plan.currency}</span>
+                  {/* Actions */}
+                  <div className="pt-3 border-t border-zinc-100 flex items-center justify-between gap-2 mt-4">
+                    <span className="text-[10px] font-mono text-zinc-400 truncate">
+                      {plan.formattedUpdatedAt}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={isPending}
+                        onClick={() => handleOpenEdit(plan)}
+                        className="h-6 text-[11px] border-zinc-200"
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={plan.isActive ? "outline" : "default"}
+                        size="xs"
+                        disabled={isPending}
+                        onClick={() =>
+                          setStatusDialogPlan({
+                            plan,
+                            targetActive: !plan.isActive,
+                          })
+                        }
+                        className={`h-6 text-[11px] ${
+                          plan.isActive
+                            ? "border-zinc-200 text-zinc-600"
+                            : "bg-zinc-950 text-white"
+                        }`}
+                      >
+                        {plan.isActive ? "Archive" : "Activate"}
+                      </Button>
+                    </div>
                   </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => handleOpenEdit(plan)}
-                      className="rounded-xl border border-zinc-200 bg-white py-2 text-xs font-semibold text-zinc-700 shadow-xs transition hover:bg-zinc-50 hover:text-zinc-950 disabled:opacity-50"
-                    >
-                      Edit Plan
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() =>
-                        setStatusDialogPlan({
-                          plan,
-                          targetActive: !plan.isActive,
-                        })
-                      }
-                      className={`rounded-xl border py-2 text-xs font-semibold shadow-xs transition disabled:opacity-50 ${
-                        plan.isActive
-                          ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                      }`}
-                    >
-                      {plan.isActive ? "Deactivate" : "Activate"}
-                    </button>
-                  </div>
-                </div>
-              </div>
+                </CardContent>
+              </Card>
             );
           })}
         </div>
@@ -641,624 +544,325 @@ export function PlansManager({ plans }: { plans: SerializedPlan[] }) {
 
       {/* CREATE PLAN MODAL */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 backdrop-blur-xs p-4">
+          <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto border-zinc-200 bg-white shadow-xl">
+            <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-zinc-100">
               <div>
-                <h3 className="text-base font-semibold text-zinc-950">
-                  Create Membership Plan
-                </h3>
-                <p className="text-xs text-zinc-500">
-                  Configure plan pricing, validity, facilities, and chatbot trial offers.
-                </p>
+                <CardTitle className="text-sm font-semibold text-zinc-950">Create Membership Plan</CardTitle>
+                <p className="text-xs text-zinc-500 mt-0.5">Configure package pricing, validity, facilities, and trial offers.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(false)}
-                className="rounded-lg p-1 text-zinc-400 hover:text-zinc-900"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateSubmit} className="mt-4 space-y-4">
-              {/* Plan Name */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Plan Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Quarterly Strength Pass"
-                  value={formState.name}
-                  onChange={(e) =>
-                    setFormState({ ...formState, name: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-                {formErrors.name && (
-                  <p className="mt-1 text-xs text-red-600">{formErrors.name}</p>
-                )}
-              </div>
-
-              {/* Description */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Description
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Detailed description of inclusions, access hours, or rules..."
-                  value={formState.description}
-                  onChange={(e) =>
-                    setFormState({ ...formState, description: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              {/* Duration Number, Unit, Custom Label */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Duration <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
+              <Button variant="ghost" size="icon-xs" onClick={() => setIsCreateModalOpen(false)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <form onSubmit={handleCreateSubmit} className="space-y-3.5">
+                <div className="space-y-1">
+                  <Label className="text-xs text-zinc-700">Plan Name *</Label>
+                  <Input
                     required
-                    value={formState.durationValue}
-                    onChange={(e) =>
-                      setFormState({
-                        ...formState,
-                        durationValue: Number(e.target.value),
-                      })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+                    placeholder="e.g. 3-Month Strength Pass"
+                    value={formState.name}
+                    onChange={(e) => setFormState({ ...formState, name: e.target.value })}
+                    className="h-8 text-xs border-zinc-200"
                   />
-                  {formErrors.durationValue && (
-                    <p className="mt-1 text-xs text-red-600">
-                      {formErrors.durationValue}
-                    </p>
-                  )}
+                  {formErrors.name && <p className="text-[11px] text-zinc-500">{formErrors.name}</p>}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Unit <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    value={formState.durationUnit}
-                    onChange={(e) =>
-                      setFormState({
-                        ...formState,
-                        durationUnit: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 bg-white p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                  >
-                    <option value="days">Days</option>
-                    <option value="weeks">Weeks</option>
-                    <option value="months">Months</option>
-                    <option value="years">Years</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Display Label (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 3 Months"
-                    value={formState.durationLabel}
-                    onChange={(e) =>
-                      setFormState({
-                        ...formState,
-                        durationLabel: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+                <div className="space-y-1">
+                  <Label className="text-xs text-zinc-700">Description</Label>
+                  <Textarea
+                    rows={2}
+                    placeholder="Inclusions, access hours, or rules..."
+                    value={formState.description}
+                    onChange={(e) => setFormState({ ...formState, description: e.target.value })}
+                    className="text-xs border-zinc-200 min-h-[60px]"
                   />
                 </div>
-              </div>
 
-              {/* Pricing Grid */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Regular Price <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    required
-                    placeholder="2500"
-                    value={formState.price}
-                    onChange={(e) =>
-                      setFormState({ ...formState, price: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Price (INR) *</Label>
+                    <Input
+                      type="number"
+                      required
+                      placeholder="e.g. 5000"
+                      value={formState.price}
+                      onChange={(e) => setFormState({ ...formState, price: e.target.value })}
+                      className="h-8 text-xs border-zinc-200 font-mono"
+                    />
+                    {formErrors.price && <p className="text-[11px] text-zinc-500">{formErrors.price}</p>}
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Offer Price (Optional)</Label>
+                    <Input
+                      type="number"
+                      placeholder="e.g. 4200"
+                      value={formState.offerPrice}
+                      onChange={(e) => setFormState({ ...formState, offerPrice: e.target.value })}
+                      className="h-8 text-xs border-zinc-200 font-mono"
+                    />
+                    {formErrors.offerPrice && <p className="text-[11px] text-zinc-500">{formErrors.offerPrice}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Duration</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={formState.durationValue}
+                      onChange={(e) => setFormState({ ...formState, durationValue: parseInt(e.target.value) || 1 })}
+                      className="h-8 text-xs border-zinc-200 font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Unit</Label>
+                    <select
+                      value={formState.durationUnit}
+                      onChange={(e) => setFormState({ ...formState, durationUnit: e.target.value })}
+                      className="w-full h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900"
+                    >
+                      <option value="months">Months</option>
+                      <option value="days">Days</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Label</Label>
+                    <Input
+                      placeholder="e.g. 3 Months"
+                      value={formState.durationLabel}
+                      onChange={(e) => setFormState({ ...formState, durationLabel: e.target.value })}
+                      className="h-8 text-xs border-zinc-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs text-zinc-700">Trial Offer (Optional)</Label>
+                  <Input
+                    placeholder="e.g. 1 Free Personal Training Session"
+                    value={formState.trialOffer}
+                    onChange={(e) => setFormState({ ...formState, trialOffer: e.target.value })}
+                    className="h-8 text-xs border-zinc-200"
                   />
-                  {formErrors.price && (
-                    <p className="mt-1 text-xs text-red-600">{formErrors.price}</p>
-                  )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Offer Price (Optional)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="2199"
-                    value={formState.offerPrice}
-                    onChange={(e) =>
-                      setFormState({ ...formState, offerPrice: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                  />
-                  {formErrors.offerPrice && (
-                    <p className="mt-1 text-xs text-red-600">
-                      {formErrors.offerPrice}
-                    </p>
-                  )}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Facilities (1 per line)</Label>
+                    <Textarea
+                      rows={3}
+                      placeholder="Steam Bath&#10;Lockers&#10;Cardio Zone"
+                      value={formState.facilitiesText}
+                      onChange={(e) => setFormState({ ...formState, facilitiesText: e.target.value })}
+                      className="text-xs border-zinc-200 min-h-[70px]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Benefits (1 per line)</Label>
+                    <Textarea
+                      rows={3}
+                      placeholder="Diet Plan Included&#10;Free Locker Access"
+                      value={formState.benefitsText}
+                      onChange={(e) => setFormState({ ...formState, benefitsText: e.target.value })}
+                      className="text-xs border-zinc-200 min-h-[70px]"
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Currency
-                  </label>
-                  <select
-                    value={formState.currency}
-                    onChange={(e) =>
-                      setFormState({ ...formState, currency: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 bg-white p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                  >
-                    <option value="INR">INR (₹)</option>
-                    <option value="USD">USD ($)</option>
-                    <option value="EUR">EUR (€)</option>
-                    <option value="GBP">GBP (£)</option>
-                  </select>
+                <div className="flex justify-end gap-2 pt-3 border-t border-zinc-100">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setIsCreateModalOpen(false)} className="text-xs">
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={isPending} className="text-xs bg-zinc-950 text-white hover:bg-zinc-800">
+                    Create Plan
+                  </Button>
                 </div>
-              </div>
-
-              {/* Free Trial Offer */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Free Trial Offer (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 1-Day Free Trial Pass, Free 1-on-1 Fitness Assessment"
-                  value={formState.trialOffer}
-                  onChange={(e) =>
-                    setFormState({ ...formState, trialOffer: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-                <p className="mt-1 text-[11px] text-zinc-400">
-                  When prospects enquire about this plan on WhatsApp, this free trial can be recommended.
-                </p>
-              </div>
-
-              {/* Facilities Included */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Facilities (One per line)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder={"Gym floor & Cardio area\nLocker Room & Showers\nSauna & Steam"}
-                  value={formState.facilitiesText}
-                  onChange={(e) =>
-                    setFormState({
-                      ...formState,
-                      facilitiesText: e.target.value,
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs font-mono text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              {/* Benefits & Inclusions */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Benefits & Inclusions (One per line)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder={"1 Free PT Assessment\nCustom Diet Guidelines\nUnlimited Group Fitness Classes"}
-                  value={formState.benefitsText}
-                  onChange={(e) =>
-                    setFormState({
-                      ...formState,
-                      benefitsText: e.target.value,
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs font-mono text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              {/* Active Switch */}
-              <div className="flex items-center gap-2 rounded-xl border border-zinc-100 bg-zinc-50 p-3">
-                <input
-                  id="create-plan-active"
-                  type="checkbox"
-                  checked={formState.isActive}
-                  onChange={(e) =>
-                    setFormState({ ...formState, isActive: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-950"
-                />
-                <label
-                  htmlFor="create-plan-active"
-                  className="text-xs font-medium text-zinc-800"
-                >
-                  Make plan active immediately (available for recommendations)
-                </label>
-              </div>
-
-              {/* Form Action Buttons */}
-              <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => setIsCreateModalOpen(false)}
-                  className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="rounded-xl bg-zinc-950 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-zinc-800 disabled:opacity-50"
-                >
-                  {isPending ? "Creating Plan..." : "Create Plan"}
-                </button>
-              </div>
-            </form>
-          </div>
+              </form>
+            </CardContent>
+          </Card>
         </div>
       )}
 
       {/* EDIT PLAN MODAL */}
       {editingPlan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 backdrop-blur-xs p-4">
+          <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto border-zinc-200 bg-white shadow-xl">
+            <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-zinc-100">
               <div>
-                <h3 className="text-base font-semibold text-zinc-950">
-                  Edit Membership Plan ({editingPlan.name})
-                </h3>
-                <p className="text-xs text-zinc-500">
-                  Updating this plan will increment its version to v{editingPlan.version + 1}. Historical conversions remain intact.
-                </p>
+                <CardTitle className="text-sm font-semibold text-zinc-950">Edit Plan: {editingPlan.name}</CardTitle>
+                <p className="text-xs text-zinc-500 mt-0.5">Modifying will increment the plan version for audit integrity.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setEditingPlan(null)}
-                className="rounded-lg p-1 text-zinc-400 hover:text-zinc-900"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleEditSubmit} className="mt-4 space-y-4">
-              {/* Plan Name */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Plan Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formState.name}
-                  onChange={(e) =>
-                    setFormState({ ...formState, name: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-                {formErrors.name && (
-                  <p className="mt-1 text-xs text-red-600">{formErrors.name}</p>
-                )}
-              </div>
-
-              {/* Description */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Description
-                </label>
-                <textarea
-                  rows={2}
-                  value={formState.description}
-                  onChange={(e) =>
-                    setFormState({ ...formState, description: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              {/* Duration Number, Unit, Custom Label */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Duration <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
+              <Button variant="ghost" size="icon-xs" onClick={() => setEditingPlan(null)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <form onSubmit={handleEditSubmit} className="space-y-3.5">
+                <div className="space-y-1">
+                  <Label className="text-xs text-zinc-700">Plan Name *</Label>
+                  <Input
                     required
-                    value={formState.durationValue}
-                    onChange={(e) =>
-                      setFormState({
-                        ...formState,
-                        durationValue: Number(e.target.value),
-                      })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+                    value={formState.name}
+                    onChange={(e) => setFormState({ ...formState, name: e.target.value })}
+                    className="h-8 text-xs border-zinc-200"
                   />
-                  {formErrors.durationValue && (
-                    <p className="mt-1 text-xs text-red-600">
-                      {formErrors.durationValue}
-                    </p>
-                  )}
+                  {formErrors.name && <p className="text-[11px] text-zinc-500">{formErrors.name}</p>}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Unit <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    value={formState.durationUnit}
-                    onChange={(e) =>
-                      setFormState({
-                        ...formState,
-                        durationUnit: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 bg-white p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                  >
-                    <option value="days">Days</option>
-                    <option value="weeks">Weeks</option>
-                    <option value="months">Months</option>
-                    <option value="years">Years</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Display Label
-                  </label>
-                  <input
-                    type="text"
-                    value={formState.durationLabel}
-                    onChange={(e) =>
-                      setFormState({
-                        ...formState,
-                        durationLabel: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+                <div className="space-y-1">
+                  <Label className="text-xs text-zinc-700">Description</Label>
+                  <Textarea
+                    rows={2}
+                    value={formState.description}
+                    onChange={(e) => setFormState({ ...formState, description: e.target.value })}
+                    className="text-xs border-zinc-200 min-h-[60px]"
                   />
                 </div>
-              </div>
 
-              {/* Pricing Grid */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Regular Price <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    required
-                    value={formState.price}
-                    onChange={(e) =>
-                      setFormState({ ...formState, price: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Price (INR) *</Label>
+                    <Input
+                      type="number"
+                      required
+                      value={formState.price}
+                      onChange={(e) => setFormState({ ...formState, price: e.target.value })}
+                      className="h-8 text-xs border-zinc-200 font-mono"
+                    />
+                    {formErrors.price && <p className="text-[11px] text-zinc-500">{formErrors.price}</p>}
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Offer Price (Optional)</Label>
+                    <Input
+                      type="number"
+                      value={formState.offerPrice}
+                      onChange={(e) => setFormState({ ...formState, offerPrice: e.target.value })}
+                      className="h-8 text-xs border-zinc-200 font-mono"
+                    />
+                    {formErrors.offerPrice && <p className="text-[11px] text-zinc-500">{formErrors.offerPrice}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Duration</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={formState.durationValue}
+                      onChange={(e) => setFormState({ ...formState, durationValue: parseInt(e.target.value) || 1 })}
+                      className="h-8 text-xs border-zinc-200 font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Unit</Label>
+                    <select
+                      value={formState.durationUnit}
+                      onChange={(e) => setFormState({ ...formState, durationUnit: e.target.value })}
+                      className="w-full h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900"
+                    >
+                      <option value="months">Months</option>
+                      <option value="days">Days</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Label</Label>
+                    <Input
+                      value={formState.durationLabel}
+                      onChange={(e) => setFormState({ ...formState, durationLabel: e.target.value })}
+                      className="h-8 text-xs border-zinc-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs text-zinc-700">Trial Offer</Label>
+                  <Input
+                    value={formState.trialOffer}
+                    onChange={(e) => setFormState({ ...formState, trialOffer: e.target.value })}
+                    className="h-8 text-xs border-zinc-200"
                   />
-                  {formErrors.price && (
-                    <p className="mt-1 text-xs text-red-600">{formErrors.price}</p>
-                  )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Offer Price (Optional)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="None"
-                    value={formState.offerPrice}
-                    onChange={(e) =>
-                      setFormState({ ...formState, offerPrice: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                  />
-                  {formErrors.offerPrice && (
-                    <p className="mt-1 text-xs text-red-600">
-                      {formErrors.offerPrice}
-                    </p>
-                  )}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Facilities (1 per line)</Label>
+                    <Textarea
+                      rows={3}
+                      value={formState.facilitiesText}
+                      onChange={(e) => setFormState({ ...formState, facilitiesText: e.target.value })}
+                      className="text-xs border-zinc-200 min-h-[70px]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs text-zinc-700">Benefits (1 per line)</Label>
+                    <Textarea
+                      rows={3}
+                      value={formState.benefitsText}
+                      onChange={(e) => setFormState({ ...formState, benefitsText: e.target.value })}
+                      className="text-xs border-zinc-200 min-h-[70px]"
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                    Currency
-                  </label>
-                  <select
-                    value={formState.currency}
-                    onChange={(e) =>
-                      setFormState({ ...formState, currency: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-xl border border-zinc-200 bg-white p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                  >
-                    <option value="INR">INR (₹)</option>
-                    <option value="USD">USD ($)</option>
-                    <option value="EUR">EUR (€)</option>
-                    <option value="GBP">GBP (£)</option>
-                  </select>
+                <div className="flex justify-end gap-2 pt-3 border-t border-zinc-100">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setEditingPlan(null)} className="text-xs">
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={isPending} className="text-xs bg-zinc-950 text-white hover:bg-zinc-800">
+                    Save Changes
+                  </Button>
                 </div>
-              </div>
-
-              {/* Free Trial Offer */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Free Trial Offer (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 1-Day Free Trial Pass"
-                  value={formState.trialOffer}
-                  onChange={(e) =>
-                    setFormState({ ...formState, trialOffer: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              {/* Facilities Included */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Facilities (One per line)
-                </label>
-                <textarea
-                  rows={2}
-                  value={formState.facilitiesText}
-                  onChange={(e) =>
-                    setFormState({
-                      ...formState,
-                      facilitiesText: e.target.value,
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs font-mono text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              {/* Benefits & Inclusions */}
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600">
-                  Benefits & Inclusions (One per line)
-                </label>
-                <textarea
-                  rows={2}
-                  value={formState.benefitsText}
-                  onChange={(e) =>
-                    setFormState({
-                      ...formState,
-                      benefitsText: e.target.value,
-                    })
-                  }
-                  className="mt-1 w-full rounded-xl border border-zinc-200 p-2.5 text-xs font-mono text-zinc-900 focus:border-zinc-950 focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-              </div>
-
-              {/* Active Switch */}
-              <div className="flex items-center gap-2 rounded-xl border border-zinc-100 bg-zinc-50 p-3">
-                <input
-                  id="edit-plan-active"
-                  type="checkbox"
-                  checked={formState.isActive}
-                  onChange={(e) =>
-                    setFormState({ ...formState, isActive: e.target.checked })
-                  }
-                  className="h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-950"
-                />
-                <label
-                  htmlFor="edit-plan-active"
-                  className="text-xs font-medium text-zinc-800"
-                >
-                  Plan is Active (Available for recommendations)
-                </label>
-              </div>
-
-              {/* Form Action Buttons */}
-              <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => setEditingPlan(null)}
-                  className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="rounded-xl bg-zinc-950 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-zinc-800 disabled:opacity-50"
-                >
-                  {isPending ? "Saving Changes..." : "Save Changes"}
-                </button>
-              </div>
-            </form>
-          </div>
+              </form>
+            </CardContent>
+          </Card>
         </div>
       )}
 
-      {/* CONFIRM STATUS TOGGLE DIALOG (ACTIVATE / DEACTIVATE) */}
+      {/* STATUS TOGGLE CONFIRMATION MODAL */}
       {statusDialogPlan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl">
-            <h3 className="text-base font-semibold text-zinc-950">
-              {statusDialogPlan.targetActive
-                ? `Activate "${statusDialogPlan.plan.name}"?`
-                : `Deactivate "${statusDialogPlan.plan.name}"?`}
-            </h3>
-
-            <p className="mt-2 text-xs leading-relaxed text-zinc-600">
-              {statusDialogPlan.targetActive ? (
-                <>
-                  Activating this plan will immediately make it{" "}
-                  <strong>eligible for WhatsApp Chatbot recommendations</strong>{" "}
-                  and new lead conversions.
-                </>
-              ) : (
-                <>
-                  Deactivating this plan will{" "}
-                  <strong>exclude it from new recommendations</strong> and lead conversions.
-                  Historical conversions and past recommendation snapshots will remain completely intact.
-                </>
-              )}
-            </p>
-
-            <div className="mt-6 flex justify-end gap-2 border-t border-zinc-100 pt-4">
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => setStatusDialogPlan(null)}
-                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={handleConfirmStatusChange}
-                className={`rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs disabled:opacity-50 ${
-                  statusDialogPlan.targetActive
-                    ? "bg-emerald-600 hover:bg-emerald-700"
-                    : "bg-red-600 hover:bg-red-700"
-                }`}
-              >
-                {isPending
-                  ? "Updating..."
-                  : statusDialogPlan.targetActive
-                  ? "Yes, Activate Plan"
-                  : "Yes, Deactivate Plan"}
-              </button>
-            </div>
-          </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 backdrop-blur-xs p-4">
+          <Card className="w-full max-w-sm border-zinc-200 bg-white shadow-xl">
+            <CardHeader className="pb-3 border-b border-zinc-100">
+              <CardTitle className="text-sm font-semibold text-zinc-950">
+                {statusDialogPlan.targetActive ? "Activate Plan" : "Archive Plan"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-4">
+              <p className="text-xs text-zinc-600">
+                Are you sure you want to {statusDialogPlan.targetActive ? "activate" : "archive"}{" "}
+                <strong>{statusDialogPlan.plan.name}</strong>?
+                {statusDialogPlan.targetActive
+                  ? " This plan will immediately become eligible for WhatsApp chatbot recommendations."
+                  : " This plan will no longer be offered by the chatbot or available for new conversions."}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setStatusDialogPlan(null)} className="text-xs">
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isPending}
+                  onClick={() => handleToggleStatus(statusDialogPlan.plan, statusDialogPlan.targetActive)}
+                  className="text-xs bg-zinc-950 text-white hover:bg-zinc-800"
+                >
+                  Confirm
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>
