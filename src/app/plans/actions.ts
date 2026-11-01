@@ -8,6 +8,7 @@ import {
   type SerializedPlan,
 } from "@/lib/plan-mutations";
 import { requireActionAuth } from "@/lib/auth";
+import { invalidateGymCache } from "@/lib/gym-data";
 
 export interface PlanActionResult {
   success: boolean;
@@ -38,8 +39,10 @@ export async function createPlanAction(payload: {
     });
 
     if (result.success) {
+      invalidateGymCache(gym.id);
       revalidatePath("/plans");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
     }
 
@@ -87,8 +90,10 @@ export async function updatePlanAction(
     });
 
     if (result.success) {
+      invalidateGymCache(gym.id);
       revalidatePath("/plans");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
     }
 
@@ -123,8 +128,10 @@ export async function togglePlanStatusAction(
     });
 
     if (result.success) {
+      invalidateGymCache(gym.id);
       revalidatePath("/plans");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
     }
 

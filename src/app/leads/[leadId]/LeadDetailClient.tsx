@@ -13,6 +13,8 @@ import { ArrowLeft, Check, User, Target, CalendarCheck2, Activity, ShieldCheck, 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { getPriorityBadgeStyle } from "@/lib/priority";
+import { getLeadStatusLabel } from "@/lib/lead-status";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -197,7 +199,7 @@ export function LeadDetailClient({
         setConversionNotes("");
         setFeedback({
           type: "success",
-          message: result.message || "Lead successfully converted!",
+          message: result.message || "Lead marked as joined!",
         });
       } else {
         setFeedback({
@@ -272,9 +274,9 @@ export function LeadDetailClient({
       <div className="border-b border-zinc-200 pb-5">
         <div className="flex items-center justify-between gap-4">
           <Button asChild variant="ghost" size="xs" className="h-7 text-xs text-zinc-500 hover:text-zinc-950 px-0">
-            <Link href="/leads">
+            <Link href="/clients">
               <ArrowLeft className="h-3 w-3 mr-1" />
-              Back to all leads
+              Back to Clients
             </Link>
           </Button>
           <span className="text-[11px] font-mono text-zinc-400">
@@ -301,18 +303,20 @@ export function LeadDetailClient({
 
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="text-xs font-mono px-2 py-0.5 border-zinc-200">
-              {lead.status.replaceAll("_", " ")}
+              {getLeadStatusLabel(lead.status)}
             </Badge>
 
             <Badge
               variant="outline"
               className={`text-xs font-mono px-2 py-0.5 ${
                 lead.effectivePriority === "HIGH"
-                  ? "bg-zinc-950 text-white border-zinc-950"
-                  : "bg-zinc-100 text-zinc-800 border-zinc-200"
+                  ? "bg-[#FBE8E8] text-[#A64D4D] border-[#FBE8E8]"
+                  : lead.effectivePriority === "MEDIUM"
+                  ? "bg-[#FFF3DF] text-[#95651E] border-[#FFF3DF]"
+                  : "bg-[#E8F3E9] text-[#39734A] border-[#E8F3E9]"
               }`}
             >
-              Priority: {lead.effectivePriority}
+              Priority: {getPriorityBadgeStyle(lead.effectivePriority).label}
               {lead.priorityOverride && " (override)"}
             </Badge>
 
@@ -339,7 +343,7 @@ export function LeadDetailClient({
               <div className="flex items-center gap-1.5">
                 <Check className="h-4 w-4 text-zinc-950" />
                 <h3 className="text-xs font-bold text-zinc-950 uppercase tracking-wide">
-                  Converted Member
+                  Joined Member
                 </h3>
               </div>
               <p className="mt-1 text-xs text-zinc-600">
@@ -368,7 +372,7 @@ export function LeadDetailClient({
               disabled={isPending}
               className="text-xs border-zinc-200 bg-white"
             >
-              Edit Conversion
+              Edit Joining Details
             </Button>
           </CardContent>
         </Card>
@@ -434,7 +438,7 @@ export function LeadDetailClient({
                         : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
                     }`}
                   >
-                    {st.replaceAll("_", " ")}
+                    {getLeadStatusLabel(st)}
                   </Button>
                 ))}
               </div>
@@ -472,7 +476,7 @@ export function LeadDetailClient({
                         : "border-zinc-200 text-zinc-700 hover:bg-zinc-100"
                     }`}
                   >
-                    {pr}
+                    {pr === "HIGH" ? "High" : pr === "MEDIUM" ? "Medium" : "Low"}
                   </Button>
                 ))}
               </div>
@@ -515,14 +519,14 @@ export function LeadDetailClient({
                   {lead.enquirySessions.map((session) => (
                     <div key={session.id} className="rounded-md border border-zinc-100 bg-zinc-50 p-2.5">
                       <div className="flex justify-between font-mono text-[11px] text-zinc-500">
-                        <span>{session.status}</span>
+                        <span>{session.status.replace(/_/g, " ")}</span>
                         <span>{formatDate(session.startedAt)}</span>
                       </div>
                       {session.answers.length > 0 && (
                         <div className="mt-2 space-y-1 text-zinc-700 pt-1.5 border-t border-zinc-200/50">
                           {session.answers.map((a) => (
                             <p key={a.id}>
-                              <span className="font-medium text-zinc-900">{a.questionKey}:</span>{" "}
+                              <span className="font-medium text-zinc-900 capitalize">{a.questionKey.replace(/_/g, " ")}:</span>{" "}
                               {typeof a.value === "string" ? a.value : JSON.stringify(a.value)}
                             </p>
                           ))}
@@ -629,7 +633,7 @@ export function LeadDetailClient({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 backdrop-blur-xs p-4">
           <Card className="w-full max-w-md border-zinc-200 bg-white shadow-xl">
             <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-zinc-100">
-              <CardTitle className="text-sm font-semibold text-zinc-950">Record Conversion</CardTitle>
+              <CardTitle className="text-sm font-semibold text-zinc-950">Record Member Joining</CardTitle>
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -663,7 +667,7 @@ export function LeadDetailClient({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="conv-date" className="text-xs text-zinc-700">Conversion Date</Label>
+                  <Label htmlFor="conv-date" className="text-xs text-zinc-700">Joining Date</Label>
                   <Input
                     id="conv-date"
                     type="date"
@@ -701,7 +705,7 @@ export function LeadDetailClient({
                     disabled={isPending || activePlans.length === 0}
                     className="text-xs bg-zinc-950 text-white hover:bg-zinc-800"
                   >
-                    Confirm Conversion
+                    Confirm Joining
                   </Button>
                 </div>
               </form>
@@ -728,7 +732,7 @@ export function LeadDetailClient({
             <CardContent className="pt-4">
               <form onSubmit={handleConfirmLost} className="space-y-4">
                 <p className="text-xs text-zinc-500">
-                  Moving this lead to Lost will archive them from active pipeline views.
+                  Moving this lead to Lost will archive them from your active leads view.
                 </p>
                 <div className="space-y-1.5">
                   <Label htmlFor="lost-reason" className="text-xs text-zinc-700">Reason (Optional)</Label>

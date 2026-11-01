@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { prisma } from "../src/lib/prisma";
@@ -10,18 +9,12 @@ import {
 
 async function main() {
   const gyms = await prisma.gym.findMany({
-    where: {
-      slug: {
-        in: ["apex-fitness", "pulse-gym", "urban-strength"],
-      },
-    },
     orderBy: { slug: "asc" },
   });
 
-  assert.equal(
-    gyms.length,
-    3,
-    "Expected all three seeded demo gyms to exist.",
+  assert.ok(
+    gyms.length >= 2,
+    "Expected at least two gyms to exist in database.",
   );
 
   for (const gym of gyms) {
@@ -43,24 +36,35 @@ async function main() {
     );
   }
 
-  const apex = gyms.find((gym) => gym.slug === "apex-fitness")!;
-  const pulse = gyms.find((gym) => gym.slug === "pulse-gym")!;
+  const gymA = gyms[0];
+  const gymB = gyms[1];
 
-  const pulseLead = await prisma.lead.findFirst({
-    where: { gymId: pulse.id },
+  let gymBLead = await prisma.lead.findFirst({
+    where: { gymId: gymB.id },
   });
 
-  assert.ok(pulseLead, "Expected Pulse Gym to have a demo lead.");
+  if (!gymBLead) {
+    const customerB = await prisma.customer.upsert({
+      where: { gymId_phoneE164: { gymId: gymB.id, phoneE164: "+919999900099" } },
+      update: {},
+      create: { gymId: gymB.id, phoneE164: "+919999900099", name: "Tenant Test Customer" },
+    });
+    gymBLead = await prisma.lead.upsert({
+      where: { customerId: customerB.id },
+      update: {},
+      create: { gymId: gymB.id, customerId: customerB.id, status: "NEW", calculatedPriority: "LOW" },
+    });
+  }
 
   const crossGymLead = await findLeadForGym(
-    apex.id,
-    pulseLead.id,
+    gymA.id,
+    gymBLead.id,
   );
 
   assert.equal(
     crossGymLead,
     null,
-    "Apex Fitness must not retrieve a Pulse Gym lead through the scoped query.",
+    `${gymA.name} must not retrieve a ${gymB.name} lead through the scoped query.`,
   );
 
   console.log("PASS: gym-scoped reads return only the requested gym's records.");

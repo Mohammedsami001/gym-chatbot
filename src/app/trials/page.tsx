@@ -142,15 +142,15 @@ async function TrialsContent() {
 
           <div className="flex items-center gap-2">
             <Button asChild variant="outline" size="sm" className="text-xs h-8 border-zinc-200">
-              <Link href="/leads">
+              <Link href="/clients">
                 <Users className="h-3.5 w-3.5 mr-1 text-zinc-500" />
-                All Leads
+                Clients Directory
               </Link>
             </Button>
             <Button asChild size="sm" className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs h-8">
-              <Link href="/simulator">
+              <Link href="/preview">
                 <Smartphone className="h-3.5 w-3.5 mr-1" />
-                Simulate Trial
+                WhatsApp Preview
               </Link>
             </Button>
           </div>

@@ -4,6 +4,7 @@ import type {
   QuestionnaireConfig,
 } from "@/lib/chatbot-schema";
 import { isQuestionVisibleInPreview } from "@/lib/chatbot-schema";
+import { validateCustomerName } from "./question-flow";
 
 /**
  * Persists an answer to AnswerHistory with revision incrementation.
@@ -74,10 +75,13 @@ export async function persistAnswer(params: {
 
   // 5. Update Customer profile if relevant
   if (questionKey === "customer_name" && typeof value === "string") {
-    await txOrPrisma.customer.update({
-      where: { id: customerId },
-      data: { name: value.trim() },
-    });
+    const valCheck = validateCustomerName(value);
+    if (valCheck.isValid && valCheck.name) {
+      await txOrPrisma.customer.update({
+        where: { id: customerId },
+        data: { name: valCheck.name },
+      });
+    }
   } else if (questionKey === "age" && typeof value === "number") {
     await txOrPrisma.customer.update({
       where: { id: customerId },

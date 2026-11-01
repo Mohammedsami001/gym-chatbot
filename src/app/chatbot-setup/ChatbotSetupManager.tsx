@@ -432,6 +432,7 @@ export function ChatbotSetupManager({
                 <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0 border-zinc-200">
                   Live: v{publishedVersion.version}
                 </Badge>
+
               )}
             </div>
             <h1 className="mt-1 text-xl font-bold tracking-tight text-zinc-950">
@@ -470,8 +471,8 @@ export function ChatbotSetupManager({
           </Button>
 
           <Button asChild variant="outline" size="sm" className="h-8 text-xs border-zinc-200">
-            <Link href="/simulator">
-              Simulator →
+            <Link href="/preview">
+              WhatsApp Preview →
             </Link>
           </Button>
         </div>
@@ -898,11 +899,11 @@ export function ChatbotSetupManager({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-semibold text-zinc-950">
-                  Questionnaire Preview Simulator
+                  Questionnaire Preview
                 </h2>
-                <Badge variant="outline" className="text-[10px] font-mono border-zinc-200">
-                  In-Memory (0 DB Writes)
-                </Badge>
+
+
+
               </div>
               <p className="mt-0.5 text-xs text-zinc-500">
                 Walk through the questions as a lead would experience them. Test validations and conditional branches.
@@ -918,7 +919,7 @@ export function ChatbotSetupManager({
                     previewViewMode === "step" ? "bg-zinc-950 text-white" : "text-zinc-600"
                   }`}
                 >
-                  Step Simulator
+                  Step by Step
                 </button>
                 <button
                   type="button"
@@ -927,7 +928,7 @@ export function ChatbotSetupManager({
                     previewViewMode === "all" ? "bg-zinc-950 text-white" : "text-zinc-600"
                   }`}
                 >
-                  All Questions Audit
+                  All Questions
                 </button>
               </div>
 
@@ -936,7 +937,7 @@ export function ChatbotSetupManager({
                 onClick={resetPreviewSimulation}
                 className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
               >
-                Reset Simulator
+                Reset Preview
               </button>
             </div>
           </div>
@@ -1168,10 +1169,10 @@ export function ChatbotSetupManager({
               {/* Answers Ledger & Branch State */}
               <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs space-y-4">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
-                  Session Answers (In-Memory)
+                  Recorded Answers Preview
                 </h4>
                 {Object.keys(previewAnswers).length === 0 ? (
-                  <p className="text-xs italic text-zinc-400">No answers recorded yet in simulator.</p>
+                  <p className="text-xs italic text-zinc-400">No answers recorded yet in preview.</p>
                 ) : (
                   <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
                     {Object.entries(previewAnswers).map(([k, v]) => (

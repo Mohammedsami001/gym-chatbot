@@ -11,6 +11,7 @@ import {
 } from "@/lib/whatsapp";
 import { processInboundMessage } from "@/lib/conversation";
 import { normalizePhoneE164 } from "@/lib/conversation/phone";
+import { invalidateGymCache } from "@/lib/gym-data";
 
 const MAX_BODY_BYTES = 512 * 1024; // 512KB payload ceiling
 
@@ -192,6 +193,11 @@ export async function POST(request: NextRequest) {
                 messages: engineResult.messages,
                 inboundProviderMessageId: message.id,
               });
+            }
+
+            // Invalidate gym cached analytics and recent leads on inbound activity
+            if (!engineResult.isIdempotentReplay) {
+              invalidateGymCache(integration.gymId);
             }
           } catch (msgErr) {
             console.error(`Error processing inbound WhatsApp message ${message.id}:`, msgErr);

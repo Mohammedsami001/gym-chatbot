@@ -155,7 +155,7 @@ export function ChatbotSimulator({
       <div className="border-b border-zinc-200 bg-zinc-100/80 px-4 py-2 text-center text-xs font-medium text-zinc-700 flex items-center justify-center gap-2">
         <span className="inline-block h-2 w-2 rounded-full bg-zinc-950" />
         <span>
-          <strong>Local Development Simulator</strong> — Executes server-side conversation engine, database models, and lead scoring. Zero external WhatsApp messages sent.
+          <strong>WhatsApp Preview</strong> — Test your automated conversation flow and lead qualification. No real WhatsApp messages are sent.
         </span>
       </div>
 
@@ -179,7 +179,7 @@ export function ChatbotSimulator({
                 </Badge>
               </div>
               <h1 className="text-sm font-semibold text-zinc-950">
-                WhatsApp Chatbot Simulator
+                WhatsApp Concierge Preview
               </h1>
             </div>
           </div>
@@ -189,7 +189,7 @@ export function ChatbotSimulator({
               <Link href="/">Dashboard</Link>
             </Button>
             <Button asChild variant="ghost" size="sm" className="text-xs text-zinc-600 hover:text-zinc-950">
-              <Link href="/leads">Leads</Link>
+              <Link href="/clients">Clients</Link>
             </Button>
             <Button asChild variant="ghost" size="sm" className="text-xs text-zinc-600 hover:text-zinc-950">
               <Link href="/trials">Trials</Link>
@@ -240,7 +240,7 @@ export function ChatbotSimulator({
                 size="sm"
                 onClick={() => loadState(selectedGymSlug, phoneInput)}
                 className="h-8 px-2 text-xs border-zinc-200 bg-white hover:bg-zinc-50"
-                title="Sync state from database"
+                title="Refresh lead details"
               >
                 <RefreshCw className="h-3 w-3 mr-1" />
                 Sync
@@ -409,7 +409,7 @@ export function ChatbotSimulator({
         <div className="lg:col-span-5 flex flex-col h-[750px] rounded-xl border border-zinc-200 bg-white p-5 shadow-xs overflow-y-auto space-y-4">
           <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-              Live Database Inspector
+              Customer Lead Record
             </h2>
             <Button
               type="button"

@@ -147,6 +147,196 @@ export interface ParseAnswerResult {
 }
 
 /**
+ * Common greetings that indicate conversation starts or conversational fillers, not real names.
+ */
+export const GREETING_WORDS = new Set([
+  "hi",
+  "hello",
+  "hey",
+  "hi there",
+  "hello there",
+  "hey there",
+  "good morning",
+  "good afternoon",
+  "good evening",
+  "good day",
+  "greetings",
+  "hola",
+  "yo",
+  "sup",
+  "start",
+  "namaste",
+]);
+
+/**
+ * Common placeholder / junk strings entered instead of a real name.
+ */
+export const INVALID_NAME_WORDS = new Set([
+  "test",
+  "testing",
+  "tester",
+  "asdf",
+  "qwerty",
+  "n/a",
+  "na",
+  "none",
+  "no",
+  "yes",
+  "null",
+  "nil",
+  "undefined",
+  "user",
+  "guest",
+  "anonymous",
+  "anon",
+  "bot",
+  "admin",
+  "me",
+  "myself",
+  "nobody",
+  "nothing",
+  "idk",
+  "dunno",
+  "don't know",
+  "dont know",
+  "please",
+  "ok",
+  "okay",
+  "sure",
+  "thanks",
+  "thank you",
+  "bye",
+  "goodbye",
+]);
+
+/**
+ * Detects whether an inbound text message is a greeting initiation.
+ * Tolerant of case and leading/trailing whitespace and punctuation.
+ */
+export function isGreetingMessage(text: string): boolean {
+  if (!text || typeof text !== "string") return false;
+  const clean = text
+    .trim()
+    .toLowerCase()
+    .replace(/^[!.,?#@\s]+|[!.,?#@\s]+$/g, "")
+    .trim();
+  if (!clean) return false;
+  if (GREETING_WORDS.has(clean)) return true;
+  if (/^(hi|hello|hey)\s+(gym|bot|team|there|all|demo club|gymflow)$/i.test(clean)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Detects whether a question is asking for the customer's name.
+ */
+export function isNameQuestion(question: { key: string; text?: string }): boolean {
+  const k = question.key.toLowerCase().trim();
+  if (
+    k === "customer_name" ||
+    k === "name" ||
+    k === "full_name" ||
+    k === "first_name" ||
+    k === "client_name"
+  ) {
+    return true;
+  }
+  const t = (question.text || "").toLowerCase();
+  if (
+    t.includes("your name") ||
+    t.includes("what is your name") ||
+    t.includes("what's your name") ||
+    t.includes("full name")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export interface CustomerNameValidationResult {
+  isValid: boolean;
+  name?: string;
+  errorMessage?: string;
+}
+
+/**
+ * Validates and sanitizes a customer's name input.
+ * Rejects greetings, generic placeholders, pure numbers/symbols, and repeated single characters.
+ * Supports spaces, hyphens, apostrophes, and non-English Unicode characters.
+ */
+export function validateCustomerName(rawText: string): CustomerNameValidationResult {
+  if (!rawText || typeof rawText !== "string") {
+    return {
+      isValid: false,
+      errorMessage: "Please enter your name so we can personalize your experience.",
+    };
+  }
+
+  let cleaned = rawText.trim();
+  // Strip conversational prefixes e.g. "My name is Rahul", "I am Rahul", "I'm Rahul", "Call me Rahul"
+  cleaned = cleaned
+    .replace(/^(my\s+name\s+is|i\s+am|i'm|im|this\s+is|name\s+is|call\s+me)\s+/i, "")
+    .trim();
+
+  // Strip trailing punctuation like period or exclamation
+  cleaned = cleaned.replace(/[!.]+$/, "").trim();
+
+  const lower = cleaned.toLowerCase();
+
+  if (cleaned.length < 2) {
+    return {
+      isValid: false,
+      errorMessage: "Please enter your name so we can personalize your experience.",
+    };
+  }
+
+  if (cleaned.length > 80) {
+    return {
+      isValid: false,
+      errorMessage: "Name is too long. Please provide a shorter name.",
+    };
+  }
+
+  if (GREETING_WORDS.has(lower) || INVALID_NAME_WORDS.has(lower) || isGreetingMessage(cleaned)) {
+    return {
+      isValid: false,
+      errorMessage: "Please enter your name so we can personalize your experience.",
+    };
+  }
+
+  // Must contain at least one Unicode letter
+  if (!/\p{L}/u.test(cleaned)) {
+    return {
+      isValid: false,
+      errorMessage: "Please enter your name so we can personalize your experience.",
+    };
+  }
+
+  // Must only contain letters, spaces, hyphens, apostrophes, and periods
+  if (!/^[\p{L}\p{M}\s.'-]+$/u.test(cleaned)) {
+    return {
+      isValid: false,
+      errorMessage: "Please enter your name so we can personalize your experience.",
+    };
+  }
+
+  // Reject single repeated character spam like "aaaa", "zzzz"
+  const distinctChars = new Set(cleaned.replace(/[\s.'-]/g, "").toLowerCase());
+  if (distinctChars.size === 1 && cleaned.length >= 3) {
+    return {
+      isValid: false,
+      errorMessage: "Please enter your name so we can personalize your experience.",
+    };
+  }
+
+  return {
+    isValid: true,
+    name: cleaned,
+  };
+}
+
+/**
  * Parses and validates an inbound text string against the question definition.
  */
 export function parseAndValidateAnswer(
@@ -159,6 +349,21 @@ export function parseAndValidateAnswer(
     return {
       isValid: false,
       errorMessage: `"${question.text}" is required. Please provide an answer to continue.`,
+    };
+  }
+
+  if (isNameQuestion(question)) {
+    const nameVal = validateCustomerName(text);
+    if (!nameVal.isValid) {
+      return {
+        isValid: false,
+        errorMessage: nameVal.errorMessage || "Please enter your name so we can personalize your experience.",
+      };
+    }
+    return {
+      isValid: true,
+      parsedValue: nameVal.name,
+      displayValue: nameVal.name,
     };
   }
 

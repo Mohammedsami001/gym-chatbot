@@ -1,10 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateGymCache } from "@/lib/gym-data";
 import { prisma } from "@/lib/prisma";
 import {
   processInboundMessage,
   normalizePhoneE164,
+  validateCustomerName,
   type ConversationEngineResult,
 } from "@/lib/conversation";
 import { requireActionAuth } from "@/lib/auth";
@@ -36,10 +38,13 @@ export async function sendSimulatorMessageAction(params: {
       providerTimestamp: new Date(),
     });
 
+    revalidatePath("/preview");
+    revalidatePath("/clients");
     revalidatePath("/simulator");
     revalidatePath("/leads");
     revalidatePath("/trials");
     revalidatePath("/");
+    invalidateGymCache(gym.id);
 
     return {
       success: true,
@@ -254,6 +259,65 @@ export async function getSimulatorStateAction(params: {
     return {
       success: false,
       error: err instanceof Error ? err.message : "Failed to load state",
+    };
+  }
+}
+
+export async function resetSimulatorConversationAction(params: {
+  gymSlug: string;
+  phone: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { gymSlug, phone } = params;
+    const { gym } = await requireActionAuth();
+    if (gymSlug && gymSlug !== gym.slug) {
+      throw new Error(`Unauthorized: You are logged into "${gym.name}".`);
+    }
+    const phoneE164 = normalizePhoneE164(phone);
+
+    const customer = await prisma.customer.findUnique({
+      where: {
+        gymId_phoneE164: {
+          gymId: gym.id,
+          phoneE164,
+        },
+      },
+      include: {
+        enquirySessions: {
+          where: { status: "ACTIVE" },
+        },
+      },
+    });
+
+    if (customer) {
+      for (const sess of customer.enquirySessions) {
+        await prisma.enquirySession.update({
+          where: { id: sess.id },
+          data: { status: "ABANDONED", abandonedAt: new Date() },
+        });
+      }
+
+      if (customer.name && !validateCustomerName(customer.name).isValid) {
+        await prisma.customer.update({
+          where: { id: customer.id },
+          data: { name: null },
+        });
+      }
+    }
+
+    revalidatePath("/preview");
+    revalidatePath("/clients");
+    revalidatePath("/simulator");
+    revalidatePath("/leads");
+    revalidatePath("/trials");
+    revalidatePath("/");
+    invalidateGymCache(gym.id);
+
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to reset session",
     };
   }
 }

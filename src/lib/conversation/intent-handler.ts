@@ -8,7 +8,9 @@ import type {
 import {
   findPreviousApplicableQuestion,
   formatQuestionPrompt,
+  isGreetingMessage,
 } from "./question-flow";
+export { isGreetingMessage };
 import {
   updateSessionCurrentQuestion,
   restartEnquirySession,

@@ -88,10 +88,10 @@ export function Sidebar({
       icon: BotMessageSquare,
     },
     {
-      name: "WhatsApp Simulator",
-      href: "/simulator",
+      name: "WhatsApp Preview",
+      href: "/preview",
       icon: Smartphone,
-      badge: "Sim",
+
     },
   ];
 
@@ -136,9 +136,9 @@ export function Sidebar({
                 <span className="text-sm font-semibold tracking-tight text-zinc-950">
                   GymFlow
                 </span>
-                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-mono text-zinc-500 border-zinc-200">
-                  AI
-                </Badge>
+
+
+
               </div>
               <p className="truncate text-xs text-zinc-400 font-medium">
                 {gym.name}
@@ -297,8 +297,8 @@ export function Sidebar({
             </div>
             <p className="mt-1.5 text-[11px] text-zinc-500 leading-normal">
               {isWhatsAppConnected
-                ? "Inbound webhooks and outbound messaging operational."
-                : "No phone linked. Inbound messages are dropped."}
+                ? "WhatsApp messaging active and operational."
+                : "No WhatsApp phone linked."}
             </p>
             <Button
               asChild
@@ -306,8 +306,8 @@ export function Sidebar({
               size="xs"
               className="mt-2.5 w-full text-xs font-normal justify-between border-zinc-200 bg-white hover:bg-zinc-50"
             >
-              <Link href="/simulator" onClick={onClose}>
-                <span>Open Simulator</span>
+              <Link href="/preview" onClick={onClose}>
+                <span>Open Preview</span>
                 <ArrowUpRight className="h-3 w-3 text-zinc-400" />
               </Link>
             </Button>

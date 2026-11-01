@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { normalizePhoneE164 } from "./phone";
 import type { ResolvedCustomerAndLead } from "./types";
+import { validateCustomerName } from "./question-flow";
 
 /**
  * Resolves or creates a Customer and primary Lead scoped strictly to the given gym.
@@ -28,6 +29,15 @@ export async function resolveCustomerAndLead(
       phoneE164,
     },
   });
+
+  // Sanitize previously stored invalid greeting/placeholder names (e.g. "Hi", "test")
+  if (customer.name && !validateCustomerName(customer.name).isValid) {
+    await txOrPrisma.customer.update({
+      where: { id: customer.id },
+      data: { name: null },
+    });
+    customer.name = null;
+  }
 
   // 2. Resolve primary Lead for this customer
   let lead = await txOrPrisma.lead.findUnique({

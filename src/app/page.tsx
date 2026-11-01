@@ -1,22 +1,19 @@
 import { connection } from "next/server";
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
 import { Suspense } from "react";
 import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
+import {
+  getDashboardOverviewData,
+} from "@/lib/gym-data";
 import {
   Users,
   Activity,
   CalendarCheck2,
   TrendingUp,
-  ArrowUpRight,
-  Smartphone,
-  BotMessageSquare,
-  CreditCard,
-  Clock,
-  ExternalLink,
+  ArrowRight,
 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,34 +24,38 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Separator } from "@/components/ui/separator";
+import { getPriorityBadgeStyle } from "@/lib/priority";
+import { getLeadStatusLabel } from "@/lib/lead-status";
 
-const activeStatuses = ["NEW", "INTERESTED", "TRIAL_BOOKED"] as const;
-
-function formatDate(date: Date) {
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(date);
+function formatDate(date: Date | string) {
+  try {
+    const d = typeof date === "string" ? new Date(date) : date;
+    return new Intl.DateTimeFormat("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(d);
+  } catch {
+    return String(date);
+  }
 }
 
-function StatCard({
+function KpiCard({
   label,
   value,
-  detail,
+  description,
   icon: Icon,
   href,
 }: {
   label: string;
   value: string | number;
-  detail: string;
+  description?: string;
   icon: React.ComponentType<{ className?: string }>;
   href?: string;
 }) {
-  const card = (
-    <Card className="border-zinc-200 bg-white transition-all hover:border-zinc-300 shadow-none">
-      <CardHeader className="flex flex-row items-center justify-between pb-2">
+  const content = (
+    <Card className="border-zinc-200 bg-white shadow-none transition-colors hover:border-zinc-300">
+      <CardHeader className="flex flex-row items-center justify-between pb-2 pt-4 px-4">
         <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">
           {label}
         </span>
@@ -62,11 +63,13 @@ function StatCard({
           <Icon className="h-3.5 w-3.5" />
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-4 pb-4">
         <div className="text-2xl font-bold tracking-tight text-zinc-950 font-mono">
           {value}
         </div>
-        <p className="mt-1 text-xs text-zinc-500">{detail}</p>
+        {description && (
+          <p className="mt-1 text-xs text-zinc-500 leading-normal">{description}</p>
+        )}
       </CardContent>
     </Card>
   );
@@ -74,389 +77,217 @@ function StatCard({
   if (href) {
     return (
       <Link href={href} className="block focus:outline-none">
-        {card}
+        {content}
       </Link>
     );
   }
 
-  return card;
+  return content;
 }
 
-async function DashboardContent() {
+const statusBadgeStyles: Record<string, string> = {
+  NEW: "border-zinc-200 bg-zinc-100 text-zinc-800",
+  INTERESTED: "border-zinc-300 bg-zinc-100 text-zinc-900 font-semibold",
+  TRIAL_BOOKED: "border-zinc-950 bg-zinc-950 text-white font-medium",
+  CONVERTED: "border-zinc-300 bg-zinc-50 text-zinc-900 font-bold",
+  LOST: "border-zinc-200 bg-transparent text-zinc-400",
+};
+
+async function DashboardOverview() {
   await connection();
   const { gym, account } = await requirePageAuth("/");
 
-  const [
-    totalLeads,
-    activeLeads,
-    convertedLeads,
-    pendingTrials,
-    recentLeads,
-    activePlans,
-    statusCountsRaw,
-    activeIntegration,
-  ] = await Promise.all([
-    prisma.lead.count({ where: { gymId: gym.id } }),
-    prisma.lead.count({
-      where: {
-        gymId: gym.id,
-        status: { in: [...activeStatuses] },
-      },
-    }),
-    prisma.lead.count({
-      where: { gymId: gym.id, status: "CONVERTED" },
-    }),
-    prisma.trialRequest.count({
-      where: { gymId: gym.id, status: "PENDING" },
-    }),
-    prisma.lead.findMany({
-      where: { gymId: gym.id },
-      include: { customer: true },
-      orderBy: { updatedAt: "desc" },
-      take: 7,
-    }),
-    prisma.membershipPlan.count({
-      where: { gymId: gym.id, isActive: true },
-    }),
-    prisma.lead.groupBy({
-      by: ["status"],
-      where: { gymId: gym.id },
-      _count: { _all: true },
-    }),
-    prisma.whatsAppIntegration.findFirst({
-      where: { gymId: gym.id, isActive: true },
-      select: { id: true },
-    }),
-  ]);
-
-  const isWhatsAppConnected = Boolean(activeIntegration);
-
-  const conversionRate =
-    totalLeads === 0 ? 0 : Math.round((convertedLeads / totalLeads) * 100);
-
-  const statusCounts: Record<string, number> = {
-    NEW: 0,
-    INTERESTED: 0,
-    TRIAL_BOOKED: 0,
-    CONVERTED: 0,
-    LOST: 0,
-  };
-  for (const item of statusCountsRaw) {
-    statusCounts[item.status] = item._count._all;
-  }
+  const { metrics, pipelineCounts, recentLeads, totalLeadsCount } =
+    await getDashboardOverviewData(gym.id);
 
   return (
     <DashboardShell
       gym={gym}
-      userEmail={account.email}
-      pendingTrialsCount={pendingTrials}
-      activeLeadsCount={activeLeads}
-      isWhatsAppConnected={isWhatsAppConnected}
+      userEmail={account?.email}
     >
       <div className="space-y-6">
-        {/* Minimalist Welcome Banner */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-zinc-200 pb-5">
+        {/* Page Title & Greeting */}
+        <div className="flex flex-col gap-1 border-b border-zinc-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />
-              <span className="text-xs font-mono uppercase tracking-wider text-zinc-500">
-                GymFlow AI Receptionist
-              </span>
-            </div>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-zinc-950">
-              {gym.name}
+            <h1 className="text-xl font-bold tracking-tight text-zinc-950">
+              Overview
             </h1>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              Automated WhatsApp receptionist engaging leads, qualifying fitness goals, and booking trials.
+            <p className="text-xs text-zinc-500">
+              Welcome back to <span className="font-medium text-zinc-900">{gym.name}</span>. Here is your enquiry performance today.
             </p>
           </div>
-
-          <div className="flex items-center gap-2">
-            <Button asChild size="sm" className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs h-8">
-              <Link href="/simulator">
-                <Smartphone className="h-3.5 w-3.5 mr-1" />
-                Live Simulator
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="text-xs h-8 border-zinc-200">
-              <Link href="/chatbot-setup">
-                <BotMessageSquare className="h-3.5 w-3.5 mr-1 text-zinc-500" />
-                Chatbot Setup
-              </Link>
-            </Button>
-          </div>
+          <Button asChild variant="outline" size="sm" className="h-8 text-xs border-zinc-200 bg-white">
+            <Link href="/clients">
+              <span>View Clients Directory</span>
+              <ArrowRight className="h-3.5 w-3.5 ml-1" />
+            </Link>
+          </Button>
         </div>
 
-        {/* Minimal Core Stats Cards */}
-        <section aria-label="Lead metrics" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
+        {/* 4 Mandatory KPI Cards */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard
             label="Total Enquiries"
-            value={totalLeads}
-            detail="Registered customer leads"
+            value={metrics.totalLeads}
+            description="Registered prospective leads from WhatsApp."
             icon={Users}
-            href="/leads"
+            href="/clients"
           />
-          <StatCard
-            label="Active Pipeline"
-            value={activeLeads}
-            detail="In discussion or trial booked"
+          <KpiCard
+            label="Active Leads"
+            value={metrics.activeLeads}
+            description="Leads in chat, discovery, or booked trial."
             icon={Activity}
-            href="/leads"
+            href="/clients"
           />
-          <StatCard
+          <KpiCard
             label="Pending Trials"
-            value={pendingTrials}
-            detail="Awaiting staff confirmation"
+            value={metrics.pendingTrials}
+            description="Trial workouts awaiting staff confirmation."
             icon={CalendarCheck2}
-            href="/trials"
+            href="/clients"
           />
-          <StatCard
+          <KpiCard
             label="Conversion Rate"
-            value={`${conversionRate}%`}
-            detail={`${convertedLeads} converted members`}
+            value={`${metrics.conversionRate}%`}
+            description={`${metrics.convertedLeads} joined as active members.`}
             icon={TrendingUp}
+            href="/clients"
           />
-        </section>
-
-        {/* Quick Links Row */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Link
-            href="/leads"
-            className="group flex items-center justify-between rounded-lg border border-zinc-200 bg-white p-3.5 transition hover:border-zinc-300 hover:bg-zinc-50/50"
-          >
-            <div className="flex items-center gap-2.5">
-              <Users className="h-4 w-4 text-zinc-400 group-hover:text-zinc-950 transition-colors" />
-              <div>
-                <p className="text-xs font-semibold text-zinc-900">Leads Directory</p>
-                <p className="text-[11px] text-zinc-500">Filter and manage customer profiles</p>
-              </div>
-            </div>
-            <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400 group-hover:text-zinc-950 transition-colors" />
-          </Link>
-
-          <Link
-            href="/trials"
-            className="group flex items-center justify-between rounded-lg border border-zinc-200 bg-white p-3.5 transition hover:border-zinc-300 hover:bg-zinc-50/50"
-          >
-            <div className="flex items-center gap-2.5">
-              <CalendarCheck2 className="h-4 w-4 text-zinc-400 group-hover:text-zinc-950 transition-colors" />
-              <div>
-                <p className="text-xs font-semibold text-zinc-900">Trial Appointments</p>
-                <p className="text-[11px] text-zinc-500">Confirm or reschedule workouts</p>
-              </div>
-            </div>
-            <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400 group-hover:text-zinc-950 transition-colors" />
-          </Link>
-
-          <Link
-            href="/plans"
-            className="group flex items-center justify-between rounded-lg border border-zinc-200 bg-white p-3.5 transition hover:border-zinc-300 hover:bg-zinc-50/50"
-          >
-            <div className="flex items-center gap-2.5">
-              <CreditCard className="h-4 w-4 text-zinc-400 group-hover:text-zinc-950 transition-colors" />
-              <div>
-                <p className="text-xs font-semibold text-zinc-900">Membership Plans</p>
-                <p className="text-[11px] text-zinc-500">{activePlans} active packages</p>
-              </div>
-            </div>
-            <ArrowUpRight className="h-3.5 w-3.5 text-zinc-400 group-hover:text-zinc-950 transition-colors" />
-          </Link>
         </div>
 
-        {/* Two-Column Layout: Recent Leads Table & Pipeline Breakdown */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {/* Recent Enquiries (2 cols) */}
-          <div className="lg:col-span-2">
-            <Card className="border-zinc-200 bg-white shadow-none">
-              <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-zinc-100">
-                <div>
-                  <CardTitle className="text-sm font-semibold text-zinc-950">Recent Enquiries</CardTitle>
-                  <CardDescription className="text-xs text-zinc-500">
-                    Latest WhatsApp leads captured by your chatbot
-                  </CardDescription>
+        {/* Pipeline Breakdown & Recent Enquiries */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Recent Enquiries (8 cols) */}
+          <div className="lg:col-span-8 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-950">Recent Enquiries</h2>
+                <p className="text-xs text-zinc-500">Latest customer chats received via WhatsApp Concierge.</p>
+              </div>
+              <Button asChild variant="ghost" size="xs" className="text-xs text-zinc-600 hover:text-zinc-950">
+                <Link href="/clients">
+                  View All ({totalLeadsCount})
+                  <ArrowRight className="h-3 w-3 ml-1" />
+                </Link>
+              </Button>
+            </div>
+
+            <Card className="border-zinc-200 bg-white shadow-none overflow-hidden">
+              {recentLeads.length === 0 ? (
+                <div className="p-8 text-center text-xs text-zinc-500">
+                  No enquiries logged yet. Customers messaging your WhatsApp will appear here automatically.
                 </div>
-                <Button asChild variant="ghost" size="xs" className="text-xs font-medium text-zinc-600 hover:text-zinc-950">
-                  <Link href="/leads">
-                    View all <ArrowUpRight className="h-3 w-3 ml-0.5" />
-                  </Link>
-                </Button>
-              </CardHeader>
-              <CardContent className="p-0">
-                {recentLeads.length === 0 ? (
-                  <div className="p-10 text-center">
-                    <p className="text-sm font-medium text-zinc-900">No leads recorded yet</p>
-                    <p className="mt-1 text-xs text-zinc-500">
-                      Inbound customer messages on WhatsApp will appear here automatically.
-                    </p>
-                    <Button asChild size="sm" variant="outline" className="mt-4 text-xs">
-                      <Link href="/simulator">Simulate test lead</Link>
-                    </Button>
-                  </div>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="border-zinc-100 hover:bg-transparent">
-                        <TableHead className="text-xs font-medium text-zinc-500 h-9">Customer</TableHead>
-                        <TableHead className="text-xs font-medium text-zinc-500 h-9">Priority</TableHead>
-                        <TableHead className="text-xs font-medium text-zinc-500 h-9">Status</TableHead>
-                        <TableHead className="text-xs font-medium text-zinc-500 h-9">Updated</TableHead>
-                        <TableHead className="text-xs font-medium text-zinc-500 h-9 text-right">Action</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {recentLeads.map((lead) => {
-                        const effectivePriority = lead.priorityOverride ?? lead.calculatedPriority;
-                        const customerInitial = lead.customer.name
-                          ? lead.customer.name.charAt(0).toUpperCase()
-                          : "C";
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-zinc-100 hover:bg-transparent">
+                      <TableHead className="h-8 text-[11px] font-semibold text-zinc-500">Customer</TableHead>
+                      <TableHead className="h-8 text-[11px] font-semibold text-zinc-500">Goal</TableHead>
+                      <TableHead className="h-8 text-[11px] font-semibold text-zinc-500">Date</TableHead>
+                      <TableHead className="h-8 text-[11px] font-semibold text-zinc-500 text-right">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {recentLeads.map((lead) => {
+                      const goal = lead.fitnessGoal;
+                      const effectivePriority = lead.priorityOverride || lead.calculatedPriority;
+                      const priorityStyle = getPriorityBadgeStyle(effectivePriority);
 
-                        return (
-                          <TableRow key={lead.id} className="border-zinc-100 hover:bg-zinc-50/50">
-                            <TableCell className="py-2.5">
-                              <div className="flex items-center gap-2.5">
-                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-xs font-semibold text-zinc-800">
-                                  {customerInitial}
-                                </div>
-                                <div className="min-w-0">
-                                  <Link
-                                    href={`/leads/${lead.id}`}
-                                    className="font-medium text-xs text-zinc-950 hover:underline truncate block"
+                      return (
+                        <TableRow key={lead.id} className="border-zinc-100 hover:bg-zinc-50/50">
+                          <TableCell className="py-2.5">
+                            <Link href={`/leads/${lead.id}`} className="block group">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-xs text-zinc-950 group-hover:underline">
+                                  {lead.customer.name || "Prospective Client"}
+                                </span>
+                                {effectivePriority && (
+                                  <Badge
+                                    variant="outline"
+                                    style={{
+                                      backgroundColor: priorityStyle.bg,
+                                      color: priorityStyle.text,
+                                      borderColor: priorityStyle.border,
+                                    }}
+                                    className={`text-[10px] font-medium px-1.5 py-0 border ${priorityStyle.className}`}
                                   >
-                                    {lead.customer.name || "Prospective Member"}
-                                  </Link>
-                                  <span className="text-[11px] text-zinc-400 font-mono">
-                                    {lead.customer.phoneE164}
-                                  </span>
-                                </div>
+                                    {priorityStyle.label}
+                                  </Badge>
+                                )}
                               </div>
-                            </TableCell>
-
-                            <TableCell className="py-2.5">
-                              <Badge
-                                variant="outline"
-                                className={`text-[10px] font-mono px-1.5 py-0 ${
-                                  effectivePriority === "HIGH"
-                                    ? "bg-zinc-950 text-white border-zinc-950"
-                                    : "bg-zinc-100 text-zinc-700 border-zinc-200"
-                                }`}
-                              >
-                                {effectivePriority}
-                              </Badge>
-                            </TableCell>
-
-                            <TableCell className="py-2.5">
-                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-zinc-200 text-zinc-700">
-                                {lead.status.replaceAll("_", " ")}
-                              </Badge>
-                            </TableCell>
-
-                            <TableCell className="py-2.5 text-xs text-zinc-500 font-mono whitespace-nowrap">
-                              <span className="flex items-center gap-1 text-[11px]">
-                                <Clock className="h-3 w-3 text-zinc-400" />
-                                {formatDate(lead.updatedAt)}
+                              <span className="font-mono text-[11px] text-zinc-400">
+                                {lead.customer.phoneE164}
                               </span>
-                            </TableCell>
-
-                            <TableCell className="py-2.5 text-right">
-                              <Button asChild variant="ghost" size="xs" className="h-6 px-2 text-[11px]">
-                                <Link href={`/leads/${lead.id}`}>View →</Link>
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                )}
-              </CardContent>
+                            </Link>
+                          </TableCell>
+                          <TableCell className="py-2.5 text-xs text-zinc-600 max-w-[180px] truncate">
+                            {goal}
+                          </TableCell>
+                          <TableCell className="py-2.5 text-xs text-zinc-400 font-mono">
+                            {formatDate(lead.createdAt)}
+                          </TableCell>
+                          <TableCell className="py-2.5 text-right">
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] font-mono px-2 py-0.5 ${
+                                statusBadgeStyles[lead.status] || "border-zinc-200 text-zinc-600"
+                              }`}
+                            >
+                              {getLeadStatusLabel(lead.status)}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
             </Card>
           </div>
 
-          {/* Right Column: Pipeline Breakdown & Integration Status */}
-          <div className="space-y-4">
-            {/* Pipeline Distribution Card */}
-            <Card className="border-zinc-200 bg-white shadow-none">
-              <CardHeader className="pb-3 border-b border-zinc-100">
-                <CardTitle className="text-sm font-semibold text-zinc-950">
-                  Pipeline Breakdown
-                </CardTitle>
-                <CardDescription className="text-xs text-zinc-500">
-                  Distribution across conversation stages
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="pt-3.5 space-y-3">
-                {[
-                  { key: "NEW", label: "New Enquiries", bar: "bg-zinc-950" },
-                  { key: "INTERESTED", label: "Interested", bar: "bg-zinc-800" },
-                  { key: "TRIAL_BOOKED", label: "Trial Booked", bar: "bg-zinc-600" },
-                  { key: "CONVERTED", label: "Converted", bar: "bg-zinc-400" },
-                  { key: "LOST", label: "Lost / Closed", bar: "bg-zinc-200" },
-                ].map((stage) => {
-                  const count = statusCounts[stage.key] || 0;
-                  const percentage = totalLeads === 0 ? 0 : Math.round((count / totalLeads) * 100);
+          {/* Lead Pipeline Breakdown (4 cols) */}
+          <div className="lg:col-span-4 space-y-3">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-950">Lead Pipeline</h2>
+              <p className="text-xs text-zinc-500">Distribution of customers across stages.</p>
+            </div>
 
-                  return (
-                    <div key={stage.key}>
-                      <div className="flex items-center justify-between text-xs mb-1">
-                        <span className="font-medium text-zinc-700">{stage.label}</span>
-                        <span className="font-mono text-zinc-950 font-medium">
-                          {count}{" "}
-                          <span className="text-[10px] text-zinc-400 font-normal">
-                            ({percentage}%)
-                          </span>
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${stage.bar}`}
-                          style={{ width: `${percentage}%` }}
-                        />
-                      </div>
+            <Card className="border-zinc-200 bg-white p-4 shadow-none space-y-3">
+              {[
+                { status: "NEW", label: "New Enquiries", count: pipelineCounts.NEW },
+                { status: "INTERESTED", label: "Discussions & Q&A", count: pipelineCounts.INTERESTED },
+                { status: "TRIAL_BOOKED", label: "Trial Booked", count: pipelineCounts.TRIAL_BOOKED },
+                { status: "CONVERTED", label: "Joined Members", count: pipelineCounts.CONVERTED },
+                { status: "LOST", label: "Archived / Lost", count: pipelineCounts.LOST },
+              ].map((stage) => {
+                const percentage =
+                  metrics.totalLeads > 0
+                    ? Math.round((stage.count / metrics.totalLeads) * 100)
+                    : 0;
+
+                return (
+                  <div key={stage.status} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">{stage.label}</span>
+                      <span className="font-mono font-semibold text-zinc-950">
+                        {stage.count} <span className="text-[10px] text-zinc-400 font-normal">({percentage}%)</span>
+                      </span>
                     </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
+                    <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
+                      <div
+                        className="h-full bg-zinc-950 transition-all duration-300"
+                        style={{ width: `${percentage}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
 
-            {/* Integration Status Card */}
-            <Card className="border-zinc-200 bg-white shadow-none">
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Integration Status
-                  </span>
-                  <Badge
-                    variant="outline"
-                    className="text-[10px] font-mono px-1.5 py-0 border-zinc-200"
-                  >
-                    {isWhatsAppConnected ? "Online" : "Setup Required"}
-                  </Badge>
-                </div>
-                <CardTitle className="text-sm font-semibold text-zinc-950 mt-1">
-                  Meta WhatsApp Cloud API
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-xs text-zinc-500 leading-normal">
-                  {isWhatsAppConnected
-                    ? "Webhook active at /api/webhook/whatsapp with HMAC-SHA256 signature verification."
-                    : "No WhatsApp number active for this gym. Inbound messages are dropped."}
-                </p>
-
-                <Separator className="bg-zinc-100" />
-
-                <div className="flex items-center justify-between text-xs pt-1">
-                  <span className="text-zinc-500">
-                    Active Plans: <strong className="text-zinc-950 font-mono">{activePlans}</strong>
-                  </span>
-                  <Button asChild variant="outline" size="xs" className="h-6 text-[11px] border-zinc-200">
-                    <Link href="/simulator">
-                      <span>Simulator</span>
-                      <ExternalLink className="h-3 w-3 ml-1" />
-                    </Link>
-                  </Button>
-                </div>
-              </CardContent>
+              <div className="pt-2 border-t border-zinc-100 flex items-center justify-between text-xs">
+                <span className="text-zinc-500">Total Leads</span>
+                <span className="font-mono font-bold text-zinc-950">{metrics.totalLeads}</span>
+              </div>
             </Card>
           </div>
         </div>
@@ -465,16 +296,16 @@ async function DashboardContent() {
   );
 }
 
-export default function Home() {
+export default function DashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-white text-xs text-zinc-400 font-mono">
+        <div className="flex min-h-[400px] items-center justify-center text-xs text-zinc-400 font-mono">
           Loading GymFlow dashboard...
         </div>
       }
     >
-      <DashboardContent />
+      <DashboardOverview />
     </Suspense>
   );
 }

@@ -10,6 +10,7 @@ import {
 } from "@/lib/chatbot-config";
 
 import { requireActionAuth } from "@/lib/auth";
+import { invalidateGymCache } from "@/lib/gym-data";
 
 export interface ChatbotSetupActionResult {
   success: boolean;
@@ -31,7 +32,10 @@ export async function saveDraftAction(
     });
 
     if (result.success) {
+      invalidateGymCache(gym.id);
       revalidatePath("/chatbot-setup");
+      revalidatePath("/settings");
+      revalidatePath("/preview");
       revalidatePath("/");
     }
 
@@ -59,7 +63,10 @@ export async function publishQuestionnaireAction(): Promise<ChatbotSetupActionRe
     });
 
     if (result.success) {
+      invalidateGymCache(gym.id);
       revalidatePath("/chatbot-setup");
+      revalidatePath("/settings");
+      revalidatePath("/preview");
       revalidatePath("/");
     }
 
@@ -88,7 +95,10 @@ export async function resetDraftToPublishedAction(): Promise<ChatbotSetupActionR
     });
 
     if (result.success) {
+      invalidateGymCache(gym.id);
       revalidatePath("/chatbot-setup");
+      revalidatePath("/settings");
+      revalidatePath("/preview");
       revalidatePath("/");
     }
 
