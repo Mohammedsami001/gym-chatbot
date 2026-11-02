@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateGymCache } from "@/lib/gym-data";
 import {
   updateLeadStatusInDb,
   updatePriorityOverrideInDb,
@@ -31,7 +32,9 @@ export async function updateLeadStatusAction(
     if (result.success) {
       revalidatePath(`/leads/${leadId}`);
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {
@@ -66,7 +69,9 @@ export async function updatePriorityOverrideAction(
     if (result.success) {
       revalidatePath(`/leads/${leadId}`);
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {
@@ -105,7 +110,9 @@ export async function recordLeadConversionAction(
     if (result.success) {
       revalidatePath(`/leads/${leadId}`);
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {
@@ -136,7 +143,9 @@ export async function reopenLeadAction(leadId: string) {
     if (result.success) {
       revalidatePath(`/leads/${leadId}`);
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {

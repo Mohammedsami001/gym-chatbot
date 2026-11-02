@@ -6,6 +6,7 @@ import { Search, X, Users, ArrowUpRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { getPriorityBadgeStyle } from "@/lib/priority";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -48,7 +49,7 @@ const statusLabels: Record<LeadStatusType, string> = {
   NEW: "New",
   INTERESTED: "Interested",
   TRIAL_BOOKED: "Trial Booked",
-  CONVERTED: "Converted",
+  CONVERTED: "Joined",
   LOST: "Lost",
 };
 
@@ -155,7 +156,7 @@ export function LeadsTable({ leads }: { leads: SerializedLead[] }) {
               <option value="NEW">New</option>
               <option value="INTERESTED">Interested</option>
               <option value="TRIAL_BOOKED">Trial Booked</option>
-              <option value="CONVERTED">Converted</option>
+              <option value="CONVERTED">Joined</option>
               <option value="LOST">Lost</option>
             </select>
           </div>
@@ -290,13 +291,15 @@ export function LeadsTable({ leads }: { leads: SerializedLead[] }) {
                       <TableCell className="py-2.5 whitespace-nowrap">
                         <Badge
                           variant="outline"
-                          className={`text-[10px] font-mono px-1.5 py-0 ${
+                          className={`text-[10px] font-medium px-1.5 py-0 ${
                             lead.effectivePriority === "HIGH"
-                              ? "bg-zinc-950 text-white border-zinc-950"
-                              : "bg-zinc-100 text-zinc-700 border-zinc-200"
+                              ? "bg-[#FBE8E8] text-[#A64D4D] border-[#FBE8E8]"
+                              : lead.effectivePriority === "MEDIUM"
+                              ? "bg-[#FFF3DF] text-[#95651E] border-[#FFF3DF]"
+                              : "bg-[#E8F3E9] text-[#39734A] border-[#E8F3E9]"
                           }`}
                         >
-                          {lead.effectivePriority}
+                          {getPriorityBadgeStyle(lead.effectivePriority).label}
                           {lead.priorityOverride && " (override)"}
                         </Badge>
                       </TableCell>

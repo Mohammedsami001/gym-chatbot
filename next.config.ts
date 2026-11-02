@@ -12,6 +12,20 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      {
+        source: "/leads",
+        destination: "/clients",
+        permanent: false,
+      },
+      {
+        source: "/simulator",
+        destination: "/preview",
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

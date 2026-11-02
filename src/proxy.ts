@@ -5,6 +5,9 @@ const SESSION_COOKIE_NAME = "gymflow_session";
 
 // Paths that require gym authentication
 const PROTECTED_PREFIXES = [
+  "/clients",
+  "/settings",
+  "/preview",
   "/leads",
   "/plans",
   "/trials",
@@ -37,11 +40,6 @@ export function proxy(request: NextRequest) {
       return NextResponse.redirect(loginUrl);
     }
     return NextResponse.next();
-  }
-
-  // 3. If authenticated user visits /login, redirect to dashboard
-  if (pathname === "/login" && sessionCookie) {
-    return NextResponse.redirect(new URL("/", request.url));
   }
 
   return NextResponse.next();

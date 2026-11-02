@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateGymCache } from "@/lib/gym-data";
 import {
   markTrialContactedInDb,
   confirmTrialInDb,
@@ -23,7 +24,9 @@ export async function markTrialContactedAction(trialId: string) {
     if (result.success) {
       revalidatePath("/trials");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {
@@ -57,7 +60,9 @@ export async function confirmTrialAction(
     if (result.success) {
       revalidatePath("/trials");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {
@@ -91,7 +96,9 @@ export async function rescheduleTrialAction(
     if (result.success) {
       revalidatePath("/trials");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {
@@ -120,7 +127,9 @@ export async function declineTrialAction(trialId: string, reason?: string) {
     if (result.success) {
       revalidatePath("/trials");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {
@@ -152,7 +161,9 @@ export async function markTrialCompletedAction(
     if (result.success) {
       revalidatePath("/trials");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {
@@ -181,7 +192,9 @@ export async function markTrialNoShowAction(trialId: string, notes?: string) {
     if (result.success) {
       revalidatePath("/trials");
       revalidatePath("/leads");
+      revalidatePath("/clients");
       revalidatePath("/");
+      invalidateGymCache(gym.id);
     }
 
     return {

@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { ActiveSessionContext } from "./types";
 import type { QuestionnaireConfig } from "@/lib/chatbot-schema";
 import { ensureDraftExistsForGym } from "@/lib/chatbot-config";
+import { validateCustomerName } from "./question-flow";
 
 /**
  * Resolves the currently active EnquirySession for the customer,
@@ -37,7 +38,27 @@ export async function getOrCreateActiveSession(
       .config as unknown as QuestionnaireConfig;
     const currentAnswers: Record<string, unknown> = {};
     for (const ans of existingActive.answers) {
+      if (ans.questionKey === "customer_name") {
+        const check = validateCustomerName(typeof ans.value === "string" ? ans.value : String(ans.value));
+        if (!check.isValid) {
+          continue; // skip invalid stored name answer
+        }
+      }
       currentAnswers[ans.questionKey] = ans.value;
+    }
+
+    let activeQuestionKey = existingActive.currentQuestionKey;
+    const nameQuestionConfigured = config.questions.some(
+      (q) => q.key === "customer_name" && q.isEnabled
+    );
+    if (
+      activeQuestionKey &&
+      activeQuestionKey !== "customer_name" &&
+      !("customer_name" in currentAnswers) &&
+      nameQuestionConfigured
+    ) {
+      activeQuestionKey = "customer_name";
+      await updateSessionCurrentQuestion(existingActive.id, "customer_name", txOrPrisma);
     }
 
     return {
@@ -48,7 +69,7 @@ export async function getOrCreateActiveSession(
         leadId: existingActive.leadId,
         questionnaireVersionId: existingActive.questionnaireVersionId,
         status: existingActive.status,
-        currentQuestionKey: existingActive.currentQuestionKey,
+        currentQuestionKey: activeQuestionKey,
         startedAt: existingActive.startedAt,
         completedAt: existingActive.completedAt,
       },
@@ -211,6 +232,18 @@ export async function restartEnquirySession(
       metadata: { previousSessionId: currentSessionId },
     },
   });
+
+  // Sanitize customer name if it was previously set to an invalid name
+  const customer = await txOrPrisma.customer.findUnique({
+    where: { id: customerId },
+    select: { name: true },
+  });
+  if (customer?.name && !validateCustomerName(customer.name).isValid) {
+    await txOrPrisma.customer.update({
+      where: { id: customerId },
+      data: { name: null },
+    });
+  }
 
   // 2. Start a fresh session
   return getOrCreateActiveSession(gymId, customerId, leadId, txOrPrisma);

@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { getCurrentGym } from "@/lib/auth";
 import { LoginForm } from "./LoginForm";
 import { Dumbbell } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,9 +12,31 @@ interface LoginPageProps {
   }>;
 }
 
+function getSafeCallbackUrl(url?: string): string {
+  if (!url || typeof url !== "string") return "/";
+  const trimmed = url.trim();
+  // Must start with a single slash, not protocol-relative (//) or backslash (/\), and no URI schemes
+  if (
+    trimmed.startsWith("/") &&
+    !trimmed.startsWith("//") &&
+    !trimmed.startsWith("/\\") &&
+    !trimmed.includes(":") &&
+    trimmed !== "/login"
+  ) {
+    return trimmed;
+  }
+  return "/";
+}
+
 async function LoginContent({ searchParams }: LoginPageProps) {
   await connection();
   const { callbackUrl } = await searchParams;
+  const safeCallback = getSafeCallbackUrl(callbackUrl);
+
+  const auth = await getCurrentGym();
+  if (auth) {
+    redirect(safeCallback);
+  }
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-50/50 px-4 py-12 antialiased selection:bg-zinc-950 selection:text-white">
@@ -30,9 +54,9 @@ async function LoginContent({ searchParams }: LoginPageProps) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <LoginForm callbackUrl={callbackUrl} />
-            <p className="mt-6 text-center text-[11px] font-mono text-zinc-400">
-              Tenant-isolated gym workspace
+            <LoginForm callbackUrl={safeCallback} />
+            <p className="mt-6 text-center text-[11px] text-zinc-400">
+              Secure GymFlow Workspace
             </p>
           </CardContent>
         </Card>

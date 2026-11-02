@@ -74,7 +74,7 @@ async function PlansContent() {
               Membership Plans
             </h1>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Configure gym packages, pricing, discount offers, facilities, and trial passes recommended by the AI bot.
+              Configure gym packages, pricing, discount offers, facilities, and trial passes offered to prospective members.
             </p>
           </div>
 
@@ -82,13 +82,13 @@ async function PlansContent() {
             <Button asChild variant="outline" size="sm" className="text-xs h-8 border-zinc-200">
               <Link href="/chatbot-setup">
                 <BotMessageSquare className="h-3.5 w-3.5 mr-1 text-zinc-500" />
-                Configure Bot
+                Questionnaire Flow
               </Link>
             </Button>
             <Button asChild size="sm" className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs h-8">
-              <Link href="/simulator">
+              <Link href="/preview">
                 <Smartphone className="h-3.5 w-3.5 mr-1" />
-                Test Recommendations
+                WhatsApp Preview
               </Link>
             </Button>
           </div>

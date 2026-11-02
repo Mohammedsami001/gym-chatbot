@@ -52,10 +52,10 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
             </p>
             <div className="mt-6">
               <Link
-                href="/leads"
+                href="/clients"
                 className="rounded-xl bg-zinc-950 px-4 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800"
               >
-                ← Back to Leads
+                ← Back to Clients
               </Link>
             </div>
           </div>

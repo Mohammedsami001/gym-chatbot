@@ -15,6 +15,7 @@ import {
   formatQuestionPrompt,
   parseAndValidateAnswer,
   getApplicableQuestions,
+  isNameQuestion,
 } from "./question-flow";
 import { persistAnswer } from "./answer-store";
 import {
@@ -274,11 +275,18 @@ export async function processInboundMessage(
 
       if (!valResult.isValid) {
         // Invalid answer: return helpful validation message and re-prompt question
-        const prompt = formatQuestionPrompt(currentQ);
-        const errorMsg: OutboundMessage = {
-          text: `⚠️ ${valResult.errorMessage}\n\n${prompt.text}`,
-          quickReplies: prompt.quickReplies,
-        };
+        let errorMsg: OutboundMessage;
+        if (isNameQuestion(currentQ)) {
+          errorMsg = {
+            text: valResult.errorMessage || "Please enter your name so we can personalize your experience.",
+          };
+        } else {
+          const prompt = formatQuestionPrompt(currentQ);
+          errorMsg = {
+            text: `⚠️ ${valResult.errorMessage}\n\n${prompt.text}`,
+            quickReplies: prompt.quickReplies,
+          };
+        }
 
         const result: ConversationEngineResult = {
           success: true,
@@ -335,7 +343,16 @@ export async function processInboundMessage(
           nextIdx > 0 ? nextIdx : undefined,
           applicableList.length
         );
-        outMessages.push(nextPrompt);
+
+        if (isNameQuestion(currentQ)) {
+          const firstName = String(valResult.parsedValue).trim().split(/\s+/)[0];
+          outMessages.push({
+            text: `Nice to meet you, ${firstName}!\n\n${nextPrompt.text}`,
+            quickReplies: nextPrompt.quickReplies,
+          });
+        } else {
+          outMessages.push(nextPrompt);
+        }
 
         const currentLead = await prisma.lead.findUniqueOrThrow({
           where: { id: lead.id },
