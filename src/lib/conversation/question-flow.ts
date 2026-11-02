@@ -360,6 +360,16 @@ export function parseAndValidateAnswer(
         errorMessage: nameVal.errorMessage || "Please enter your name so we can personalize your experience.",
       };
     }
+
+    // Validate the sanitized name against the configured question's type and constraints
+    const constraintVal = validateAnswerForQuestion(question, nameVal.name);
+    if (!constraintVal.isValid) {
+      return {
+        isValid: false,
+        errorMessage: constraintVal.error || "Please provide a valid name.",
+      };
+    }
+
     return {
       isValid: true,
       parsedValue: nameVal.name,

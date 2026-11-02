@@ -86,7 +86,7 @@ export type TrialStatusType =
   | "CONFIRMED"
   | "RESCHEDULED"
   | "COMPLETED"
-  | "CANCELLED"
+  | "DECLINED"
   | "NO_SHOW";
 
 export interface SerializedAnswer {
@@ -155,7 +155,7 @@ const trialStatusLabels: Record<TrialStatusType, string> = {
   CONFIRMED: "Confirmed",
   RESCHEDULED: "Rescheduled",
   COMPLETED: "Completed",
-  CANCELLED: "Declined",
+  DECLINED: "Declined",
   NO_SHOW: "No Show",
 };
 
@@ -709,7 +709,7 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
                               ? "bg-zinc-100 text-zinc-900 border-zinc-400 font-semibold"
                               : trial.status === "COMPLETED"
                               ? "bg-zinc-100 text-zinc-800 border-zinc-300"
-                              : trial.status === "CANCELLED"
+                              : trial.status === "DECLINED"
                               ? "bg-zinc-100 text-zinc-400 border-zinc-200"
                               : "bg-white text-zinc-600 border-zinc-200"
                           }`}

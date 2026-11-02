@@ -7,30 +7,12 @@ import {
   UserPlus,
   Bot,
   MessageSquare,
-  CheckCircle2,
   ArrowRight,
   Dumbbell,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 
 export interface SettingsViewProps {
   gym: {
@@ -67,53 +49,8 @@ export function SettingsView({
   publishedQuestionnaire,
   plansCount,
 }: SettingsViewProps) {
-  const [isInviteDialogOpen, setIsInviteDialogOpen] = React.useState(false);
-  const [inviteEmail, setInviteEmail] = React.useState("");
-  const [inviteName, setInviteName] = React.useState("");
-  const [inviteRole, setInviteRole] = React.useState("STAFF");
-  const [invitedMembers, setInvitedMembers] = React.useState<
-    Array<{ email: string; name: string; role: string; invitedAt: string }>
-  >([]);
-  const [feedback, setFeedback] = React.useState<string | null>(null);
-
-  const handleInviteSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteEmail.trim()) return;
-
-    setInvitedMembers((prev) => [
-      ...prev,
-      {
-        email: inviteEmail.trim(),
-        name: inviteName.trim() || "Staff Member",
-        role: inviteRole === "MANAGER" ? "Front Desk Manager" : "Staff / Trainer",
-        invitedAt: "Just now",
-      },
-    ]);
-
-    setFeedback(`Invitation queued for ${inviteEmail.trim()}. Access link generated.`);
-    setIsInviteDialogOpen(false);
-    setInviteEmail("");
-    setInviteName("");
-  };
-
   return (
     <div className="space-y-8 max-w-5xl">
-      {/* Feedback banner */}
-      {feedback && (
-        <div className="flex items-center justify-between rounded-lg border border-zinc-300 bg-zinc-50 p-3 text-xs text-zinc-900 shadow-xs">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-zinc-900" />
-            <span>{feedback}</span>
-          </div>
-          <button
-            onClick={() => setFeedback(null)}
-            className="text-zinc-500 hover:text-zinc-950 font-medium"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
       {/* SECTION 1: Staff & Team Management */}
       <section className="space-y-4">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -128,11 +65,14 @@ export function SettingsView({
           </div>
           <Button
             size="sm"
-            onClick={() => setIsInviteDialogOpen(true)}
-            className="h-8 text-xs bg-zinc-950 text-white hover:bg-zinc-800"
+            disabled
+            className="h-8 text-xs bg-zinc-100 text-zinc-400 border border-zinc-200 cursor-not-allowed opacity-80"
           >
             <UserPlus className="h-3.5 w-3.5 mr-1.5" />
             Invite Staff Member
+            <Badge variant="outline" className="ml-1.5 text-[9px] bg-white border-zinc-200 text-zinc-500">
+              Coming Soon
+            </Badge>
           </Button>
         </div>
 
@@ -174,34 +114,11 @@ export function SettingsView({
               </div>
             </div>
 
-            {/* Invited Staff Members */}
-            {invitedMembers.map((member, i) => (
-              <div
-                key={i}
-                className="flex items-center justify-between p-4 hover:bg-zinc-50/50 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-800 text-xs font-bold border border-zinc-200">
-                    {member.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-zinc-950">{member.name}</span>
-                      <Badge variant="outline" className="text-[9px] font-mono border-zinc-200 text-zinc-600">
-                        Pending Confirmation
-                      </Badge>
-                    </div>
-                    <span className="text-xs text-zinc-500 font-mono">{member.email}</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4 text-xs text-zinc-500">
-                  <span className="text-zinc-600 font-medium">{member.role}</span>
-                  <Badge variant="outline" className="text-[10px] bg-zinc-50 text-zinc-600 border-zinc-200">
-                    Invited
-                  </Badge>
-                </div>
-              </div>
-            ))}
+            {/* Multi-seat team members roadmap info */}
+            <div className="p-4 bg-zinc-50/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-zinc-500">
+              <span>Multi-seat staff invitations and role-based permissions will be available in an upcoming release.</span>
+              <span className="text-[11px] font-mono text-zinc-400 shrink-0">Single Admin Mode</span>
+            </div>
           </CardContent>
         </Card>
 
@@ -360,86 +277,6 @@ export function SettingsView({
           </CardContent>
         </Card>
       </section>
-
-      {/* Invite Staff Dialog */}
-      <Dialog open={isInviteDialogOpen} onOpenChange={setIsInviteDialogOpen}>
-        <DialogContent className="sm:max-w-md bg-white">
-          <form onSubmit={handleInviteSubmit}>
-            <DialogHeader>
-              <DialogTitle className="text-sm font-bold text-zinc-950">
-                Invite Staff Member
-              </DialogTitle>
-              <DialogDescription className="text-xs text-zinc-500">
-                Grant a team member access to view and manage customer enquiries for {gym.name}.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="py-4 space-y-3">
-              <div className="space-y-1">
-                <Label className="text-xs text-zinc-700">Full Name</Label>
-                <Input
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  placeholder="e.g. Sarah Jenkins"
-                  className="text-xs"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label className="text-xs text-zinc-700">Work Email Address</Label>
-                <Input
-                  type="email"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="sarah@gymflow.com"
-                  className="text-xs"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label className="text-xs text-zinc-700">Role & Access Level</Label>
-                <Select value={inviteRole} onValueChange={setInviteRole}>
-                  <SelectTrigger className="text-xs">
-                    <SelectValue placeholder="Select role..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="STAFF" className="text-xs">
-                      Front Desk Staff (View & Update Leads)
-                    </SelectItem>
-                    <SelectItem value="MANAGER" className="text-xs">
-                      Lead Manager (Manage Trials & Plans)
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="rounded-lg bg-zinc-50 p-2.5 border border-zinc-100 text-[11px] text-zinc-500">
-                An invitation will be generated and access scoped strictly to this gym workspace.
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsInviteDialogOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs"
-              >
-                Send Invite
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

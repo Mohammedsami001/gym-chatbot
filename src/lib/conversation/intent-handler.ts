@@ -58,7 +58,14 @@ export function detectCommand(text: string): RecognizedCommand {
     clean === "plans" ||
     clean === "view plans" ||
     clean === "membership plans" ||
-    clean === "all plans"
+    clean === "all plans" ||
+    clean === "view membership plans" ||
+    clean === "see plans" ||
+    clean === "pricing" ||
+    clean === "ask pricing" ||
+    clean === "membership pricing" ||
+    clean === "what are your membership pricing plans?" ||
+    clean === "what are your membership plans?"
   ) {
     return "PLANS";
   }
@@ -66,7 +73,9 @@ export function detectCommand(text: string): RecognizedCommand {
     clean === "join" ||
     clean === "interested" ||
     clean === "sign up" ||
-    clean === "i want to join"
+    clean === "i want to join" ||
+    clean === "i am interested" ||
+    clean === "sign me up"
   ) {
     return "JOIN";
   }
@@ -74,7 +83,13 @@ export function detectCommand(text: string): RecognizedCommand {
     clean === "trial" ||
     clean === "book trial" ||
     clean === "free trial" ||
-    clean === "book a trial"
+    clean === "book a trial" ||
+    clean === "book a free trial" ||
+    clean === "book free trial" ||
+    clean === "i want to book a free trial session" ||
+    clean === "i want to book a trial" ||
+    clean === "free trial booking" ||
+    clean === "request trial"
   ) {
     return "TRIAL";
   }

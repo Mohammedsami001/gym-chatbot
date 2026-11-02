@@ -12,13 +12,30 @@ interface LoginPageProps {
   }>;
 }
 
+function getSafeCallbackUrl(url?: string): string {
+  if (!url || typeof url !== "string") return "/";
+  const trimmed = url.trim();
+  // Must start with a single slash, not protocol-relative (//) or backslash (/\), and no URI schemes
+  if (
+    trimmed.startsWith("/") &&
+    !trimmed.startsWith("//") &&
+    !trimmed.startsWith("/\\") &&
+    !trimmed.includes(":") &&
+    trimmed !== "/login"
+  ) {
+    return trimmed;
+  }
+  return "/";
+}
+
 async function LoginContent({ searchParams }: LoginPageProps) {
   await connection();
   const { callbackUrl } = await searchParams;
+  const safeCallback = getSafeCallbackUrl(callbackUrl);
 
   const auth = await getCurrentGym();
   if (auth) {
-    redirect(callbackUrl && callbackUrl !== "/login" ? callbackUrl : "/");
+    redirect(safeCallback);
   }
 
   return (
@@ -37,7 +54,7 @@ async function LoginContent({ searchParams }: LoginPageProps) {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <LoginForm callbackUrl={callbackUrl} />
+            <LoginForm callbackUrl={safeCallback} />
             <p className="mt-6 text-center text-[11px] text-zinc-400">
               Secure GymFlow Workspace
             </p>

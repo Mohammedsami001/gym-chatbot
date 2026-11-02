@@ -57,7 +57,6 @@ export const listLeadsForGym = cache(async (gymId: string) => {
           },
         },
         orderBy: { updatedAt: "desc" },
-        take: 100, // Safe ceiling to avoid unbounded memory usage
       });
     },
     { ttlMs: 30_000, tags: ["gym-leads"] }

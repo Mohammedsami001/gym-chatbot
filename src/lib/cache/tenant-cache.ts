@@ -16,6 +16,8 @@ interface CacheStats {
 
 interface GlobalCacheStore {
   entries: Map<string, CacheEntry<unknown>>;
+  generations: Map<string, number>;
+  inFlight: Map<string, Promise<unknown>>;
   stats: CacheStats;
 }
 
@@ -26,6 +28,8 @@ const globalForCache = globalThis as unknown as {
 
 const store: GlobalCacheStore = globalForCache.__gymflow_tenant_cache__ ?? {
   entries: new Map(),
+  generations: new Map(),
+  inFlight: new Map(),
   stats: {
     hits: 0,
     misses: 0,
@@ -33,6 +37,9 @@ const store: GlobalCacheStore = globalForCache.__gymflow_tenant_cache__ ?? {
     size: 0,
   },
 };
+
+if (!store.generations) store.generations = new Map();
+if (!store.inFlight) store.inFlight = new Map();
 
 if (process.env.NODE_ENV !== "production") {
   globalForCache.__gymflow_tenant_cache__ = store;
@@ -81,21 +88,44 @@ export async function getOrSetTenantCache<T>(
     return existing.value;
   }
 
+  // Check if there is an in-flight computation for this key to coalesce concurrent misses
+  const pendingPromise = store.inFlight.get(fullKey) as Promise<T> | undefined;
+  if (pendingPromise) {
+    return pendingPromise;
+  }
+
   // Cache miss or expired
   store.stats.misses++;
-  const computedValue = await computeFn();
 
-  const allTags = Array.from(new Set([`gym-${gymId}`, ...tags.map((t) => `${t}-${gymId}`)]));
+  // Capture current generation before starting the async computation
+  const capturedGen = store.generations.get(gymId) ?? 0;
 
-  store.entries.set(fullKey, {
-    value: computedValue,
-    expiresAt: now + ttlMs,
-    tags: allTags,
-    createdAt: now,
-  });
-  store.stats.size = store.entries.size;
+  const computePromise = (async () => {
+    try {
+      const computedValue = await computeFn();
 
-  return computedValue;
+      // Only insert into cache if gym's generation hasn't changed during computeFn await
+      const currentGen = store.generations.get(gymId) ?? 0;
+      if (currentGen === capturedGen) {
+        const allTags = Array.from(new Set([`gym-${gymId}`, ...tags.map((t) => `${t}-${gymId}`)]));
+        const computeTime = Date.now();
+        store.entries.set(fullKey, {
+          value: computedValue,
+          expiresAt: computeTime + ttlMs,
+          tags: allTags,
+          createdAt: computeTime,
+        });
+        store.stats.size = store.entries.size;
+      }
+
+      return computedValue;
+    } finally {
+      store.inFlight.delete(fullKey);
+    }
+  })();
+
+  store.inFlight.set(fullKey, computePromise);
+  return computePromise;
 }
 
 /**
@@ -108,6 +138,10 @@ export function invalidateTenantCache(gymId: string, specificTag?: string): void
     return;
   }
 
+  // Bump the generation for this tenant to immediately invalidate any in-flight reads
+  const currentGen = store.generations.get(gymId) ?? 0;
+  store.generations.set(gymId, currentGen + 1);
+
   const targetPrefix = `tenant:${gymId}:`;
   const targetTag = specificTag ? `${specificTag}-${gymId}` : `gym-${gymId}`;
 
@@ -118,6 +152,13 @@ export function invalidateTenantCache(gymId: string, specificTag?: string): void
         store.entries.delete(key);
         purgedCount++;
       }
+    }
+  }
+
+  // Clear any matching in-flight promises as well
+  for (const [key] of store.inFlight.entries()) {
+    if (key.startsWith(targetPrefix)) {
+      store.inFlight.delete(key);
     }
   }
 
@@ -147,6 +188,8 @@ export function getTenantCacheStats(): CacheStats {
  */
 export function clearAllTenantCache(): void {
   store.entries.clear();
+  store.generations.clear();
+  store.inFlight.clear();
   store.stats = {
     hits: 0,
     misses: 0,

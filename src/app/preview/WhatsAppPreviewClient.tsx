@@ -8,6 +8,7 @@ import {
   RefreshCw,
   CheckCheck,
   ArrowRight,
+  MessageSquare,
 } from "lucide-react";
 import {
   sendSimulatorMessageAction,
@@ -40,18 +41,6 @@ interface WhatsAppPreviewClientProps {
   defaultPhone?: string;
 }
 
-function getInitialMessages(gymName: string): ChatMessage[] {
-  return [
-    {
-      id: "init_1",
-      sender: "bot",
-      text: `👋 Welcome to ${gymName}!\n\nI'm your virtual fitness assistant. How can I help you today?`,
-      quickReplies: ["View Membership Plans", "Book a Free Trial", "I have a question"],
-      timestamp: "10:00 AM",
-    },
-  ];
-}
-
 export function WhatsAppPreviewClient({
   gym,
   defaultPhone = "+919876543210",
@@ -62,9 +51,7 @@ export function WhatsAppPreviewClient({
   const [dbState, setDbState] = React.useState<SimulatorStateResult | null>(null);
   const [errorBanner, setErrorBanner] = React.useState<string | null>(null);
 
-  const [messages, setMessages] = React.useState<ChatMessage[]>(() =>
-    getInitialMessages(gym.name)
-  );
+  const [messages, setMessages] = React.useState<ChatMessage[]>([]);
 
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
   const messageCounterRef = React.useRef(1);
@@ -163,7 +150,7 @@ export function WhatsAppPreviewClient({
         phone: phoneNumber,
       });
       if (res.success) {
-        setMessages(getInitialMessages(gym.name));
+        setMessages([]);
         setErrorBanner(null);
         await refreshDbState();
       } else {
@@ -210,6 +197,48 @@ export function WhatsAppPreviewClient({
               <div className="rounded-lg bg-zinc-200/70 p-2 text-center text-[10px] text-zinc-600 font-medium leading-relaxed">
                 🔒 Preview mode: Test your automated conversational flow.
               </div>
+
+              {messages.length === 0 && (
+                <div className="flex flex-col items-center justify-center py-10 px-2 text-center space-y-3">
+                  <div className="h-10 w-10 rounded-full bg-zinc-200/80 flex items-center justify-center text-zinc-600">
+                    <MessageSquare className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-zinc-800">
+                      {gym.name} WhatsApp Concierge
+                    </p>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Send a message or select an action to begin.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSendMessage("Hi")}
+                      disabled={isPending}
+                      className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-50 active:scale-95 transition-all shadow-2xs cursor-pointer"
+                    >
+                      👋 Say &quot;Hi&quot;
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSendMessage("View Membership Plans")}
+                      disabled={isPending}
+                      className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-50 active:scale-95 transition-all shadow-2xs cursor-pointer"
+                    >
+                      📋 View Plans
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSendMessage("Book a Free Trial")}
+                      disabled={isPending}
+                      className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-50 active:scale-95 transition-all shadow-2xs cursor-pointer"
+                    >
+                      🏋️ Book Free Trial
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {messages.map((msg) => {
                 const isUser = msg.sender === "customer";
@@ -341,7 +370,7 @@ export function WhatsAppPreviewClient({
               size="sm"
               onClick={() => handleSendMessage("Hi")}
               disabled={isPending}
-              className="h-8 text-xs border-zinc-200 bg-white hover:bg-zinc-50 font-medium"
+              className="h-8 text-xs border-zinc-200 bg-white hover:bg-zinc-50 font-medium cursor-pointer"
             >
               Say &quot;Hi&quot;
             </Button>
@@ -350,25 +379,25 @@ export function WhatsAppPreviewClient({
               size="sm"
               onClick={() => handleSendMessage("I am interested in weight loss and muscle gain")}
               disabled={isPending}
-              className="h-8 text-xs border-zinc-200 bg-white hover:bg-zinc-50 font-medium"
+              className="h-8 text-xs border-zinc-200 bg-white hover:bg-zinc-50 font-medium cursor-pointer"
             >
               Fitness Goals
             </Button>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => handleSendMessage("What are your membership pricing plans?")}
+              onClick={() => handleSendMessage("View Membership Plans")}
               disabled={isPending}
-              className="h-8 text-xs border-zinc-200 bg-white hover:bg-zinc-50 font-medium"
+              className="h-8 text-xs border-zinc-200 bg-white hover:bg-zinc-50 font-medium cursor-pointer"
             >
               Ask Pricing
             </Button>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => handleSendMessage("I want to book a free trial session")}
+              onClick={() => handleSendMessage("Book a Free Trial")}
               disabled={isPending}
-              className="h-8 text-xs border-zinc-200 bg-white hover:bg-zinc-50 font-medium"
+              className="h-8 text-xs border-zinc-200 bg-white hover:bg-zinc-50 font-medium cursor-pointer"
             >
               Book Trial
             </Button>
