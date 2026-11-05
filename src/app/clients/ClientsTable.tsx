@@ -245,7 +245,7 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
         trialStatus.includes(q)
       );
     });
-  }, [initialClients, searchQuery]);
+  }, [clients, searchQuery]);
 
   const openClientDetail = (client: SerializedClient) => {
     setSelectedClientId(client.id);

@@ -474,11 +474,27 @@ export async function deleteLeadAndCustomerInDb({
   }
 
   const customerId = lead.customerId;
+  const customerPhone = lead.customer.phoneE164;
   const sessionIds = lead.enquirySessions.map((s) => s.id);
 
   // 2. Atomically delete all associated records inside transaction
   await prisma.$transaction(async (tx) => {
-    // 2a. Remove questionnaire answers & recommendations for this client's sessions
+    // 2a. Purge inbound & outbound WhatsApp messages to prevent retaining client content or phone numbers (Resolves Devin Review)
+    await tx.inboundWhatsAppMessage.deleteMany({
+      where: {
+        gymId,
+        senderPhoneE164: customerPhone,
+      },
+    });
+
+    await tx.outboundWhatsAppMessage.deleteMany({
+      where: {
+        gymId,
+        recipientPhoneE164: customerPhone,
+      },
+    });
+
+    // 2b. Remove questionnaire answers & recommendations for this client's sessions
     if (sessionIds.length > 0) {
       await tx.answerHistory.deleteMany({
         where: { sessionId: { in: sessionIds } },
@@ -489,7 +505,7 @@ export async function deleteLeadAndCustomerInDb({
       });
     }
 
-    // 2b. Remove any trial requests
+    // 2c. Remove any trial requests
     await tx.trialRequest.deleteMany({
       where: {
         OR: [
@@ -499,7 +515,7 @@ export async function deleteLeadAndCustomerInDb({
       },
     });
 
-    // 2c. Remove enquiry sessions
+    // 2d. Remove enquiry sessions
     await tx.enquirySession.deleteMany({
       where: {
         OR: [
@@ -509,17 +525,46 @@ export async function deleteLeadAndCustomerInDb({
       },
     });
 
-    // 2d. Remove the lead
+    // 2e. Remove activity events directly linked to this customer or lead
+    await tx.activityEvent.deleteMany({
+      where: {
+        gymId,
+        OR: [
+          { customerId },
+          { leadId: lead.id },
+        ],
+      },
+    });
+
+    // 2f. Scrub/remove any BotSailor integration events holding this client's phoneE164 in metadata
+    const remainingBotSailorEvents = await tx.activityEvent.findMany({
+      where: {
+        gymId,
+        type: { startsWith: "BOTSAILOR_" },
+      },
+      select: { id: true, metadata: true },
+    });
+
+    for (const ev of remainingBotSailorEvents) {
+      const meta = (ev.metadata || {}) as Record<string, unknown>;
+      if (meta.phoneE164 === customerPhone || meta.customerPhone === customerPhone) {
+        await tx.activityEvent.delete({
+          where: { id: ev.id },
+        });
+      }
+    }
+
+    // 2g. Remove the lead
     await tx.lead.delete({
       where: { id: lead.id },
     });
 
-    // 2e. Remove the customer record (frees up phoneE164 for clean future re-submissions)
+    // 2h. Remove the customer record (frees up phoneE164 for clean future re-submissions)
     await tx.customer.delete({
       where: { id: customerId },
     });
 
-    // 2f. Record audit event with personal information scrubbed
+    // 2i. Record clean audit event with personal information scrubbed
     await tx.activityEvent.create({
       data: {
         gymId,
