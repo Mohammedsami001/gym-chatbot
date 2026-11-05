@@ -45,3 +45,5 @@ next-env.d.ts
 *REPORT.md
 
 /src/generated/prisma
+/docs/
+docs/
