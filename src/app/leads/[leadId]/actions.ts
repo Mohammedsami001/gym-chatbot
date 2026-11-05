@@ -7,6 +7,7 @@ import {
   updatePriorityOverrideInDb,
   recordLeadConversionInDb,
   reopenLeadInDb,
+  deleteLeadAndCustomerInDb,
 } from "@/lib/lead-mutations";
 import type { LeadStatus, Priority } from "@/generated/prisma/client";
 
@@ -158,6 +159,39 @@ export async function reopenLeadAction(leadId: string) {
     return {
       success: false,
       error: error instanceof Error ? error.message : "An unexpected error occurred while reopening the lead.",
+    };
+  }
+}
+
+/**
+ * Server Action: Permanently delete a client and associated records
+ */
+export async function deleteLeadAction(leadId: string) {
+  try {
+    const { gym } = await requireActionAuth();
+    const result = await deleteLeadAndCustomerInDb({
+      gymId: gym.id,
+      leadId,
+    });
+
+    if (result.success) {
+      revalidatePath("/clients");
+      revalidatePath("/leads");
+      revalidatePath(`/leads/${leadId}`);
+      revalidatePath("/");
+      invalidateGymCache(gym.id);
+    }
+
+    return {
+      success: result.success,
+      message: result.message,
+      error: result.error,
+    };
+  } catch (error) {
+    console.error("Failed to delete client:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "An unexpected error occurred while deleting the client.",
     };
   }
 }

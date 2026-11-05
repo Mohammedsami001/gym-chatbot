@@ -429,3 +429,158 @@ export async function reopenLeadInDb({
     data: serializeLead(updatedLead),
   };
 }
+
+/**
+ * Permanently deletes a client and their associated lead, questionnaire answers,
+ * enquiry sessions, and trial requests from the active gym workspace.
+ * Scoped strictly to gymId to prevent cross-tenant deletions.
+ * Atomic transaction cleans up all related records without orphaning data.
+ */
+export async function deleteLeadAndCustomerInDb({
+  gymId,
+  leadId,
+}: {
+  gymId: string;
+  leadId: string;
+}): Promise<MutationResult> {
+  if (!leadId || typeof leadId !== "string" || !leadId.trim()) {
+    return {
+      success: false,
+      error: "Invalid client identifier provided.",
+    };
+  }
+
+  const trimmedId = leadId.trim();
+
+  // 1. Resolve lead and customer scoped strictly to the current gym workspace
+  const lead = await prisma.lead.findFirst({
+    where: {
+      OR: [{ id: trimmedId }, { customerId: trimmedId }],
+      gymId,
+    },
+    include: {
+      customer: true,
+      enquirySessions: {
+        select: { id: true },
+      },
+    },
+  });
+
+  if (!lead) {
+    return {
+      success: false,
+      error: "Client not found in this gym workspace.",
+    };
+  }
+
+  const customerId = lead.customerId;
+  const customerPhone = lead.customer.phoneE164;
+  const sessionIds = lead.enquirySessions.map((s) => s.id);
+
+  // 2. Atomically delete all associated records inside transaction
+  await prisma.$transaction(async (tx) => {
+    // 2a. Purge inbound & outbound WhatsApp messages to prevent retaining client content or phone numbers (Resolves Devin Review)
+    await tx.inboundWhatsAppMessage.deleteMany({
+      where: {
+        gymId,
+        senderPhoneE164: customerPhone,
+      },
+    });
+
+    await tx.outboundWhatsAppMessage.deleteMany({
+      where: {
+        gymId,
+        recipientPhoneE164: customerPhone,
+      },
+    });
+
+    // 2b. Remove questionnaire answers & recommendations for this client's sessions
+    if (sessionIds.length > 0) {
+      await tx.answerHistory.deleteMany({
+        where: { sessionId: { in: sessionIds } },
+      });
+
+      await tx.recommendationSnapshot.deleteMany({
+        where: { sessionId: { in: sessionIds } },
+      });
+    }
+
+    // 2c. Remove any trial requests
+    await tx.trialRequest.deleteMany({
+      where: {
+        OR: [
+          { customerId },
+          { leadId: lead.id },
+        ],
+      },
+    });
+
+    // 2d. Remove enquiry sessions
+    await tx.enquirySession.deleteMany({
+      where: {
+        OR: [
+          { customerId },
+          { leadId: lead.id },
+        ],
+      },
+    });
+
+    // 2e. Remove activity events directly linked to this customer or lead
+    await tx.activityEvent.deleteMany({
+      where: {
+        gymId,
+        OR: [
+          { customerId },
+          { leadId: lead.id },
+        ],
+      },
+    });
+
+    // 2f. Scrub/remove any BotSailor integration events holding this client's phoneE164 in metadata
+    const remainingBotSailorEvents = await tx.activityEvent.findMany({
+      where: {
+        gymId,
+        type: { startsWith: "BOTSAILOR_" },
+      },
+      select: { id: true, metadata: true },
+    });
+
+    for (const ev of remainingBotSailorEvents) {
+      const meta = (ev.metadata || {}) as Record<string, unknown>;
+      if (meta.phoneE164 === customerPhone || meta.customerPhone === customerPhone) {
+        await tx.activityEvent.delete({
+          where: { id: ev.id },
+        });
+      }
+    }
+
+    // 2g. Remove the lead
+    await tx.lead.delete({
+      where: { id: lead.id },
+    });
+
+    // 2h. Remove the customer record (frees up phoneE164 for clean future re-submissions)
+    await tx.customer.delete({
+      where: { id: customerId },
+    });
+
+    // 2i. Record clean audit event with personal information scrubbed
+    await tx.activityEvent.create({
+      data: {
+        gymId,
+        type: "CLIENT_DELETED",
+        description: "Client permanently deleted by staff",
+        metadata: {
+          action: "CLIENT_DELETED",
+          deletedLeadId: lead.id,
+          timestamp: new Date().toISOString(),
+        },
+      },
+    });
+  });
+
+  return {
+    success: true,
+    message: "Client deleted successfully.",
+  };
+}

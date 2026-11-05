@@ -504,7 +504,7 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
       process.env.DEFAULT_GYM_SLUG;
     const authorizedGymSlugs = rawAuthorized
       ? rawAuthorized.split(",").map((s) => s.trim().toLowerCase())
-      : ["fitnessclub-test-gym", "demo-gym"];
+      : ["demo-gym"];
 
     const isDesignatedGym =
       authorizedGymSlugs.includes(bySlugOrId.slug.toLowerCase()) ||
@@ -525,11 +525,11 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
     return bySlugOrId;
   }
 
-  // If a default gym slug is configured in environment, fallback to fitnessclub-test-gym or demo-gym
+  // If a default gym slug is configured in environment
   const defaultSlug =
     process.env.BOTSAILOR_GYM_SLUG ||
     process.env.DEFAULT_GYM_SLUG ||
-    "fitnessclub-test-gym";
+    "demo-gym";
   if (defaultSlug) {
     const defaultBySlug = await prisma.gym.findFirst({
       where: {
