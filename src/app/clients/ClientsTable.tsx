@@ -11,6 +11,9 @@ import {
   ArrowUpRight,
   RefreshCw,
   ChevronDown,
+  Trash2,
+  AlertTriangle,
+  CheckCircle2,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -60,6 +63,7 @@ import {
   updatePriorityOverrideAction,
   recordLeadConversionAction,
   reopenLeadAction,
+  deleteLeadAction,
 } from "@/app/leads/[leadId]/actions";
 import {
   markTrialContactedAction,
@@ -173,6 +177,12 @@ function getInitials(name: string | null): string {
 }
 
 export function ClientsTable({ initialClients, activePlans }: ClientsTableProps) {
+  const [clients, setClients] = React.useState<SerializedClient[]>(initialClients);
+
+  React.useEffect(() => {
+    setClients(initialClients);
+  }, [initialClients]);
+
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedClientId, setSelectedClientId] = React.useState<string | null>(null);
   const [isSheetOpen, setIsSheetOpen] = React.useState(false);
@@ -181,6 +191,16 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
     type: "success" | "error";
     message: string;
   } | null>(null);
+
+  // Global Page-level toast notification
+  const [pageFeedback, setPageFeedback] = React.useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  // Delete Client Confirmation States
+  const [clientToDelete, setClientToDelete] = React.useState<SerializedClient | null>(null);
+  const [isDeleting, setIsDeleting] = React.useState(false);
 
   // Trial Action Dialog States
   const [trialDialogType, setTrialDialogType] = React.useState<
@@ -200,14 +220,14 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
 
   const selectedClient = React.useMemo(() => {
     if (!selectedClientId) return null;
-    return initialClients.find((c) => c.id === selectedClientId) ?? null;
-  }, [initialClients, selectedClientId]);
+    return clients.find((c) => c.id === selectedClientId) ?? null;
+  }, [clients, selectedClientId]);
 
   // Filter clients by search query
   const filteredClients = React.useMemo(() => {
-    if (!searchQuery.trim()) return initialClients;
+    if (!searchQuery.trim()) return clients;
     const q = searchQuery.toLowerCase();
-    return initialClients.filter((c) => {
+    return clients.filter((c) => {
       const name = (c.customer.name || "").toLowerCase();
       const phone = c.customer.phoneE164.toLowerCase();
       const goal = c.fitnessGoal.toLowerCase();
@@ -523,8 +543,96 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
     });
   };
 
+  // Open Delete Confirmation Dialog
+  const confirmDeleteClient = (client: SerializedClient) => {
+    setClientToDelete(client);
+  };
+
+  // Execute Deletion
+  const handleDeleteClientConfirm = async () => {
+    if (!clientToDelete) return;
+    const target = clientToDelete;
+    setIsDeleting(true);
+
+    try {
+      const res = await deleteLeadAction(target.id);
+
+      if (res.success) {
+        // Optimistically remove client from list immediately
+        setClients((prev) => prev.filter((c) => c.id !== target.id));
+
+        // If sheet is open for this client, close it
+        if (selectedClientId === target.id) {
+          setIsSheetOpen(false);
+          setSelectedClientId(null);
+          setFeedback(null);
+        }
+
+        setClientToDelete(null);
+        setPageFeedback({
+          type: "success",
+          message: `Client ${target.customer.name || target.customer.phoneE164} was permanently deleted.`,
+        });
+      } else {
+        const errorMsg = res.error || "Failed to delete client.";
+        if (selectedClientId === target.id) {
+          setFeedback({
+            type: "error",
+            message: errorMsg,
+          });
+        }
+        setPageFeedback({
+          type: "error",
+          message: errorMsg,
+        });
+        setClientToDelete(null);
+      }
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : "An unexpected error occurred.";
+      if (selectedClientId === target.id) {
+        setFeedback({
+          type: "error",
+          message: errorMsg,
+        });
+      }
+      setPageFeedback({
+        type: "error",
+        message: errorMsg,
+      });
+      setClientToDelete(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
+      {/* Page Toast / Feedback Notification */}
+      {pageFeedback && (
+        <div
+          className={`rounded-lg p-3 text-xs flex items-center justify-between border shadow-xs transition-all ${
+            pageFeedback.type === "success"
+              ? "bg-zinc-900 text-white border-zinc-950"
+              : "bg-red-50 text-red-900 border-red-200"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {pageFeedback.type === "success" ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 text-red-600 shrink-0" />
+            )}
+            <span className="font-medium">{pageFeedback.message}</span>
+          </div>
+          <button
+            onClick={() => setPageFeedback(null)}
+            className="text-zinc-400 hover:text-white cursor-pointer ml-3"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Search and stats bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full max-w-sm">
@@ -548,7 +656,7 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
         <div className="flex items-center gap-2 text-xs text-zinc-500">
           <span>
             Showing <strong className="font-semibold text-zinc-900">{filteredClients.length}</strong> of{" "}
-            {initialClients.length} enquiries
+            {clients.length} enquiries
           </span>
         </div>
       </div>
@@ -723,15 +831,31 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
 
                     {/* Actions */}
                     <TableCell className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => openClientDetail(client)}
-                        className="h-7 px-2 text-xs text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100"
-                      >
-                        <Eye className="h-3.5 w-3.5 mr-1" />
-                        View
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => openClientDetail(client)}
+                          className="h-7 px-2 text-xs text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5 mr-1" />
+                          View
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            confirmDeleteClient(client);
+                          }}
+                          disabled={isDeleting}
+                          className="h-7 w-7 p-0 text-zinc-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                          title="Delete client"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span className="sr-only">Delete client</span>
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -1083,6 +1207,24 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
                     </Link>
                   </Button>
                 </div>
+
+                {/* Danger Zone: Delete Client Action */}
+                <div className="pt-4 border-t border-zinc-200 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold text-red-600">Delete Client Record</p>
+                    <p className="text-[11px] text-zinc-500">Permanently removes lead, trial, and answers.</p>
+                  </div>
+                  <Button
+                    variant="destructive"
+                    size="xs"
+                    onClick={() => confirmDeleteClient(selectedClient)}
+                    disabled={isDeleting || isPending}
+                    className="h-7 px-2.5 text-xs bg-red-600 hover:bg-red-700 text-white cursor-pointer font-medium"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 mr-1" />
+                    Delete Client
+                  </Button>
+                </div>
               </div>
             </div>
           )}
@@ -1424,6 +1566,75 @@ export function ClientsTable({ initialClients, activePlans }: ClientsTableProps)
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Client Confirmation Dialog */}
+      <Dialog
+        open={clientToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) {
+            setClientToDelete(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-white">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-zinc-950 flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-red-600" />
+              Delete Client Confirmation
+            </DialogTitle>
+            <DialogDescription className="text-xs text-zinc-500 pt-1">
+              Are you sure you want to delete this client? This action is permanent and cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+
+          {clientToDelete && (
+            <div className="my-2 rounded-lg border border-red-100 bg-red-50/60 p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-zinc-950">
+                  {clientToDelete.customer.name || "Anonymous Prospect"}
+                </span>
+                <span className="font-mono text-zinc-700 font-medium">
+                  {clientToDelete.customer.phoneE164}
+                </span>
+              </div>
+              <div className="text-[11px] text-zinc-500 flex items-center gap-2">
+                <span>Status: <strong>{statusLabels[clientToDelete.status]}</strong></span>
+                <span>•</span>
+                <span>Priority: <strong>{clientToDelete.effectivePriority}</strong></span>
+                {clientToDelete.answers.length > 0 && (
+                  <>
+                    <span>•</span>
+                    <span>{clientToDelete.answers.length} answer(s)</span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isDeleting}
+              onClick={() => setClientToDelete(null)}
+              className="text-xs border-zinc-200 cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={isDeleting}
+              onClick={handleDeleteClientConfirm}
+              className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              {isDeleting ? "Deleting..." : "Permanently Delete"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -500,11 +500,16 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
     // 2. The gym has a matching tenant-specific secret (BOTSAILOR_WEBHOOK_SECRET_<SLUG>).
     const rawAuthorized =
       process.env.BOTSAILOR_AUTHORIZED_GYMS ||
-      process.env.BOTSAILOR_GYM_SLUG ||
-      process.env.DEFAULT_GYM_SLUG;
+      process.env.BOTSAILOR_GYM_SLUG;
     const authorizedGymSlugs = rawAuthorized
       ? rawAuthorized.split(",").map((s) => s.trim().toLowerCase())
-      : ["fitnessclub-test-gym", "demo-gym"];
+      : Array.from(
+          new Set([
+            (process.env.DEFAULT_GYM_SLUG || "fitnessclub-test-gym").toLowerCase().trim(),
+            "fitnessclub-test-gym",
+            "demo-gym",
+          ])
+        );
 
     const isDesignatedGym =
       authorizedGymSlugs.includes(bySlugOrId.slug.toLowerCase()) ||
