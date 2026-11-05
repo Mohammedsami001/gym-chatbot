@@ -185,6 +185,159 @@ async function runTestSuite() {
     assert.equal(normalizePhoneE164("919967337892@s.whatsapp.net"), "+919967337892");
     console.log("  ✔ Compound phone numbers properly normalized to E.164.\n");
 
+    // ------------------------------------------------------------------------
+    // Test 3e: Nested phone does not create fake leads (Devin Issue 4)
+    // ------------------------------------------------------------------------
+    console.log("[Test 3e] Verify nested phone in custom_fields does not create fake lead (Issue 4)...");
+    const nestedPhonePayload = {
+      custom_fields: { phone: "+919876500077" },
+      message: "Hi",
+    };
+    const nestedPhoneReq = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify(nestedPhonePayload),
+    });
+    const nestedPhoneRes = await POST(nestedPhoneReq);
+    assert.equal(nestedPhoneRes.status, 200);
+    const nestedPhoneData = await nestedPhoneRes.json();
+    assert.equal(nestedPhoneData.status, "skipped", "Nested phone + message must be skipped");
+    const nestedCustomer = await prisma.customer.findFirst({
+      where: { phoneE164: "+919876500077" },
+    });
+    assert.equal(nestedCustomer, null, "Must NOT create customer in DB");
+    console.log("  ✔ Nested phone in transport fields does not create fake leads.\n");
+
+    // ------------------------------------------------------------------------
+    // Test 3f: Cross-tenant unauthorized write rejection (Devin Issue 5)
+    // ------------------------------------------------------------------------
+    console.log("[Test 3f] Verify cross-tenant unauthorized writes rejected with 403 (Issue 5)...");
+    const otherGym = await prisma.gym.findFirst({
+      where: { slug: { not: "demo-gym" } },
+    });
+    if (otherGym) {
+      const crossTenantPayload = {
+        phone: TEST_PHONE,
+        name: "Cross Tenant Hacker",
+        gym_slug: otherGym.slug,
+        fitness_goal: "Weight Loss",
+      };
+      const crossTenantReq = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-BotSailor-Secret": TEST_SECRET,
+        },
+        body: JSON.stringify(crossTenantPayload),
+      });
+      const crossTenantRes = await POST(crossTenantReq);
+      assert.equal(crossTenantRes.status, 403, "Cross-tenant unauthorized request must return 403 Forbidden");
+      console.log(`  ✔ Cross-tenant write to '${otherGym.slug}' blocked with HTTP 403.\n`);
+    }
+
+    // ------------------------------------------------------------------------
+    // Test 3g: Workout preferences alone do not create false trials (Devin Issue 1)
+    // ------------------------------------------------------------------------
+    console.log("[Test 3g] Verify preferred_time alone does NOT create false trial (Issue 1)...");
+    const prefOnlyPayload = {
+      phone: "+919876500066",
+      name: "Preference User",
+      fitness_goal: "Strength",
+      preferred_time: "evening",
+    };
+    const prefReq = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify(prefOnlyPayload),
+    });
+    const prefRes = await POST(prefReq);
+    assert.equal(prefRes.status, 200);
+    const prefData = await prefRes.json();
+    assert.equal(prefData.trialBooked, false, "Workout preference must NOT trigger trial booking");
+    assert.equal(prefData.leadStatus, "NEW", "Lead status must be NEW, not TRIAL_BOOKED");
+    console.log("  ✔ Workout preferences do not trigger false trial bookings.\n");
+
+    // Clean up preference user
+    await prisma.customer.deleteMany({ where: { phoneE164: "+919876500066" } });
+
+    // ------------------------------------------------------------------------
+    // Test 3h: Dated trials preserve selected slots (Devin Issue 3)
+    // ------------------------------------------------------------------------
+    console.log("[Test 3h] Verify trial date and slot time are properly combined (Issue 3)...");
+    const { resolveTrialDateTime } = await import("../src/lib/botsailor/service");
+    const combinedDate = resolveTrialDateTime("2026-11-20", "evening");
+    assert.equal(combinedDate.getFullYear(), 2026);
+    assert.equal(combinedDate.getMonth(), 10); // Nov is 10
+    assert.equal(combinedDate.getDate(), 20);
+    assert.equal(combinedDate.getHours(), 18, "Evening slot must set hour to 18:00");
+    console.log("  ✔ Trial date and evening slot accurately combined to 18:00 on November 20.\n");
+
+    // ------------------------------------------------------------------------
+    // Test 3i: Resource bounds on unbounded answers (Devin Issue 7)
+    // ------------------------------------------------------------------------
+    console.log("[Test 3i] Verify answer bounding and key/value limits (Issue 7)...");
+    const { parseBotSailorPayload, MAX_ANSWERS_COUNT } = await import("../src/lib/botsailor/service");
+    const oversizedCustomFields: Record<string, string> = {};
+    for (let i = 0; i < 50; i++) {
+      oversizedCustomFields[`custom_field_${i}`] = `value_${i}_${"x".repeat(1200)}`;
+    }
+    const parsedOversized = parseBotSailorPayload({
+      phone: "+919876543210",
+      custom_fields: oversizedCustomFields,
+    });
+    assert.ok(Object.keys(parsedOversized.answers).length <= MAX_ANSWERS_COUNT, "Answers must be capped at MAX_ANSWERS_COUNT");
+    const firstVal = Object.values(parsedOversized.answers)[0] as string;
+    assert.ok(firstVal.length <= 1000, "Answer value must be truncated to 1000 characters");
+    console.log("  ✔ Oversized answers capped and truncated safely.\n");
+
+    // ------------------------------------------------------------------------
+    // Test 3j: Concurrent deliveries handle atomic upsert safely (Devin Issue 2)
+    // ------------------------------------------------------------------------
+    console.log("[Test 3j] Verify concurrent deliveries for same new phone succeed atomically (Issue 2)...");
+    const concurrentPhone = "+919876500055";
+    const concurrentReq1 = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: concurrentPhone,
+        name: "Concurrent User A",
+        fitness_goal: "Strength",
+      }),
+    });
+    const concurrentReq2 = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: concurrentPhone,
+        name: "Concurrent User B",
+        age: 30,
+      }),
+    });
+
+    const [resA, resB] = await Promise.all([POST(concurrentReq1), POST(concurrentReq2)]);
+    assert.equal(resA.status, 200, "First concurrent request must succeed with 200");
+    assert.equal(resB.status, 200, "Second concurrent request must succeed with 200 without uniqueness error");
+    const concurrentCustomers = await prisma.customer.findMany({
+      where: { phoneE164: concurrentPhone },
+    });
+    assert.equal(concurrentCustomers.length, 1, "Must strictly create 1 customer record");
+    console.log("  ✔ Concurrent deliveries handled atomically without unique constraint errors.\n");
+
+    // Clean up concurrent user
+    await prisma.customer.deleteMany({ where: { phoneE164: concurrentPhone } });
+
     console.log("[Test 4] Ingest brand new lead from BotSailor...");
     const newLeadPayload = {
       phone: TEST_PHONE,

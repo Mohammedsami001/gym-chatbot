@@ -13,25 +13,82 @@ import type {
   BotSailorRecentEvent,
 } from "./types";
 
-/**
- * Validates the shared BotSailor webhook secret against BOTSAILOR_WEBHOOK_SECRET.
- * Uses timingSafeEqual to protect against timing side-channel attacks.
- */
-export function validateBotSailorSecret(providedSecret?: string | null): boolean {
-  const configuredSecret = process.env.BOTSAILOR_WEBHOOK_SECRET;
+// Resource and payload bounds to protect against DoS / memory / database exhaustion (Resolves Devin Issue 7)
+export const MAX_ANSWERS_COUNT = 30;
+export const MAX_ANSWER_KEY_LENGTH = 64;
+export const MAX_ANSWER_VALUE_LENGTH = 1000;
 
-  if (!configuredSecret || !providedSecret) {
+// Transport, routing, and metadata keys that must NEVER be treated as questionnaire answers (Resolves Devin Issue 4)
+export const EXCLUDED_ANSWER_KEYS = new Set([
+  "phone",
+  "phone_number",
+  "whatsapp_number",
+  "whatsapp_id",
+  "subscriber_id",
+  "from",
+  "sender",
+  "sender_phone",
+  "user_phone",
+  "mobile",
+  "secret",
+  "token",
+  "gym",
+  "gym_id",
+  "gym_slug",
+  "gymslug",
+  "target_gym",
+  "targetgym",
+  "message",
+  "text",
+  "message_text",
+  "body",
+  "content",
+  "last_message",
+  "inquiry_message",
+  "status",
+  "action",
+  "timestamp",
+]);
+
+/**
+ * Validates the shared BotSailor webhook secret against BOTSAILOR_WEBHOOK_SECRET or gym-specific secrets.
+ * Uses timingSafeEqual to protect against timing side-channel attacks.
+ * Resolves Devin Issue 5 (Tenant Authorization).
+ */
+export function validateBotSailorSecret(providedSecret?: string | null, gymSlug?: string | null): boolean {
+  if (!providedSecret || typeof providedSecret !== "string" || !providedSecret.trim()) {
     return false;
   }
 
-  const expectedBuffer = Buffer.from(configuredSecret.trim(), "utf8");
+  const candidateSecrets: string[] = [];
+
+  // 1. Gym-specific secret if gymSlug is known
+  if (gymSlug) {
+    const gymEnvKey = `BOTSAILOR_WEBHOOK_SECRET_${gymSlug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+    if (process.env[gymEnvKey]) {
+      candidateSecrets.push(process.env[gymEnvKey]!);
+    }
+  }
+
+  // 2. Global shared secret
+  if (process.env.BOTSAILOR_WEBHOOK_SECRET) {
+    candidateSecrets.push(process.env.BOTSAILOR_WEBHOOK_SECRET);
+  }
+
+  if (candidateSecrets.length === 0) {
+    return false;
+  }
+
   const providedBuffer = Buffer.from(providedSecret.trim(), "utf8");
 
-  if (expectedBuffer.length !== providedBuffer.length) {
-    return false;
+  for (const secret of candidateSecrets) {
+    const expectedBuffer = Buffer.from(secret.trim(), "utf8");
+    if (expectedBuffer.length === providedBuffer.length && crypto.timingSafeEqual(expectedBuffer, providedBuffer)) {
+      return true;
+    }
   }
 
-  return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
+  return false;
 }
 
 /**
@@ -173,7 +230,7 @@ export function parseBotSailorPayload(
 
   const messageText = typeof rawMessageText === "string" && rawMessageText.trim() ? rawMessageText.trim() : null;
 
-  // 6. Gather all questionnaire answers and custom fields
+  // 6. Gather all questionnaire answers and custom fields with bounded limits (Resolves Devin Issue 4 & Issue 7)
   const answers: Record<string, unknown> = {};
 
   if (name) answers["customer_name"] = name;
@@ -184,7 +241,7 @@ export function parseBotSailorPayload(
     answers["fitness_goal"] = fitnessGoal;
   }
   if (messageText) {
-    answers["inquiry_message"] = messageText;
+    answers["inquiry_message"] = messageText.slice(0, MAX_ANSWER_VALUE_LENGTH);
   }
 
   // Merge custom_fields, answers, input_data, or variables
@@ -198,9 +255,19 @@ export function parseBotSailorPayload(
   for (const source of nestedSources) {
     if (source && typeof source === "object" && !Array.isArray(source)) {
       for (const [k, v] of Object.entries(source)) {
+        if (Object.keys(answers).length >= MAX_ANSWERS_COUNT) break;
         if (v !== undefined && v !== null && v !== "") {
-          const cleanKey = k.toLowerCase().trim().replace(/[\s\-]/g, "_");
-          answers[cleanKey] = v;
+          const cleanKey = k.toLowerCase().trim().replace(/[\s\-]/g, "_").slice(0, MAX_ANSWER_KEY_LENGTH);
+          // Omit transport, routing, and metadata fields so nested phones don't create fake leads (Resolves Devin Issue 4)
+          if (EXCLUDED_ANSWER_KEYS.has(cleanKey)) continue;
+
+          let safeVal: unknown = v;
+          if (typeof v === "string") {
+            safeVal = v.slice(0, MAX_ANSWER_VALUE_LENGTH);
+          } else if (typeof v === "object") {
+            safeVal = JSON.stringify(v).slice(0, MAX_ANSWER_VALUE_LENGTH);
+          }
+          answers[cleanKey] = safeVal;
         }
       }
     }
@@ -224,12 +291,15 @@ export function parseBotSailorPayload(
   ];
 
   for (const k of flatFieldKeys) {
+    if (Object.keys(answers).length >= MAX_ANSWERS_COUNT) break;
     if (body[k] !== undefined && body[k] !== null && body[k] !== "") {
-      answers[k] = body[k];
+      const v = body[k];
+      const safeVal = typeof v === "string" ? v.slice(0, MAX_ANSWER_VALUE_LENGTH) : v;
+      answers[k] = safeVal;
     }
   }
 
-  // 7. Extract trial booking if present
+  // 7. Extract trial booking ONLY if explicitly requested (Resolves Devin Issue 1 & Issue 3)
   const rawTrialDate =
     body.trial_date ||
     body.appointment_date ||
@@ -238,26 +308,45 @@ export function parseBotSailorPayload(
     (typeof body.custom_fields?.appointment_date === "string" ? body.custom_fields.appointment_date : null) ||
     (typeof body.answers?.trial_date === "string" ? body.answers.trial_date : null);
 
-  const rawSlot =
-    body.slot ||
+  const rawTrialSlot =
     body.trial_slot ||
-    body.time_slot ||
-    body.preferred_time ||
-    (typeof body.custom_fields?.slot === "string" ? body.custom_fields.slot : null) ||
-    (typeof body.custom_fields?.trial_slot === "string" ? body.custom_fields.trial_slot : null);
+    (typeof body.custom_fields?.trial_slot === "string" ? body.custom_fields.trial_slot : null) ||
+    body.slot ||
+    (typeof body.custom_fields?.slot === "string" ? body.custom_fields.slot : null);
 
-  const trialNotes =
-    body.trial_notes ||
-    body.notes ||
-    (typeof body.custom_fields?.notes === "string" ? body.custom_fields.notes : undefined);
+  // Require explicit trial indicator. A general questionnaire answer like preferred_time alone does NOT trigger a trial!
+  const isExplicitTrialRequested = Boolean(
+    rawTrialDate ||
+    rawTrialSlot ||
+    body.book_trial === true ||
+    body.trial_booked === true ||
+    body.custom_fields?.book_trial === true ||
+    body.custom_fields?.trial_booked === true ||
+    (typeof body.custom_fields?.trial === "string" && ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase()))
+  );
 
   let trialBooking: ParsedBotSailorData["trialBooking"] = null;
-  if (rawTrialDate || rawSlot) {
-    const slotOrDate = (rawTrialDate || rawSlot) || undefined;
-    const requestedFor = resolveTrialAppointmentDate(slotOrDate);
+  if (isExplicitTrialRequested) {
+    const effectiveSlot =
+      rawTrialSlot ||
+      body.time_slot ||
+      body.preferred_time ||
+      (typeof body.custom_fields?.time_slot === "string" ? body.custom_fields.time_slot : null) ||
+      (typeof body.custom_fields?.preferred_time === "string" ? body.custom_fields.preferred_time : null) ||
+      null;
+
+    const trialNotes =
+      body.trial_notes ||
+      body.notes ||
+      (typeof body.custom_fields?.notes === "string" ? body.custom_fields.notes : undefined);
+
+    // Combine requested calendar date and slot independently so slot time is preserved (Resolves Devin Issue 3)
+    const requestedFor = resolveTrialDateTime(rawTrialDate, effectiveSlot);
+
     trialBooking = {
       requestedFor,
-      notes: typeof trialNotes === "string" ? trialNotes : rawSlot ? `Slot: ${rawSlot}` : undefined,
+      slot: effectiveSlot || undefined,
+      notes: typeof trialNotes === "string" ? trialNotes : effectiveSlot ? `Slot: ${effectiveSlot}` : undefined,
     };
   }
 
@@ -288,6 +377,64 @@ export function parseBotSailorPayload(
 }
 
 /**
+ * Resolves calendar appointment date and slot time independently.
+ * Combines explicit calendar date with slot time (e.g. 2026-11-15 + "evening" -> 2026-11-15 18:00:00).
+ * Resolves Devin Issue 3.
+ */
+export function resolveTrialDateTime(rawDate?: string | null, rawSlot?: string | null): Date {
+  const now = new Date();
+  let baseDate = new Date(now);
+
+  if (rawDate && typeof rawDate === "string" && rawDate.trim()) {
+    const parsed = new Date(rawDate.trim());
+    if (!isNaN(parsed.getTime())) {
+      baseDate = parsed;
+    } else {
+      baseDate.setDate(now.getDate() + 1);
+    }
+  } else {
+    // Default to tomorrow
+    baseDate.setDate(now.getDate() + 1);
+  }
+
+  // Determine slot hour & minute
+  let slotHour = 10; // default 10:00 AM
+  let slotMinute = 0;
+
+  if (rawSlot && typeof rawSlot === "string" && rawSlot.trim()) {
+    const cleanSlot = rawSlot.toLowerCase().trim();
+    if (cleanSlot.includes("morning") || cleanSlot === "morning_slot") {
+      slotHour = 8;
+    } else if (cleanSlot.includes("afternoon") || cleanSlot === "afternoon_slot") {
+      slotHour = 14;
+    } else if (cleanSlot.includes("evening") || cleanSlot === "evening_slot") {
+      slotHour = 18;
+    } else if (cleanSlot.includes("weekend")) {
+      const day = baseDate.getDay();
+      const daysUntilSaturday = (6 - day + 7) % 7 || 7;
+      baseDate.setDate(baseDate.getDate() + daysUntilSaturday);
+      slotHour = 10;
+    } else {
+      const timeMatch = cleanSlot.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+      if (timeMatch) {
+        let h = parseInt(timeMatch[1], 10);
+        const m = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
+        const meridian = timeMatch[3]?.toLowerCase();
+        if (meridian === "pm" && h < 12) h += 12;
+        if (meridian === "am" && h === 12) h = 0;
+        if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+          slotHour = h;
+          slotMinute = m;
+        }
+      }
+    }
+  }
+
+  baseDate.setHours(slotHour, slotMinute, 0, 0);
+  return baseDate;
+}
+
+/**
  * Checks whether an incoming BotSailor payload contains enough data to qualify as an actual lead submission.
  * Prevents casual messages (e.g. "HI", "Hello", "?") from generating incomplete/fake lead records.
  */
@@ -307,17 +454,17 @@ export function isLeadSubmission(parsed: ParsedBotSailorData): { isLead: boolean
     return { isLead: true };
   }
 
-  // Check 4: If a trial booking was requested
+  // Check 4: If an explicit trial booking was requested
   if (parsed.trialBooking) {
     return { isLead: true };
   }
 
-  // Check 5: If custom questionnaire fields were answered
-  const nonMessageKeys = Object.keys(parsed.answers).filter(
-    (k) => !["inquiry_message", "message", "text", "message_text"].includes(k)
+  // Check 5: If real custom questionnaire fields were answered (excluding transport, metadata, and messages)
+  const qualifyingAnswerKeys = Object.keys(parsed.answers).filter(
+    (k) => !EXCLUDED_ANSWER_KEYS.has(k) && !["inquiry_message", "message", "text", "message_text"].includes(k)
   );
 
-  if (nonMessageKeys.length > 0) {
+  if (qualifyingAnswerKeys.length > 0) {
     return { isLead: true };
   }
 
@@ -329,11 +476,10 @@ export function isLeadSubmission(parsed: ParsedBotSailorData): { isLead: boolean
 }
 
 /**
- * Resolves the destination Gym tenant from an identifier (slug or ID).
- * If targetGymIdentifier is provided, it validates that the gym exists and is ACTIVE.
- * If omitted, it defaults to process.env.DEFAULT_GYM_SLUG or the first active gym.
+ * Resolves the destination Gym tenant from an identifier (slug or ID) and validates authorization.
+ * Resolves Devin Issue 5 (Cross-Tenant Authorization Protection).
  */
-export async function resolveGym(targetGymIdentifier?: string | null) {
+export async function resolveGym(targetGymIdentifier?: string | null, providedSecret?: string | null) {
   if (targetGymIdentifier) {
     const bySlugOrId = await prisma.gym.findFirst({
       where: {
@@ -347,14 +493,36 @@ export async function resolveGym(targetGymIdentifier?: string | null) {
       throw new Error(`Invalid gym identifier: Gym '${targetGymIdentifier}' not found or inactive.`);
     }
 
+    // MULTI-TENANT AUTHORIZATION CHECK (Resolves Devin Issue 5):
+    // Ensure caller is authorized to write to this gym.
+    // Authorized if:
+    // 1. It matches the designated default/authorized gym (BOTSAILOR_GYM_SLUG or DEFAULT_GYM_SLUG), OR
+    // 2. The gym has a matching tenant-specific secret (BOTSAILOR_WEBHOOK_SECRET_<SLUG>).
+    const authorizedGymSlug = process.env.BOTSAILOR_GYM_SLUG || process.env.DEFAULT_GYM_SLUG || "demo-gym";
+    const isDesignatedGym = bySlugOrId.slug === authorizedGymSlug || bySlugOrId.id === authorizedGymSlug;
+    const hasGymSpecificSecret = Boolean(
+      providedSecret &&
+      process.env[`BOTSAILOR_WEBHOOK_SECRET_${bySlugOrId.slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`] &&
+      validateBotSailorSecret(providedSecret, bySlugOrId.slug)
+    );
+
+    if (!isDesignatedGym && !hasGymSpecificSecret) {
+      const err = new Error(`Forbidden: Webhook credential is not authorized to submit leads for gym '${targetGymIdentifier}'.`);
+      (err as any).statusCode = 403;
+      throw err;
+    }
+
     return bySlugOrId;
   }
 
   // If a default gym slug is configured in environment
-  const defaultSlug = process.env.DEFAULT_GYM_SLUG;
+  const defaultSlug = process.env.BOTSAILOR_GYM_SLUG || process.env.DEFAULT_GYM_SLUG || "demo-gym";
   if (defaultSlug) {
     const defaultBySlug = await prisma.gym.findFirst({
-      where: { slug: defaultSlug, status: "ACTIVE" },
+      where: {
+        OR: [{ slug: defaultSlug }, { id: defaultSlug }],
+        status: "ACTIVE",
+      },
       select: { id: true, name: true, slug: true },
     });
     if (defaultBySlug) return defaultBySlug;
@@ -417,14 +585,15 @@ export async function recordBotSailorFailedActivity(params: {
 /**
  * Core business ingestion:
  * - Validates lead threshold (skipping simple greetings)
- * - Checks duplicates by [gymId, phoneE164]
+ * - Atomic upsert on [gymId, phoneE164] and customerId (Resolves Devin Issue 2 Concurrency)
  * - Saves or updates Customer, Lead, EnquirySession, AnswerHistory, and TrialRequest
  * - Records ActivityEvent and invalidates cache
  */
 export async function ingestBotSailorSubmission(
-  parsed: ParsedBotSailorData
+  parsed: ParsedBotSailorData,
+  providedSecret?: string | null
 ): Promise<BotSailorIngestResult> {
-  const gym = await resolveGym(parsed.targetGymIdentifier);
+  const gym = await resolveGym(parsed.targetGymIdentifier, providedSecret);
 
   const { phoneE164, name, age, gender, fitnessGoal, answers, trialBooking } = parsed;
 
@@ -462,259 +631,245 @@ export async function ingestBotSailorSubmission(
     };
   }
 
-  // 2. Duplicate Check: Look up customer by [gymId, phoneE164]
-  const existingCustomer = await prisma.customer.findUnique({
-    where: {
-      gymId_phoneE164: {
-        gymId: gym.id,
-        phoneE164,
-      },
-    },
-    include: {
-      lead: true,
-    },
-  });
+  // 2. Concurrency-Safe Atomic Ingestion inside transaction with conflict retry (Resolves Devin Issue 2)
+  const MAX_RETRIES = 3;
+  let lastError: unknown;
 
-  const isExisting = !!existingCustomer;
-
-  return prisma.$transaction(async (tx) => {
-    let customerId: string;
-    let leadId: string;
-    let customerName = name;
-    let action: "created" | "updated" = "created";
-    let leadStatus: LeadStatus = trialBooking ? "TRIAL_BOOKED" : "NEW";
-    let leadPriority: Priority = trialBooking ? "HIGH" : fitnessGoal ? "HIGH" : "MEDIUM";
-
-    if (existingCustomer) {
-      action = "updated";
-      customerId = existingCustomer.id;
-
-      // Update customer profile if new fields provided
-      const updateData: Prisma.CustomerUpdateInput = {};
-      if (name && name !== existingCustomer.name) updateData.name = name;
-      if (age && age !== existingCustomer.age) updateData.age = age;
-      if (gender && gender !== existingCustomer.gender) updateData.gender = gender;
-
-      if (Object.keys(updateData).length > 0) {
-        const updatedCust = await tx.customer.update({
-          where: { id: customerId },
-          data: updateData,
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        // Atomically upsert customer using composite unique key [gymId, phoneE164]
+        const customer = await tx.customer.upsert({
+          where: {
+            gymId_phoneE164: {
+              gymId: gym.id,
+              phoneE164,
+            },
+          },
+          create: {
+            gymId: gym.id,
+            phoneE164,
+            name: name || null,
+            age: age || null,
+            gender: gender || null,
+          },
+          update: {
+            ...(name ? { name } : {}),
+            ...(age ? { age } : {}),
+            ...(gender ? { gender } : {}),
+          },
+          include: {
+            lead: true,
+          },
         });
-        customerName = updatedCust.name;
-      } else {
-        customerName = existingCustomer.name;
-      }
 
-      // Resolve existing lead
-      let lead = existingCustomer.lead;
-      if (!lead) {
-        lead = await tx.lead.create({
-          data: {
+        const isExisting = Boolean(customer.lead);
+        const action: "created" | "updated" = isExisting ? "updated" : "created";
+        const customerId = customer.id;
+        const customerName = customer.name;
+
+        // Atomically resolve or upsert Lead
+        let leadStatus: LeadStatus = trialBooking ? "TRIAL_BOOKED" : "NEW";
+        let leadPriority: Priority = trialBooking ? "HIGH" : fitnessGoal ? "HIGH" : "MEDIUM";
+
+        const leadUpdateData: Prisma.LeadUpdateInput = {
+          updatedAt: new Date(),
+        };
+
+        if (customer.lead) {
+          if (customer.lead.status === "LOST" || customer.lead.status === "CONVERTED") {
+            leadUpdateData.status = leadStatus;
+            leadUpdateData.closedAt = null;
+          } else if (trialBooking && customer.lead.status !== "TRIAL_BOOKED") {
+            leadUpdateData.status = "TRIAL_BOOKED";
+          }
+
+          if (trialBooking) {
+            leadUpdateData.calculatedPriority = "HIGH";
+          }
+        }
+
+        const lead = await tx.lead.upsert({
+          where: { customerId },
+          create: {
             gymId: gym.id,
             customerId,
             status: leadStatus,
             calculatedPriority: leadPriority,
           },
+          update: leadUpdateData,
         });
-      } else {
-        // Reopen lost/converted lead or escalate if trial booked
-        const leadUpdateData: Prisma.LeadUpdateInput = {
-          updatedAt: new Date(),
-        };
 
-        if (lead.status === "LOST" || lead.status === "CONVERTED") {
-          leadUpdateData.status = leadStatus;
-          leadUpdateData.closedAt = null;
-        } else if (trialBooking && lead.status !== "TRIAL_BOOKED") {
-          leadUpdateData.status = "TRIAL_BOOKED";
-        }
+        const leadId = lead.id;
+        leadStatus = lead.status;
+        leadPriority = lead.calculatedPriority;
 
-        if (trialBooking) {
-          leadUpdateData.calculatedPriority = "HIGH";
-        }
-
-        lead = await tx.lead.update({
-          where: { id: lead.id },
-          data: leadUpdateData,
-        });
-      }
-
-      leadId = lead.id;
-      leadStatus = lead.status;
-      leadPriority = lead.calculatedPriority;
-    } else {
-      // Create new Customer
-      const newCustomer = await tx.customer.create({
-        data: {
-          gymId: gym.id,
-          phoneE164,
-          name: name || null,
-          age: age || null,
-          gender: gender || null,
-        },
-      });
-
-      customerId = newCustomer.id;
-
-      // Create new Lead
-      const newLead = await tx.lead.create({
-        data: {
-          gymId: gym.id,
-          customerId,
-          status: leadStatus,
-          calculatedPriority: leadPriority,
-        },
-      });
-
-      leadId = newLead.id;
-    }
-
-    // 3. Resolve or create EnquirySession for storing answers
-    let session = await tx.enquirySession.findFirst({
-      where: {
-        gymId: gym.id,
-        customerId,
-        leadId,
-      },
-      orderBy: { startedAt: "desc" },
-    });
-
-    if (!session) {
-      session = await tx.enquirySession.create({
-        data: {
-          gymId: gym.id,
-          customerId,
-          leadId,
-          status: "COMPLETED",
-          completedAt: new Date(),
-        },
-      });
-    }
-
-    // 4. Persist all questionnaire answers into AnswerHistory
-    let answersCount = 0;
-    const answerEntries = Object.entries(answers);
-
-    for (const [key, val] of answerEntries) {
-      if (val === undefined || val === null || val === "") continue;
-
-      const existingAnswers = await tx.answerHistory.findMany({
-        where: {
-          sessionId: session.id,
-          questionKey: key,
-        },
-        orderBy: { revision: "desc" },
-      });
-
-      const maxRevision = existingAnswers.length > 0 ? existingAnswers[0].revision : 0;
-
-      if (existingAnswers.length > 0) {
-        await tx.answerHistory.updateMany({
+        // 3. Resolve or create EnquirySession for storing answers
+        let session = await tx.enquirySession.findFirst({
           where: {
-            sessionId: session.id,
-            questionKey: key,
-            isCurrent: true,
+            gymId: gym.id,
+            customerId,
+            leadId,
           },
-          data: { isCurrent: false },
+          orderBy: { startedAt: "desc" },
         });
-      }
 
-      await tx.answerHistory.create({
-        data: {
-          sessionId: session.id,
-          questionKey: key,
-          value: val as Prisma.InputJsonValue,
-          revision: maxRevision + 1,
-          isCurrent: true,
-        },
-      });
+        if (!session) {
+          session = await tx.enquirySession.create({
+            data: {
+              gymId: gym.id,
+              customerId,
+              leadId,
+              status: "COMPLETED",
+              completedAt: new Date(),
+            },
+          });
+        }
 
-      answersCount++;
-    }
+        // 4. Persist all questionnaire answers into AnswerHistory
+        let answersCount = 0;
+        const answerEntries = Object.entries(answers);
 
-    // 5. Handle Free Trial Request if provided
-    let trialBooked = false;
-    if (trialBooking) {
-      const existingTrial = await tx.trialRequest.findFirst({
-        where: {
-          gymId: gym.id,
-          customerId,
-          leadId,
-          status: "PENDING",
-        },
-        orderBy: { createdAt: "desc" },
-      });
+        for (const [key, val] of answerEntries) {
+          if (val === undefined || val === null || val === "") continue;
 
-      if (existingTrial) {
-        await tx.trialRequest.update({
-          where: { id: existingTrial.id },
-          data: {
-            requestedFor: trialBooking.requestedFor,
-            notes: trialBooking.notes ?? existingTrial.notes,
-            updatedAt: new Date(),
-          },
-        });
-      } else {
-        await tx.trialRequest.create({
+          const existingAnswers = await tx.answerHistory.findMany({
+            where: {
+              sessionId: session.id,
+              questionKey: key,
+            },
+            orderBy: { revision: "desc" },
+          });
+
+          const maxRevision = existingAnswers.length > 0 ? existingAnswers[0].revision : 0;
+
+          if (existingAnswers.length > 0) {
+            await tx.answerHistory.updateMany({
+              where: {
+                sessionId: session.id,
+                questionKey: key,
+                isCurrent: true,
+              },
+              data: { isCurrent: false },
+            });
+          }
+
+          await tx.answerHistory.create({
+            data: {
+              sessionId: session.id,
+              questionKey: key,
+              value: val as Prisma.InputJsonValue,
+              revision: maxRevision + 1,
+              isCurrent: true,
+            },
+          });
+
+          answersCount++;
+        }
+
+        // 5. Handle Free Trial Request if provided
+        let trialBooked = false;
+        if (trialBooking) {
+          const existingTrial = await tx.trialRequest.findFirst({
+            where: {
+              gymId: gym.id,
+              customerId,
+              leadId,
+              status: "PENDING",
+            },
+            orderBy: { createdAt: "desc" },
+          });
+
+          if (existingTrial) {
+            await tx.trialRequest.update({
+              where: { id: existingTrial.id },
+              data: {
+                requestedFor: trialBooking.requestedFor,
+                notes: trialBooking.notes ?? existingTrial.notes,
+                updatedAt: new Date(),
+              },
+            });
+          } else {
+            await tx.trialRequest.create({
+              data: {
+                gymId: gym.id,
+                customerId,
+                leadId,
+                enquirySessionId: session.id,
+                requestedFor: trialBooking.requestedFor,
+                notes: trialBooking.notes,
+                status: "PENDING",
+              },
+            });
+          }
+
+          trialBooked = true;
+        }
+
+        // 6. Create Activity Log Event
+        await tx.activityEvent.create({
           data: {
             gymId: gym.id,
             customerId,
             leadId,
-            enquirySessionId: session.id,
-            requestedFor: trialBooking.requestedFor,
-            notes: trialBooking.notes,
-            status: "PENDING",
+            sessionId: session.id,
+            type: isExisting ? "BOTSAILOR_LEAD_UPDATED" : "BOTSAILOR_LEAD_CREATED",
+            description: isExisting
+              ? `Lead updated via BotSailor WhatsApp chatbot (${answersCount} answers recorded)`
+              : `New lead created from BotSailor WhatsApp chatbot`,
+            metadata: {
+              source: "BOTSAILOR",
+              status: "SUCCESS",
+              action,
+              phoneE164,
+              answersCount,
+              trialBooked,
+            },
           },
         });
+
+        // 7. Invalidate generation-tracked tenant cache so dashboard updates immediately
+        invalidateGymCache(gym.id);
+
+        return {
+          success: true,
+          status: "success",
+          action,
+          message: isExisting
+            ? `Successfully updated existing lead for ${phoneE164} at ${gym.name}.`
+            : `Successfully created new lead for ${phoneE164} at ${gym.name}.`,
+          gymId: gym.id,
+          gymName: gym.name,
+          customerId,
+          leadId,
+          customerPhone: phoneE164,
+          customerName,
+          leadStatus,
+          leadPriority,
+          trialBooked,
+          answersCount,
+        };
+      });
+    } catch (err: any) {
+      lastError = err;
+      const isUniqueConflict =
+        err?.code === "P2002" ||
+        err?.message?.includes("Unique constraint failed") ||
+        err?.meta?.driverAdapterError?.cause?.message?.includes("duplicate key") ||
+        err?.meta?.driverAdapterError?.message?.includes("UniqueConstraintViolation");
+
+      if (isUniqueConflict && attempt < MAX_RETRIES) {
+        // Concurrent delivery race condition: another concurrent webhook just created the record.
+        // Wait briefly (50ms - 100ms) and retry so this request takes the update path seamlessly.
+        await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+        continue;
       }
 
-      trialBooked = true;
+      throw err;
     }
+  }
 
-    // 6. Create Activity Log Event
-    await tx.activityEvent.create({
-      data: {
-        gymId: gym.id,
-        customerId,
-        leadId,
-        sessionId: session.id,
-        type: isExisting ? "BOTSAILOR_LEAD_UPDATED" : "BOTSAILOR_LEAD_CREATED",
-        description: isExisting
-          ? `Lead updated via BotSailor WhatsApp chatbot (${answersCount} answers recorded)`
-          : `New lead created from BotSailor WhatsApp chatbot`,
-        metadata: {
-          source: "BOTSAILOR",
-          status: "SUCCESS",
-          action,
-          phoneE164,
-          answersCount,
-          trialBooked,
-        },
-      },
-    });
-
-    // 7. Invalidate generation-tracked tenant cache so dashboard updates immediately
-    invalidateGymCache(gym.id);
-
-    return {
-      success: true,
-      status: "success",
-      action,
-      message: isExisting
-        ? `Successfully updated existing lead for ${phoneE164} at ${gym.name}.`
-        : `Successfully created new lead for ${phoneE164} at ${gym.name}.`,
-      gymId: gym.id,
-      gymName: gym.name,
-      customerId,
-      leadId,
-      customerPhone: phoneE164,
-      customerName,
-      leadStatus,
-      leadPriority,
-      trialBooked,
-      answersCount,
-    };
-  });
+  throw lastError;
 }
 
 /**

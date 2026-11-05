@@ -77,6 +77,7 @@ export interface ParsedBotSailorData {
   answers: Record<string, unknown>;
   trialBooking?: {
     requestedFor: Date;
+    slot?: string;
     notes?: string;
   } | null;
   targetGymIdentifier?: string | null;
