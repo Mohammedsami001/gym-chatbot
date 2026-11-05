@@ -496,10 +496,20 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
     // MULTI-TENANT AUTHORIZATION CHECK (Resolves Devin Issue 5):
     // Ensure caller is authorized to write to this gym.
     // Authorized if:
-    // 1. It matches the designated default/authorized gym (BOTSAILOR_GYM_SLUG or DEFAULT_GYM_SLUG), OR
+    // 1. It matches the designated default/authorized gym(s), OR
     // 2. The gym has a matching tenant-specific secret (BOTSAILOR_WEBHOOK_SECRET_<SLUG>).
-    const authorizedGymSlug = process.env.BOTSAILOR_GYM_SLUG || process.env.DEFAULT_GYM_SLUG || "demo-gym";
-    const isDesignatedGym = bySlugOrId.slug === authorizedGymSlug || bySlugOrId.id === authorizedGymSlug;
+    const rawAuthorized =
+      process.env.BOTSAILOR_AUTHORIZED_GYMS ||
+      process.env.BOTSAILOR_GYM_SLUG ||
+      process.env.DEFAULT_GYM_SLUG;
+    const authorizedGymSlugs = rawAuthorized
+      ? rawAuthorized.split(",").map((s) => s.trim().toLowerCase())
+      : ["fitnessclub-test-gym", "demo-gym"];
+
+    const isDesignatedGym =
+      authorizedGymSlugs.includes(bySlugOrId.slug.toLowerCase()) ||
+      authorizedGymSlugs.includes(bySlugOrId.id.toLowerCase());
+
     const hasGymSpecificSecret = Boolean(
       providedSecret &&
       process.env[`BOTSAILOR_WEBHOOK_SECRET_${bySlugOrId.slug.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`] &&
@@ -515,8 +525,11 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
     return bySlugOrId;
   }
 
-  // If a default gym slug is configured in environment
-  const defaultSlug = process.env.BOTSAILOR_GYM_SLUG || process.env.DEFAULT_GYM_SLUG || "demo-gym";
+  // If a default gym slug is configured in environment, fallback to fitnessclub-test-gym or demo-gym
+  const defaultSlug =
+    process.env.BOTSAILOR_GYM_SLUG ||
+    process.env.DEFAULT_GYM_SLUG ||
+    "fitnessclub-test-gym";
   if (defaultSlug) {
     const defaultBySlug = await prisma.gym.findFirst({
       where: {

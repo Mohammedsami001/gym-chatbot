@@ -50,6 +50,10 @@ async function cleanupTestData() {
       where: { id: customer.id },
     });
   }
+
+  await prisma.gym.deleteMany({
+    where: { slug: "unauthorized-external-gym" },
+  });
 }
 
 async function runTestSuite() {
@@ -215,28 +219,35 @@ async function runTestSuite() {
     // Test 3f: Cross-tenant unauthorized write rejection (Devin Issue 5)
     // ------------------------------------------------------------------------
     console.log("[Test 3f] Verify cross-tenant unauthorized writes rejected with 403 (Issue 5)...");
-    const otherGym = await prisma.gym.findFirst({
-      where: { slug: { not: "demo-gym" } },
+    const otherGym = await prisma.gym.upsert({
+      where: { slug: "unauthorized-external-gym" },
+      create: {
+        name: "Unauthorized External Gym",
+        slug: "unauthorized-external-gym",
+        status: "ACTIVE",
+      },
+      update: {
+        status: "ACTIVE",
+      },
     });
-    if (otherGym) {
-      const crossTenantPayload = {
-        phone: TEST_PHONE,
-        name: "Cross Tenant Hacker",
-        gym_slug: otherGym.slug,
-        fitness_goal: "Weight Loss",
-      };
-      const crossTenantReq = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-BotSailor-Secret": TEST_SECRET,
-        },
-        body: JSON.stringify(crossTenantPayload),
-      });
-      const crossTenantRes = await POST(crossTenantReq);
-      assert.equal(crossTenantRes.status, 403, "Cross-tenant unauthorized request must return 403 Forbidden");
-      console.log(`  ✔ Cross-tenant write to '${otherGym.slug}' blocked with HTTP 403.\n`);
-    }
+
+    const crossTenantPayload = {
+      phone: TEST_PHONE,
+      name: "Cross Tenant Hacker",
+      gym_slug: otherGym.slug,
+      fitness_goal: "Weight Loss",
+    };
+    const crossTenantReq = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify(crossTenantPayload),
+    });
+    const crossTenantRes = await POST(crossTenantReq);
+    assert.equal(crossTenantRes.status, 403, "Cross-tenant unauthorized request must return 403 Forbidden");
+    console.log(`  ✔ Cross-tenant write to '${otherGym.slug}' blocked with HTTP 403.\n`);
 
     // ------------------------------------------------------------------------
     // Test 3g: Workout preferences alone do not create false trials (Devin Issue 1)
