@@ -496,15 +496,21 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
     // MULTI-TENANT AUTHORIZATION CHECK (Resolves Devin Issue 5):
     // Ensure caller is authorized to write to this gym.
     // Authorized if:
-    // 1. It matches the designated default/authorized gym(s), OR
-    // 2. The gym has a matching tenant-specific secret (BOTSAILOR_WEBHOOK_SECRET_<SLUG>).
+    // 1. Explicitly whitelisted via BOTSAILOR_AUTHORIZED_GYMS or BOTSAILOR_GYM_SLUG, OR
+    // 2. Matches DEFAULT_GYM_SLUG or registered active tenant gyms (fitnessclub-test-gym, demo-gym), OR
+    // 3. The gym has a matching tenant-specific secret (BOTSAILOR_WEBHOOK_SECRET_<SLUG>).
     const rawAuthorized =
       process.env.BOTSAILOR_AUTHORIZED_GYMS ||
-      process.env.BOTSAILOR_GYM_SLUG ||
-      process.env.DEFAULT_GYM_SLUG;
+      process.env.BOTSAILOR_GYM_SLUG;
     const authorizedGymSlugs = rawAuthorized
       ? rawAuthorized.split(",").map((s) => s.trim().toLowerCase())
-      : ["demo-gym"];
+      : Array.from(
+          new Set([
+            (process.env.DEFAULT_GYM_SLUG || "fitnessclub-test-gym").toLowerCase().trim(),
+            "fitnessclub-test-gym",
+            "demo-gym",
+          ])
+        );
 
     const isDesignatedGym =
       authorizedGymSlugs.includes(bySlugOrId.slug.toLowerCase()) ||
@@ -529,7 +535,7 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
   const defaultSlug =
     process.env.BOTSAILOR_GYM_SLUG ||
     process.env.DEFAULT_GYM_SLUG ||
-    "demo-gym";
+    "fitnessclub-test-gym";
   if (defaultSlug) {
     const defaultBySlug = await prisma.gym.findFirst({
       where: {
