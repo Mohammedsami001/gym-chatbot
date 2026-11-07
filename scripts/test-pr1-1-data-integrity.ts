@@ -15,6 +15,11 @@ const PHONE_4 = "+919876502204"; // Case 4: Existing staff-updated customer info
 const PHONE_7 = "+919876502207"; // Case 7: Genuine verified questionnaire submission
 const PHONE_8 = "+919876502208"; // Case 8: Incoming messages create ACTIVE sessions
 const PHONE_9 = "+919876502209"; // Case 9: Existing customer and Lead reuse
+const PHONE_D1 = "+919876503301"; // Devin Issue 1: Cached profiles on text-less event
+const PHONE_D2 = "+919876503302"; // Devin Issue 2: Form submissions importing stale profile answers
+const PHONE_D3 = "+919876503303"; // Devin Issue 3: Button markers discarding submitted answers
+const PHONE_D4 = "+919876503304"; // Devin Issue 4: Follow-up messages hiding completed questionnaire answers
+const PHONE_D5 = "+919876503305"; // Devin Issue 5: Nested profile values bypassing storage limits
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -24,6 +29,11 @@ const ALL_TEST_PHONES = [
   PHONE_7,
   PHONE_8,
   PHONE_9,
+  PHONE_D1,
+  PHONE_D2,
+  PHONE_D3,
+  PHONE_D4,
+  PHONE_D5,
 ];
 
 async function cleanupTestData() {
@@ -550,11 +560,196 @@ async function runTestSuite() {
     console.log("  ✓ Test 10 passed: Invalid phones skipped/rejected and unauthorized requests return 401.");
   }
 
+  // -------------------------------------------------------------------------
+  // TEST 11 (Devin Issue 1): Cached profiles on text-less event do not become questionnaire answers
+  // -------------------------------------------------------------------------
+  console.log("\nTest 11 (Devin Issue 1): Text-less event carrying cached custom_fields does NOT create answers...");
+  {
+    // Create customer first with staff-set age 42
+    await POST(makeRequest({ phone: PHONE_D1, message: "Hi" }));
+    const cust = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_D1 } },
+    });
+    assert(cust);
+    await prisma.customer.update({
+      where: { id: cust.id },
+      data: { name: "Staff Master", age: 42 },
+    });
+
+    // Deliver text-less event with cached custom_fields
+    const reqTextless = makeRequest({
+      phone: PHONE_D1,
+      event: "message_received",
+      custom_fields: { age: 21, fitness_goal: "Weight Loss" },
+    });
+    const resTextless = await POST(reqTextless);
+    assert.equal(resTextless.status, 200);
+    const jsonTextless = await resTextless.json();
+    assert.equal(jsonTextless.eventType, "UNKNOWN", "Text-less cached profile should be classified UNKNOWN, not SUBMISSION");
+
+    // Verify age was NOT overwritten to 21
+    const custAfter = await prisma.customer.findUnique({
+      where: { id: cust.id },
+      include: { enquirySessions: { include: { answers: true } } },
+    });
+    assert.equal(custAfter?.age, 42, "Staff-set age 42 must NOT be overwritten by cached custom_fields on text-less event");
+    assert.equal(custAfter?.enquirySessions[0]?.answers.length, 0, "No answers should be written to AnswerHistory");
+
+    console.log("  ✓ Test 11 passed: Text-less event with cached profile safely classified as UNKNOWN without overwriting customer or creating answers.");
+  }
+
+  // -------------------------------------------------------------------------
+  // TEST 12 (Devin Issue 2): Form submissions do not import stale profile answers
+  // -------------------------------------------------------------------------
+  console.log("\nTest 12 (Devin Issue 2): Form submission with cached custom_fields does NOT import stale profile fields...");
+  {
+    // Customer submits only experience_level, but BotSailor attaches cached custom_fields (fitness_goal: Strength, age: 20)
+    const reqSubmission = makeRequest({
+      phone: PHONE_D2,
+      event: "form_submission",
+      answers: { experience_level: "Beginner" },
+      custom_fields: { fitness_goal: "Strength", age: 20 },
+    });
+    const resSubmission = await POST(reqSubmission);
+    assert.equal(resSubmission.status, 200);
+    const jsonSubmission = await resSubmission.json();
+    assert.equal(jsonSubmission.eventType, "CUSTOMER_DETAILS_SUBMISSION");
+    assert.equal(jsonSubmission.answersCount, 1, "Only the 1 submitted answer (experience_level) should be recorded");
+
+    const cust = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_D2 } },
+      include: {
+        enquirySessions: {
+          include: { answers: true },
+        },
+      },
+    });
+    assert(cust);
+    const storedAnswers = cust.enquirySessions[0]?.answers || [];
+    assert.equal(storedAnswers.length, 1, "AnswerHistory must contain ONLY the 1 submitted answer");
+    assert.equal(storedAnswers[0].questionKey, "experience_level");
+    assert.equal(storedAnswers[0].value, "Beginner");
+
+    // Verify fitness_goal from custom_fields was NOT written as an answer
+    const hasGoalAnswer = storedAnswers.some((a) => a.questionKey === "fitness_goal");
+    assert.equal(hasGoalAnswer, false, "Stale fitness_goal from custom_fields must NOT be saved into AnswerHistory");
+
+    console.log("  ✓ Test 12 passed: Form submission saves only dedicated answers without polluting AnswerHistory with cached profile fields.");
+  }
+
+  // -------------------------------------------------------------------------
+  // TEST 13 (Devin Issue 3): Button markers do not discard submitted answers
+  // -------------------------------------------------------------------------
+  console.log("\nTest 13 (Devin Issue 3): Button payload alongside flow_completed does NOT discard submitted answers...");
+  {
+    const reqButtonWithSubmission = makeRequest({
+      phone: PHONE_D3,
+      event: "flow_completed",
+      button_payload: "finish",
+      answers: { fitness_goal: "Hypertrophy" },
+    });
+    const res = await POST(reqButtonWithSubmission);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.eventType, "CUSTOMER_DETAILS_SUBMISSION", "Explicit flow_completed must take precedence over button_payload");
+
+    const cust = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_D3 } },
+      include: { enquirySessions: { include: { answers: true } } },
+    });
+    assert(cust);
+    const session = cust.enquirySessions[0];
+    assert.equal(session.status, "COMPLETED", "Session must be marked COMPLETED");
+    assert(session.completedAt !== null, "Session completedAt must be set");
+
+    const goalAnswer = session.answers.find((a) => a.questionKey === "fitness_goal");
+    assert.equal(goalAnswer?.value, "Hypertrophy", "Goal answer must be saved in AnswerHistory");
+
+    console.log("  ✓ Test 13 passed: Submission with button payload correctly processed as CUSTOMER_DETAILS_SUBMISSION and completed.");
+  }
+
+  // -------------------------------------------------------------------------
+  // TEST 14 (Devin Issue 4): Follow-up messages do NOT hide completed questionnaire answers
+  // -------------------------------------------------------------------------
+  console.log("\nTest 14 (Devin Issue 4): Follow-up messages do NOT hide completed questionnaire answers on dashboard...");
+  {
+    // Step 1: Customer completes questionnaire
+    const req1 = makeRequest({
+      phone: PHONE_D4,
+      event: "form_submission",
+      action: "flow_completed",
+      answers: { fitness_goal: "Hypertrophy", experience_level: "Intermediate" },
+    });
+    await POST(req1);
+
+    // Verify dashboard displays the goal
+    const dashboardBefore = await listLeadsForGym(testGym.id);
+    const leadBefore = dashboardBefore.find((l) => l.customer.phoneE164 === PHONE_D4);
+    assert(leadBefore);
+    const goalBefore = leadBefore.enquirySessions[0]?.answers.find((a) => a.questionKey === "fitness_goal")?.value;
+    assert.equal(goalBefore, "Hypertrophy", "Dashboard must show goal Hypertrophy before follow-up");
+
+    // Step 2: Customer sends routine follow-up message ("Thanks!")
+    const reqFollowUp = makeRequest({
+      phone: PHONE_D4,
+      message: "Thanks!",
+    });
+    const resFollowUp = await POST(reqFollowUp);
+    assert.equal(resFollowUp.status, 200);
+
+    // Verify dashboard STILL displays the goal (does not spawn empty active session hiding answers)
+    const dashboardAfter = await listLeadsForGym(testGym.id);
+    const leadAfter = dashboardAfter.find((l) => l.customer.phoneE164 === PHONE_D4);
+    assert(leadAfter);
+    const goalAfter = leadAfter.enquirySessions[0]?.answers.find((a) => a.questionKey === "fitness_goal")?.value;
+    assert.equal(goalAfter, "Hypertrophy", "Dashboard must STILL show goal Hypertrophy after routine follow-up message!");
+
+    console.log("  ✓ Test 14 passed: Follow-up message reuses completed session; completed answers remain visible on dashboard.");
+  }
+
+  // -------------------------------------------------------------------------
+  // TEST 15 (Devin Issue 5): Nested profile values capped safely to prevent storage bypass
+  // -------------------------------------------------------------------------
+  console.log("\nTest 15 (Devin Issue 5): Nested profile values in custom_fields are safely capped...");
+  {
+    const reqNested = makeRequest({
+      phone: PHONE_D5,
+      message: "Hi",
+      custom_fields: {
+        normal_key: "normal_val",
+        huge_nested_obj: {
+          payload: "x".repeat(3000),
+          meta: { sub: "nested" },
+        },
+      },
+    });
+    const res = await POST(reqNested);
+    assert.equal(res.status, 200);
+
+    const cust = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_D5 } },
+    });
+    assert(cust);
+
+    const activity = await prisma.activityEvent.findFirst({
+      where: { customerId: cust.id },
+      orderBy: { createdAt: "desc" },
+    });
+    assert(activity);
+    const meta = activity.metadata as any;
+    assert(meta.importedProfile);
+    const hugeNestedVal = meta.importedProfile.huge_nested_obj;
+    assert(typeof hugeNestedVal === "string");
+    assert(hugeNestedVal.length <= 1000, `Nested value length (${hugeNestedVal.length}) must be capped at 1000 characters`);
+
+    console.log("  ✓ Test 15 passed: Nested profile values stringified and capped to <= 1000 characters.");
+  }
+
   // Cleanup after tests
   await cleanupTestData();
 
   console.log("\n================================================================================");
-  console.log("ALL 10 TESTS FOR PR 1.1 PASSED SUCCESSFULLY! ✓");
+  console.log("ALL 15 TESTS (10 CORE + 5 DEVIN ISSUES) PASSED SUCCESSFULLY! ✓");
   console.log("================================================================================\n");
 }
 

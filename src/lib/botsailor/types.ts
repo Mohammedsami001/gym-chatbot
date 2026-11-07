@@ -79,6 +79,10 @@ export interface ParsedBotSailorData {
   age: number | null;
   gender: "MALE" | "FEMALE" | "OTHER" | "PREFER_NOT_TO_SAY" | null;
   fitnessGoal: string | null;
+  submittedName?: string | null;
+  submittedAge?: number | null;
+  submittedGender?: "MALE" | "FEMALE" | "OTHER" | "PREFER_NOT_TO_SAY" | null;
+  submittedFitnessGoal?: string | null;
   messageText: string | null;
   subscriberId?: string | null;
   eventType: BotSailorEventType;

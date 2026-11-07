@@ -136,22 +136,8 @@ export function classifyBotSailorEvent(
   body: BotSailorInboundPayload,
   anyBody: Record<string, any>
 ): BotSailorEventType {
-  // 1. Button click / Quick reply interaction
-  const hasButtonSignal = Boolean(
-    body.button_text ||
-    body.button_payload ||
-    anyBody.button ||
-    anyBody.quick_reply ||
-    anyBody.postback ||
-    (body.payload && !body.message && !body.text) ||
-    body.event === "button_click" ||
-    body.action === "button_click"
-  );
-  if (hasButtonSignal) {
-    return "BUTTON_CLICK";
-  }
-
-  // 2. Explicit User Input Flow / Questionnaire submission signal
+  // 1. Explicit User Input Flow / Questionnaire submission signal & dedicated answers check FIRST
+  // Resolves Devin Issue 3: Explicit submission/completion signals take precedence over generic button markers
   const rawEvent = (body.event || body.event_type || anyBody.trigger || anyBody.event || "")
     .toString()
     .toLowerCase()
@@ -180,8 +166,32 @@ export function classifyBotSailorEvent(
     ].includes(rawAction) ||
     Boolean(body.input_data || body.flow_id || body.flow_name || anyBody.user_input_flow);
 
-  if (isExplicitSubmissionEvent) {
+  // Dedicated current answer containers or explicit root questionnaire fields (not cached subscriber profile)
+  const hasDedicatedAnswers = Boolean(
+    (body.answers && typeof body.answers === "object" && Object.keys(body.answers).length > 0) ||
+    (body.input_data && typeof body.input_data === "object" && Object.keys(body.input_data).length > 0) ||
+    (body.form_data && typeof body.form_data === "object" && Object.keys(body.form_data).length > 0) ||
+    (typeof body.fitness_goal === "string" && body.fitness_goal.trim().length > 0) ||
+    (typeof body.goal === "string" && body.goal.trim().length > 0)
+  );
+
+  if (isExplicitSubmissionEvent || hasDedicatedAnswers) {
     return "CUSTOMER_DETAILS_SUBMISSION";
+  }
+
+  // 2. Button click / Quick reply interaction (standalone clicks without submission payload)
+  const hasButtonSignal = Boolean(
+    body.button_text ||
+    body.button_payload ||
+    anyBody.button ||
+    anyBody.quick_reply ||
+    anyBody.postback ||
+    (body.payload && !body.message && !body.text) ||
+    rawEvent === "button_click" ||
+    rawAction === "button_click"
+  );
+  if (hasButtonSignal) {
+    return "BUTTON_CLICK";
   }
 
   // 3. Incoming text message (e.g. "Hi", "Hello", ordinary text)
@@ -199,19 +209,8 @@ export function classifyBotSailorEvent(
     return "INCOMING_MESSAGE";
   }
 
-  // 4. Questionnaire submission without text message (e.g. direct flow webhook action forwarding answers)
-  const hasAnswers = Boolean(
-    (body.answers && Object.keys(body.answers).length > 0) ||
-    (body.input_data && Object.keys(body.input_data).length > 0) ||
-    (body.custom_fields && Object.keys(body.custom_fields).length > 0) ||
-    body.fitness_goal ||
-    body.goal
-  );
-
-  if (hasAnswers) {
-    return "CUSTOMER_DETAILS_SUBMISSION";
-  }
-
+  // Resolves Devin Issue 1: Do NOT use custom_fields alone to classify a text-less payload as CUSTOMER_DETAILS_SUBMISSION!
+  // Cached custom_fields are persistent profile attributes, not proof of a new submission.
   return "UNKNOWN";
 }
 
@@ -282,54 +281,97 @@ export function parseBotSailorPayload(
   const eventType = classifyBotSailorEvent(body, anyBody);
 
   // 3. Extract customer name
-  let name: string | null = null;
-  const rawName =
+  // Differentiate fresh submission values from persistent subscriber custom_fields (Resolves Devin Issue 2)
+  let submittedName: string | null = null;
+  const rawSubmittedName =
+    body.answers?.name ||
+    body.answers?.full_name ||
+    body.answers?.customer_name ||
+    body.input_data?.name ||
+    body.input_data?.full_name ||
+    body.input_data?.customer_name ||
+    anyBody.form_data?.name ||
+    anyBody.form_data?.full_name ||
     body.name ||
     body.full_name ||
     body.customer_name ||
-    anyBody.subscriber?.name ||
-    anyBody.contact?.name ||
-    (body.first_name ? `${body.first_name} ${body.last_name || ""}`.trim() : null) ||
-    (anyBody.subscriber?.first_name
-      ? `${anyBody.subscriber.first_name} ${anyBody.subscriber.last_name || ""}`.trim()
-      : null) ||
-    (typeof body.custom_fields?.name === "string" ? body.custom_fields.name : null) ||
-    (typeof body.custom_fields?.full_name === "string" ? body.custom_fields.full_name : null) ||
-    (typeof body.custom_fields?.first_name === "string"
-      ? `${body.custom_fields.first_name} ${body.custom_fields.last_name || ""}`.trim()
-      : null) ||
-    (typeof body.answers?.name === "string" ? body.answers.name : null);
+    (body.first_name ? `${body.first_name} ${body.last_name || ""}`.trim() : null);
 
-  if (rawName && typeof rawName === "string") {
-    const check = validateCustomerName(rawName);
+  if (rawSubmittedName && typeof rawSubmittedName === "string") {
+    const check = validateCustomerName(rawSubmittedName);
     if (check.isValid && check.name) {
-      name = check.name;
+      submittedName = check.name;
+    }
+  }
+
+  let name: string | null = submittedName;
+  if (!name) {
+    const rawFallbackName =
+      (typeof body.custom_fields?.name === "string" ? body.custom_fields.name : null) ||
+      (typeof body.custom_fields?.full_name === "string" ? body.custom_fields.full_name : null) ||
+      (typeof body.custom_fields?.first_name === "string"
+        ? `${body.custom_fields.first_name} ${body.custom_fields.last_name || ""}`.trim()
+        : null) ||
+      (anyBody.subscriber?.first_name
+        ? `${anyBody.subscriber.first_name} ${anyBody.subscriber.last_name || ""}`.trim()
+        : null) ||
+      anyBody.subscriber?.name ||
+      anyBody.contact?.name;
+
+    if (rawFallbackName && typeof rawFallbackName === "string") {
+      const check = validateCustomerName(rawFallbackName);
+      if (check.isValid && check.name) {
+        name = check.name;
+      }
     }
   }
 
   // 4. Extract age & gender
+  const submittedAge =
+    parseAge(body.answers?.age) ??
+    parseAge(body.input_data?.age) ??
+    parseAge(anyBody.form_data?.age) ??
+    parseAge(body.age);
+
   const age =
-    parseAge(body.age) ??
+    submittedAge ??
     parseAge(body.custom_fields?.age) ??
-    parseAge(body.answers?.age);
+    parseAge(anyBody.subscriber?.age);
+
+  const submittedGender =
+    parseGender(body.answers?.gender) ??
+    parseGender(body.input_data?.gender) ??
+    parseGender(anyBody.form_data?.gender) ??
+    parseGender(body.gender);
 
   const gender =
-    parseGender(body.gender) ??
+    submittedGender ??
     parseGender(body.custom_fields?.gender) ??
-    parseGender(body.answers?.gender);
+    parseGender(anyBody.subscriber?.gender);
 
   // 5. Extract fitness goal
-  const rawGoal =
+  const rawSubmittedGoal =
+    body.answers?.fitness_goal ||
+    body.answers?.primary_goal ||
+    body.answers?.goal ||
+    body.input_data?.fitness_goal ||
+    body.input_data?.primary_goal ||
+    body.input_data?.goal ||
+    anyBody.form_data?.fitness_goal ||
     body.fitness_goal ||
     body.goal ||
-    body.primary_goal ||
+    body.primary_goal;
+
+  const submittedFitnessGoal =
+    typeof rawSubmittedGoal === "string" && rawSubmittedGoal.trim() ? rawSubmittedGoal.trim() : null;
+
+  const rawFallbackGoal =
     (typeof body.custom_fields?.fitness_goal === "string" ? body.custom_fields.fitness_goal : null) ||
     (typeof body.custom_fields?.goal === "string" ? body.custom_fields.goal : null) ||
-    (typeof body.custom_fields?.primary_goal === "string" ? body.custom_fields.primary_goal : null) ||
-    (typeof body.answers?.fitness_goal === "string" ? body.answers.fitness_goal : null) ||
-    (typeof body.answers?.goal === "string" ? body.answers.goal : null);
+    (typeof body.custom_fields?.primary_goal === "string" ? body.custom_fields.primary_goal : null);
 
-  const fitnessGoal = typeof rawGoal === "string" && rawGoal.trim() ? rawGoal.trim() : null;
+  const fitnessGoal =
+    submittedFitnessGoal || (typeof rawFallbackGoal === "string" && rawFallbackGoal.trim() ? rawFallbackGoal.trim() : null);
 
   // 6. Extract incoming message text if present
   const rawMessageText =
@@ -344,7 +386,7 @@ export function parseBotSailorPayload(
   const messageText = typeof rawMessageText === "string" && rawMessageText.trim() ? rawMessageText.trim() : null;
 
   // 7. Extract subscriber custom fields (persistent profile attributes attached by BotSailor)
-  // Resolves PR1.1 Requirement 3: Kept distinct from newly submitted questionnaire answers
+  // Resolves PR1.1 Requirement 3 & Devin Issue 5: Bound all non-primitive and string values to prevent storage bypass
   const subscriberCustomFields: Record<string, unknown> = {};
   const rawCustomFields = body.custom_fields || anyBody.subscriber?.custom_fields;
   if (rawCustomFields && typeof rawCustomFields === "object" && !Array.isArray(rawCustomFields)) {
@@ -353,35 +395,43 @@ export function parseBotSailorPayload(
       if (v !== undefined && v !== null && v !== "") {
         const cleanKey = k.toLowerCase().trim().replace(/[\s\-]/g, "_").slice(0, MAX_ANSWER_KEY_LENGTH);
         if (!EXCLUDED_ANSWER_KEYS.has(cleanKey)) {
-          subscriberCustomFields[cleanKey] =
-            typeof v === "string" ? v.slice(0, MAX_ANSWER_VALUE_LENGTH) : v;
+          let safeVal: unknown = v;
+          if (typeof v === "string") {
+            safeVal = v.slice(0, MAX_ANSWER_VALUE_LENGTH);
+          } else if (typeof v === "number" || typeof v === "boolean") {
+            safeVal = v;
+          } else {
+            safeVal = JSON.stringify(v).slice(0, MAX_ANSWER_VALUE_LENGTH);
+          }
+          subscriberCustomFields[cleanKey] = safeVal;
         }
       }
     }
   }
 
   // 8. Gather questionnaire answers ONLY for verified CUSTOMER_DETAILS_SUBMISSION events (Resolves PR1.1 Requirement 1 & 2)
-  // For INCOMING_MESSAGE: do NOT treat cached custom_fields as newly submitted questionnaire answers!
+  // (Resolves Devin Issue 2: Keep persistent custom_fields OUT of submission answers)
   const answers: Record<string, unknown> = {};
 
   if (eventType === "CUSTOMER_DETAILS_SUBMISSION") {
-    if (name) answers["customer_name"] = name;
-    if (age) answers["age"] = age;
-    if (gender) answers["gender"] = gender.toLowerCase();
-    if (fitnessGoal) {
-      answers["primary_goal"] = fitnessGoal;
-      answers["fitness_goal"] = fitnessGoal;
+    if (submittedName) answers["customer_name"] = submittedName;
+    if (submittedAge) answers["age"] = submittedAge;
+    if (submittedGender) answers["gender"] = submittedGender.toLowerCase();
+    if (submittedFitnessGoal) {
+      answers["primary_goal"] = submittedFitnessGoal;
+      answers["fitness_goal"] = submittedFitnessGoal;
     }
 
-    // Merge custom_fields, answers, input_data, or variables
-    const nestedSources = [
-      body.custom_fields,
+    // Merge ONLY dedicatedSources (answers, input_data, form_data, variables)
+    // custom_fields is strictly excluded so historical profile fields do not pollute submitted answers
+    const dedicatedSources = [
       body.answers,
-      body.variables,
       body.input_data,
+      anyBody.form_data,
+      body.variables,
     ];
 
-    for (const source of nestedSources) {
+    for (const source of dedicatedSources) {
       if (source && typeof source === "object" && !Array.isArray(source)) {
         for (const [k, v] of Object.entries(source)) {
           if (Object.keys(answers).length >= MAX_ANSWERS_COUNT) break;
@@ -497,6 +547,10 @@ export function parseBotSailorPayload(
     age,
     gender,
     fitnessGoal,
+    submittedName,
+    submittedAge,
+    submittedGender,
+    submittedFitnessGoal,
     messageText,
     subscriberId,
     eventType,
@@ -797,16 +851,19 @@ export async function ingestBotSailorSubmission(
             },
           });
         } else {
-          // Existing customer (Resolves PR1.1 Requirement 4 - Protect GymFlow as Source of Truth):
-          // Only update demographic fields if event is CUSTOMER_DETAILS_SUBMISSION.
-          // For INCOMING_MESSAGE or BUTTON_CLICK, never overwrite existing customer fields with cached BotSailor attributes.
-          if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && (name || age || gender)) {
+          // Existing customer (Resolves PR1.1 Requirement 4 - Protect GymFlow as Source of Truth & Devin Issue 2):
+          // Only update demographic fields if event is CUSTOMER_DETAILS_SUBMISSION AND values were explicitly submitted in this flow/form.
+          // Never overwrite existing customer fields with cached BotSailor custom_fields.
+          if (
+            parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" &&
+            (parsed.submittedName || parsed.submittedAge || parsed.submittedGender)
+          ) {
             customer = await tx.customer.update({
               where: { id: existingCustomer.id },
               data: {
-                ...(name ? { name } : {}),
-                ...(age ? { age } : {}),
-                ...(gender ? { gender } : {}),
+                ...(parsed.submittedName ? { name: parsed.submittedName } : {}),
+                ...(parsed.submittedAge ? { age: parsed.submittedAge } : {}),
+                ...(parsed.submittedGender ? { gender: parsed.submittedGender } : {}),
               },
               include: {
                 lead: true,
@@ -824,7 +881,7 @@ export async function ingestBotSailorSubmission(
         let leadStatus: LeadStatus = trialBooking ? "TRIAL_BOOKED" : "NEW";
         let leadPriority: Priority = trialBooking
           ? "HIGH"
-          : (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && fitnessGoal)
+          : (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && (parsed.submittedFitnessGoal || fitnessGoal))
           ? "HIGH"
           : "MEDIUM";
 
@@ -849,7 +906,7 @@ export async function ingestBotSailorSubmission(
             // A closed/converted lead remains unchanged without an explicit qualifying action.
           } else {
             // Active lead: preserve current active status (e.g. INTERESTED, ENGAGED), do not downgrade.
-            if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && fitnessGoal && customer.lead.calculatedPriority === "MEDIUM") {
+            if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && (parsed.submittedFitnessGoal || fitnessGoal) && customer.lead.calculatedPriority === "MEDIUM") {
               leadUpdateData.calculatedPriority = "HIGH";
             }
           }
@@ -870,10 +927,51 @@ export async function ingestBotSailorSubmission(
         leadStatus = lead.status;
         leadPriority = lead.calculatedPriority;
 
-        // 3. Resolve or create EnquirySession for storing answers (keep ACTIVE, do not complete on first touch)
-        // Coordinate with conversation engine session manager so active sessions are unified and have questionnaireVersionId (Resolves Devin Issue 1)
-        const sessionContext = await getOrCreateActiveSession(gym.id, customerId, leadId, tx);
-        const session = sessionContext.session;
+        // 3. Resolve EnquirySession
+        // Look for existing ACTIVE session first
+        let session = await tx.enquirySession.findFirst({
+          where: {
+            gymId: gym.id,
+            customerId,
+            status: "ACTIVE",
+          },
+          orderBy: { startedAt: "desc" },
+          include: {
+            questionnaireVersion: true,
+            answers: { where: { isCurrent: true } },
+          },
+        });
+
+        if (!session) {
+          // If no ACTIVE session exists, check if customer already has a COMPLETED session
+          const latestCompletedSession = await tx.enquirySession.findFirst({
+            where: {
+              gymId: gym.id,
+              customerId,
+              status: "COMPLETED",
+            },
+            orderBy: { startedAt: "desc" },
+            include: {
+              questionnaireVersion: true,
+              answers: { where: { isCurrent: true } },
+            },
+          });
+
+          if (latestCompletedSession && parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION") {
+            // Resolves Devin Issue 4: Follow-up messages hide completed questionnaire answers
+            // For a plain follow-up (incoming message or button click), reuse the completed session
+            // for activity logging without restarting the questionnaire or wiping dashboard answers.
+            session = latestCompletedSession;
+          } else {
+            // Either customer has no session at all (first-touch), or customer is submitting new questionnaire answers
+            const sessionContext = await getOrCreateActiveSession(gym.id, customerId, leadId, tx);
+            session = sessionContext.session as any;
+          }
+        }
+
+        if (!session) {
+          throw new Error("Failed to resolve enquiry session.");
+        }
 
         // Resolves PR1.1 Requirement 5 (Session Integrity):
         // Sessions created from incoming messages must remain ACTIVE.
