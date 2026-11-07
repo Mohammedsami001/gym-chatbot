@@ -24,7 +24,7 @@ export const MAX_ANSWER_VALUE_LENGTH = 1000;
 export const MAX_METADATA_MESSAGE_LENGTH = 1000;
 export const MAX_SUBSCRIBER_ID_LENGTH = 128;
 
-// Transport, routing, and metadata keys that must NEVER be treated as questionnaire answers (Resolves Devin Issue 4)
+// Transport, routing, and metadata keys that must NEVER be treated as questionnaire answers (Resolves Devin Issue 4 & PR 2.1 Review Issue 2)
 export const EXCLUDED_ANSWER_KEYS = new Set([
   "phone",
   "phone_number",
@@ -36,6 +36,19 @@ export const EXCLUDED_ANSWER_KEYS = new Set([
   "sender_phone",
   "user_phone",
   "mobile",
+  "mobile_number",
+  "contact_no",
+  "contact_number",
+  "contact_phone",
+  "telephone",
+  "tel",
+  "msisdn",
+  "customer_phone",
+  "subscriber_phone",
+  "user_id",
+  "chat_id",
+  "conversation_id",
+  "wa_id",
   "secret",
   "token",
   "gym",
@@ -274,6 +287,18 @@ export function parseEventTimestamp(rawTime: unknown): Date | null {
 }
 
 /**
+ * Inspects a candidate answer container to verify if it contains genuine questionnaire answers
+ * rather than only transport/phone identity keys (Resolves Devin Issue 2).
+ */
+function hasGenuineQuestionnaireAnswers(container: unknown): boolean {
+  if (!container || typeof container !== "object" || Array.isArray(container)) return false;
+  return Object.keys(container).some((k) => {
+    const clean = k.toLowerCase().trim().replace(/[\s\-]/g, "_");
+    return !EXCLUDED_ANSWER_KEYS.has(clean);
+  });
+}
+
+/**
  * Resolves both EventType and SourceType for incoming BotSailor webhooks.
  * Implements precedence rules:
  * 1. Dedicated answers / explicit form completion -> CUSTOMER_DETAILS_SUBMISSION (customer_details)
@@ -324,9 +349,9 @@ export function resolveBotSailorClassification(
 
   // Dedicated current answer containers or explicit root questionnaire fields (not cached subscriber profile)
   const hasDedicatedAnswers = Boolean(
-    (body.answers && typeof body.answers === "object" && Object.keys(body.answers).length > 0) ||
-    (body.input_data && typeof body.input_data === "object" && Object.keys(body.input_data).length > 0) ||
-    (body.form_data && typeof body.form_data === "object" && Object.keys(body.form_data).length > 0) ||
+    hasGenuineQuestionnaireAnswers(body.answers) ||
+    hasGenuineQuestionnaireAnswers(body.input_data) ||
+    hasGenuineQuestionnaireAnswers(anyBody.form_data) ||
     (typeof body.fitness_goal === "string" && body.fitness_goal.trim().length > 0) ||
     (typeof body.goal === "string" && body.goal.trim().length > 0)
   );
@@ -437,6 +462,388 @@ export function classifyBotSailorEvent(
  * Supports standard BotSailor field paths, nested subscriber objects, custom fields, and variables.
  */
 /**
+ * Safely sanitizes candidate phone values from strings or numbers.
+ * Rejects empty strings, NaN, non-finite numbers, and non-primitive values.
+ */
+function sanitizePhoneCandidate(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === "number") {
+    if (!Number.isSafeInteger(raw)) {
+      return null;
+    }
+    const str = String(raw).trim();
+    return str.length > 0 ? str : null;
+  }
+  if (typeof raw === "string") {
+    const str = raw.trim();
+    return str.length > 0 ? str : null;
+  }
+  return null;
+}
+
+/**
+ * Whitelist of standard, known BotSailor and WhatsApp webhook schema keys.
+ * Field names not present in this set (or containing characters indicative of customer PII)
+ * are redacted to prevent customer data leakage through dynamic JSON keys.
+ * Resolves Devin Issue 3.
+ */
+export const KNOWN_DIAGNOSTIC_SCHEMA_KEYS = new Set([
+  // Core contact & identity
+  "phone",
+  "phone_number",
+  "whatsapp_number",
+  "whatsapp_id",
+  "mobile",
+  "mobile_number",
+  "user_phone",
+  "subscriber_id",
+  "from",
+  "sender",
+  "sender_phone",
+  "telephone",
+  "tel",
+  "msisdn",
+  "customer_phone",
+  "subscriber_phone",
+  "contact_phone",
+  "contact_number",
+  "contact_no",
+  "name",
+  "full_name",
+  "customer_name",
+  "first_name",
+  "last_name",
+  "age",
+  "gender",
+  "goal",
+  "fitness_goal",
+  "primary_goal",
+  // Message & content
+  "message",
+  "text",
+  "message_text",
+  "body",
+  "content",
+  "last_message",
+  "inquiry_message",
+  // Containers
+  "subscriber",
+  "contact",
+  "data",
+  "variables",
+  "input_data",
+  "form_data",
+  "answers",
+  "custom_fields",
+  "labels",
+  // Events & actions
+  "event",
+  "event_type",
+  "event_id",
+  "action",
+  "trigger",
+  "id",
+  "conversation_id",
+  "chat_id",
+  "session_id",
+  "msg_id",
+  "message_id",
+  "delivery_id",
+  "webhook_id",
+  // Buttons & menus
+  "button",
+  "button_text",
+  "button_title",
+  "button_payload",
+  "payload",
+  "title",
+  "postback",
+  "quick_reply",
+  "list_reply",
+  "menu",
+  "menu_id",
+  "menu_title",
+  "menu_item",
+  // Booking & gym routing
+  "trial_date",
+  "appointment_date",
+  "trial_requested_for",
+  "slot",
+  "trial_slot",
+  "time_slot",
+  "preferred_time",
+  "notes",
+  "trial_notes",
+  "book_trial",
+  "trial_booked",
+  "trial",
+  "trial_booking",
+  "gym",
+  "gym_id",
+  "gym_slug",
+  "gymslug",
+  "target_gym",
+  "targetgym",
+  "source",
+  "source_type",
+  "webhook_source",
+  "timestamp",
+  "time",
+  "date",
+  "created_at",
+  "status",
+  // Common questionnaire question keys
+  "experience_level",
+  "experience",
+  "workout_frequency",
+  "workout_days",
+  "preferred_slot",
+  "membership_preference",
+  "plan_preference",
+  "budget",
+  "comments",
+  "health_conditions",
+  "injuries",
+  "plan",
+]);
+
+/**
+ * Sanitizes a single diagnostic key name.
+ * Returns the key if it matches known schema keys or strict alphanumeric identifiers without PII patterns.
+ * Otherwise returns "[unrecognized_field]" to prevent customer data from leaking through JSON key names.
+ * Resolves Devin Issue 3.
+ */
+export function sanitizeDiagnosticKeyName(rawKey: string): string | null {
+  const clean = rawKey.trim().toLowerCase();
+  if (!clean || clean.length > 32) return "[unrecognized_field]";
+
+  // Strictly block secret / token / password substrings
+  if (clean.includes("secret") || clean.includes("token") || clean.includes("password")) {
+    return null;
+  }
+
+  // Only allow verified known webhook schema keys; all unrecognized keys are redacted
+  // to prevent customer PII from leaking through dynamic JSON keys (Resolves Devin Issue 3)
+  if (KNOWN_DIAGNOSTIC_SCHEMA_KEYS.has(clean)) {
+    return clean;
+  }
+
+  return "[unrecognized_field]";
+}
+
+/**
+ * Safely extracts top-level and nested object keys for diagnostic reporting.
+ * Excludes all property values, customer answers, and sensitive credentials.
+ * Sanitizes dynamic keys to prevent customer PII leakage (Resolves Devin Issue 3).
+ */
+export function extractDiagnosticKeys(anyBody: unknown): {
+  topLevel: string[];
+  nested: Record<string, string[]>;
+} {
+  if (!anyBody || typeof anyBody !== "object" || Array.isArray(anyBody)) {
+    return { topLevel: [], nested: {} };
+  }
+
+  const record = anyBody as Record<string, any>;
+  const topLevel: string[] = [];
+
+  for (const k of Object.keys(record)) {
+    if (topLevel.length >= 30) break;
+    const sanitized = sanitizeDiagnosticKeyName(k);
+    if (sanitized && !topLevel.includes(sanitized)) {
+      topLevel.push(sanitized);
+    }
+  }
+
+  const nested: Record<string, string[]> = {};
+  const nestedContainers = [
+    "subscriber",
+    "contact",
+    "variables",
+    "input_data",
+    "form_data",
+    "answers",
+    "custom_fields",
+    "data",
+  ];
+
+  for (const container of nestedContainers) {
+    if (record[container] && typeof record[container] === "object" && !Array.isArray(record[container])) {
+      const containerKeys: string[] = [];
+      for (const k of Object.keys(record[container])) {
+        if (containerKeys.length >= 20) break;
+        const sanitized = sanitizeDiagnosticKeyName(k);
+        if (sanitized && !containerKeys.includes(sanitized)) {
+          containerKeys.push(sanitized);
+        }
+      }
+      nested[container] = containerKeys;
+    }
+  }
+
+  return { topLevel, nested };
+}
+
+/**
+ * Custom error class for BotSailor webhook ingestion failures.
+ * Carries extracted source and diagnostic key metadata without exposing sensitive PII.
+ */
+export class BotSailorIngestionError extends Error {
+  sourceType: BotSailorSource;
+  diagnosticKeys?: {
+    topLevel?: string[];
+    nested?: Record<string, string[]>;
+  };
+  statusCode: number;
+
+  constructor(
+    message: string,
+    options?: {
+      sourceType?: BotSailorSource;
+      diagnosticKeys?: { topLevel?: string[]; nested?: Record<string, string[]> };
+      statusCode?: number;
+    }
+  ) {
+    super(message);
+    this.name = "BotSailorIngestionError";
+    this.sourceType = options?.sourceType || "unknown";
+    this.diagnosticKeys = options?.diagnosticKeys;
+    this.statusCode = options?.statusCode || 400;
+  }
+}
+
+/**
+ * Extracts and normalizes a candidate phone number across supported BotSailor schemas.
+ * Iterates candidates in priority order and normalizes each candidate with normalizePhoneE164.
+ * If a candidate fails normalization (e.g. "N/A"), it continues checking subsequent candidates.
+ * Returns { phoneE164: string } on success, or { error: "missing" | "invalid" } on failure.
+ * Resolves Devin Issue 1.
+ */
+export function extractAndNormalizeBotSailorPhone(
+  body: BotSailorInboundPayload,
+  anyBody: Record<string, any>
+): { phoneE164?: string; error: "missing" | "invalid" } {
+  const candidatePool: unknown[] = [
+    // 1. Top-level verified phone fields (prioritized in established order)
+    body.phone,
+    body.phone_number,
+    body.whatsapp_number,
+    body.whatsapp_id,
+    body.mobile,
+    body.user_phone,
+    anyBody.from,
+    anyBody.sender,
+    anyBody.sender_phone,
+
+    // 2. Nested subscriber object
+    anyBody.subscriber?.phone_number,
+    anyBody.subscriber?.phone,
+    anyBody.subscriber?.mobile,
+    anyBody.subscriber?.whatsapp_number,
+    anyBody.subscriber?.whatsapp_id,
+    anyBody.subscriber?.user_phone,
+
+    // 3. Nested contact object
+    anyBody.contact?.phone_number,
+    anyBody.contact?.phone,
+    anyBody.contact?.mobile,
+    anyBody.contact?.whatsapp_number,
+    anyBody.contact?.user_phone,
+
+    // 4. Nested data container
+    anyBody.data?.phone_number,
+    anyBody.data?.phone,
+    anyBody.data?.mobile,
+    anyBody.data?.whatsapp_number,
+    anyBody.data?.user_phone,
+    anyBody.data?.subscriber?.phone_number,
+    anyBody.data?.subscriber?.phone,
+
+    // 5. Nested variables container (BotSailor user variables)
+    anyBody.variables?.phone,
+    anyBody.variables?.phone_number,
+    anyBody.variables?.mobile,
+    anyBody.variables?.user_phone,
+    anyBody.variables?.whatsapp_number,
+    anyBody.variables?.contact_number,
+
+    // 6. Nested input_data container (BotSailor User Input Flow)
+    anyBody.input_data?.phone,
+    anyBody.input_data?.phone_number,
+    anyBody.input_data?.mobile,
+    anyBody.input_data?.user_phone,
+    anyBody.input_data?.whatsapp_number,
+    anyBody.input_data?.contact_number,
+
+    // 7. Nested form_data container
+    anyBody.form_data?.phone,
+    anyBody.form_data?.phone_number,
+    anyBody.form_data?.mobile,
+    anyBody.form_data?.user_phone,
+
+    // 8. Dedicated question answers container
+    body.answers?.phone,
+    body.answers?.phone_number,
+    body.answers?.mobile,
+    body.answers?.whatsapp_number,
+    body.answers?.user_phone,
+    body.answers?.contact_number,
+    body.answers?.contact_no,
+
+    // 9. Custom fields container
+    body.custom_fields?.phone,
+    body.custom_fields?.phone_number,
+    body.custom_fields?.mobile,
+    body.custom_fields?.whatsapp_number,
+    body.custom_fields?.user_phone,
+    body.custom_fields?.contact_number,
+    body.custom_fields?.contact_no,
+
+    // 10. Secondary/alias phone fields
+    anyBody.telephone,
+    anyBody.tel,
+    anyBody.msisdn,
+    anyBody.customer_phone,
+    anyBody.subscriber_phone,
+    anyBody.subscriber?.telephone,
+    anyBody.subscriber?.msisdn,
+    anyBody.contact?.msisdn,
+  ];
+
+  let hasCandidate = false;
+
+  for (const raw of candidatePool) {
+    const candidate = sanitizePhoneCandidate(raw);
+    if (!candidate) continue;
+    hasCandidate = true;
+
+    try {
+      const normalized = normalizePhoneE164(candidate);
+      if (normalized) {
+        return { phoneE164: normalized, error: "missing" };
+      }
+    } catch {
+      // Normalization failed for this candidate (e.g. "N/A"); try subsequent candidates in pool
+      continue;
+    }
+  }
+
+  return {
+    error: hasCandidate ? "invalid" : "missing",
+  };
+}
+
+/**
+ * Backward-compatible helper returning normalized E.164 phone string or null.
+ */
+export function extractBotSailorPhoneCandidate(
+  body: BotSailorInboundPayload,
+  anyBody: Record<string, any>
+): string | null {
+  return extractAndNormalizeBotSailorPhone(body, anyBody).phoneE164 || null;
+}
+
+/**
  * Parses and extracts lead, button, menu, and questionnaire data from a BotSailor webhook payload.
  * Supports standard BotSailor field paths, nested subscriber objects, custom fields, and variables.
  * Resolves PR 2 Phase 4: Produces a normalized internal event structure (NormalizedBotSailorEvent).
@@ -447,44 +854,40 @@ export function parseBotSailorPayload(
   headers?: Headers | Record<string, string | string[] | undefined>
 ): NormalizedBotSailorEvent {
   if (!rawBody || typeof rawBody !== "object") {
-    throw new Error("Invalid request body. Expected JSON object from BotSailor.");
+    throw new BotSailorIngestionError("Invalid request body. Expected JSON object from BotSailor.", {
+      statusCode: 400,
+    });
   }
 
   const body = rawBody as BotSailorInboundPayload;
   const anyBody = rawBody as Record<string, any>;
 
-  // Optional debug logging of incoming BotSailor payload
+  // 1. Resolve event classification and source type FIRST (PR 2.1 Requirement 2)
+  // Ensures source metadata is available for diagnostics even if phone extraction fails
+  const { eventType, sourceType } = resolveBotSailorClassification(body, anyBody, searchParams, headers);
+
+  // Optional debug logging of incoming BotSailor payload in development
   if (process.env.NODE_ENV !== "production") {
     console.log("[BotSailor Webhook] Incoming raw payload keys:", Object.keys(anyBody));
   }
 
-  // 1. Extract phone number across various BotSailor schemas
-  const rawPhone =
-    body.phone ||
-    body.phone_number ||
-    body.whatsapp_number ||
-    body.whatsapp_id ||
-    body.mobile ||
-    body.user_phone ||
-    body.subscriber_id ||
-    anyBody.from ||
-    anyBody.sender ||
-    anyBody.sender_phone ||
-    anyBody.subscriber?.phone_number ||
-    anyBody.subscriber?.phone ||
-    anyBody.contact?.phone_number ||
-    anyBody.contact?.phone ||
-    anyBody.data?.phone_number ||
-    anyBody.data?.phone ||
-    (typeof body.custom_fields?.phone === "string" ? body.custom_fields.phone : "") ||
-    (typeof body.custom_fields?.phone_number === "string" ? body.custom_fields.phone_number : "") ||
-    (typeof body.answers?.phone === "string" ? body.answers.phone : "");
+  // 2. Extract and validate phone number across supported schemas (PR 2.1 Requirement 1 & Devin Issue 1)
+  const phoneResult = extractAndNormalizeBotSailorPhone(body, anyBody);
 
-  if (!rawPhone || typeof rawPhone !== "string" || !rawPhone.trim()) {
-    throw new Error("Missing required field: phone number (e.g. 'phone' or 'phone_number').");
+  if (!phoneResult.phoneE164) {
+    const diagnosticKeys = extractDiagnosticKeys(anyBody);
+    const errorMessage =
+      phoneResult.error === "invalid"
+        ? "Invalid international phone number. Must be valid E.164 format."
+        : "Missing required field: phone number (e.g. 'phone' or 'phone_number').";
+    throw new BotSailorIngestionError(errorMessage, {
+      sourceType,
+      diagnosticKeys,
+      statusCode: 400,
+    });
   }
 
-  const phoneE164 = normalizePhoneE164(rawPhone);
+  const phoneE164 = phoneResult.phoneE164;
 
   // Extract subscriber ID if provided by BotSailor (bounded to MAX_SUBSCRIBER_ID_LENGTH)
   const rawSubscriberId =
@@ -535,9 +938,6 @@ export function parseBotSailorPayload(
   const eventTimestamp = parseEventTimestamp(
     body.timestamp || body.time || anyBody.created_at || anyBody.date
   );
-
-  // 2. Classify event source & resolve source type (Resolves PR 2 Phase 2 & 3)
-  const { eventType, sourceType } = resolveBotSailorClassification(body, anyBody, searchParams, headers);
 
   // Extract button and menu interaction details
   const rawButtonTitle =
@@ -1048,6 +1448,11 @@ export async function recordBotSailorFailedActivity(params: {
   gymId?: string;
   errorSummary: string;
   phoneE164?: string;
+  sourceType?: string;
+  diagnosticKeys?: {
+    topLevel?: string[];
+    nested?: Record<string, string[]>;
+  };
 }) {
   try {
     let resolvedGymId = params.gymId;
@@ -1070,7 +1475,9 @@ export async function recordBotSailorFailedActivity(params: {
           source: "BOTSAILOR",
           status: "FAILED",
           phoneE164: params.phoneE164 || "unknown",
+          sourceType: params.sourceType || "unknown",
           errorSummary: params.errorSummary,
+          diagnosticKeys: params.diagnosticKeys ? (params.diagnosticKeys as Prisma.InputJsonValue) : undefined,
         },
       },
     });

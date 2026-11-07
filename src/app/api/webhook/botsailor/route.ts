@@ -4,6 +4,8 @@ import {
   parseBotSailorPayload,
   ingestBotSailorSubmission,
   recordBotSailorFailedActivity,
+  extractExplicitSource,
+  extractDiagnosticKeys,
 } from "@/lib/botsailor/service";
 
 /**
@@ -101,8 +103,35 @@ export async function POST(request: NextRequest) {
     // 5. Return fast, structured JSON response
     return NextResponse.json(result, { status: 200 });
   } catch (err: unknown) {
-    console.error("BotSailor ingestion error:", err);
+    const anyBody = rawBody && typeof rawBody === "object" ? (rawBody as Record<string, any>) : {};
     const errorMessage = err instanceof Error ? err.message : "Internal processing error.";
+
+    // PR 2.1 Requirement 3: Safe diagnostics without customer answers, secrets, or PII
+    const sourceType =
+      (err as any)?.sourceType ||
+      extractExplicitSource(anyBody as any, anyBody, searchParams, request.headers) ||
+      "unknown";
+    const diagnosticKeys =
+      (err as any)?.diagnosticKeys ||
+      extractDiagnosticKeys(anyBody);
+
+    const topKeysStr =
+      diagnosticKeys.topLevel && diagnosticKeys.topLevel.length > 0
+        ? diagnosticKeys.topLevel.join(", ")
+        : "none";
+    const nestedParts: string[] = [];
+    if (diagnosticKeys.nested) {
+      for (const [k, keys] of Object.entries(diagnosticKeys.nested)) {
+        if (Array.isArray(keys) && keys.length > 0) {
+          nestedParts.push(`${k}=[${keys.join(", ")}]`);
+        }
+      }
+    }
+    const nestedStr = nestedParts.length > 0 ? `; nested: ${nestedParts.join("; ")}` : "";
+
+    console.error(
+      `[BotSailor Webhook] Ingestion error [source=${sourceType}]: ${errorMessage} (keys: [${topKeysStr}]${nestedStr})`
+    );
 
     const isForbidden =
       errorMessage.includes("Forbidden") ||
@@ -110,6 +139,7 @@ export async function POST(request: NextRequest) {
       (err as any)?.statusCode === 403;
 
     const isClientError =
+      (err as any)?.statusCode === 400 ||
       errorMessage.includes("Missing required field") ||
       errorMessage.includes("Invalid international phone") ||
       errorMessage.includes("Invalid request body") ||
@@ -120,6 +150,8 @@ export async function POST(request: NextRequest) {
 
     await recordBotSailorFailedActivity({
       errorSummary: errorMessage,
+      sourceType,
+      diagnosticKeys,
     });
 
     return NextResponse.json(

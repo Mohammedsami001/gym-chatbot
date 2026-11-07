@@ -3,17 +3,22 @@
  */
 
 export interface BotSailorInboundPayload {
-  // Phone identifier (any of these common field names)
-  phone?: string;
-  phone_number?: string;
-  whatsapp_number?: string;
-  whatsapp_id?: string;
-  mobile?: string;
-  user_phone?: string;
-  subscriber_id?: string;
-  from?: string;
-  sender?: string;
-  sender_phone?: string;
+  // Phone identifier (any of these common field names, string or numeric)
+  phone?: string | number;
+  phone_number?: string | number;
+  whatsapp_number?: string | number;
+  whatsapp_id?: string | number;
+  mobile?: string | number;
+  user_phone?: string | number;
+  subscriber_id?: string | number;
+  from?: string | number;
+  sender?: string | number;
+  sender_phone?: string | number;
+  telephone?: string | number;
+  tel?: string | number;
+  msisdn?: string | number;
+  customer_phone?: string | number;
+  subscriber_phone?: string | number;
 
   // Name identifiers
   name?: string;
@@ -38,11 +43,17 @@ export interface BotSailorInboundPayload {
   body?: string;
   content?: string;
 
+  // Nested containers from BotSailor flows and events
+  subscriber?: Record<string, unknown>;
+  contact?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  variables?: Record<string, unknown>;
+  input_data?: Record<string, unknown>;
+  form_data?: Record<string, unknown>;
+
   // Questionnaire answers or custom fields from BotSailor flow
   custom_fields?: Record<string, unknown>;
   answers?: Record<string, unknown>;
-  variables?: Record<string, unknown>;
-  input_data?: Record<string, unknown>;
   labels?: string[];
 
   // Trial / appointment booking fields (optional)
