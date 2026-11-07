@@ -9,10 +9,12 @@ import { invalidateGymCache } from "@/lib/gym-data";
 import type {
   BotSailorInboundPayload,
   ParsedBotSailorData,
+  NormalizedBotSailorEvent,
   BotSailorIngestResult,
   BotSailorIntegrationStats,
   BotSailorRecentEvent,
   BotSailorEventType,
+  BotSailorSource,
 } from "./types";
 
 // Resource and payload bounds to protect against DoS / memory / database exhaustion (Resolves Devin Issue 4 & Issue 7)
@@ -52,6 +54,23 @@ export const EXCLUDED_ANSWER_KEYS = new Set([
   "status",
   "action",
   "timestamp",
+  "time",
+  "source",
+  "source_type",
+  "webhook_source",
+  "event",
+  "event_type",
+  "event_id",
+  "button_payload",
+  "button_text",
+  "button_title",
+  "payload",
+  "postback",
+  "quick_reply",
+  "list_reply",
+  "menu_id",
+  "menu_title",
+  "menu_item",
 ]);
 
 /**
@@ -125,19 +144,155 @@ function parseAge(raw: unknown): number | null {
 }
 
 /**
- * Explicit ingestion event classification for BotSailor payloads.
- * Resolves PR1.1 Requirement 1:
- * - INCOMING_MESSAGE: Customer sent a plain text message (e.g. "Hi", "Hello")
- * - BUTTON_CLICK: Customer tapped a button / quick reply
- * - CUSTOMER_DETAILS_SUBMISSION: Customer submitted actual questionnaire answers via flow/form
- * - UNKNOWN: Payload does not match recognized triggers
+ * Extracts and normalizes explicit source parameter from query parameters, headers, or body attributes.
+ * PR 2 Phase 3: Supports independent identification of the three BotSailor sources.
  */
-export function classifyBotSailorEvent(
+export function extractExplicitSource(
   body: BotSailorInboundPayload,
-  anyBody: Record<string, any>
-): BotSailorEventType {
+  anyBody: Record<string, any>,
+  searchParams?: URLSearchParams,
+  headers?: Headers | Record<string, string | string[] | undefined>
+): BotSailorSource | null {
+  let rawSource: string | null = null;
+
+  if (searchParams) {
+    rawSource = searchParams.get("source") || searchParams.get("event_source") || searchParams.get("source_type");
+  }
+
+  if (!rawSource && headers) {
+    if (typeof (headers as Headers).get === "function") {
+      rawSource = (headers as Headers).get("x-botsailor-source") || (headers as Headers).get("x-source");
+    } else {
+      const hObj = headers as Record<string, string | string[] | undefined>;
+      const val = hObj["x-botsailor-source"] || hObj["x-source"];
+      rawSource = Array.isArray(val) ? val[0] : val || null;
+    }
+  }
+
+  if (!rawSource) {
+    rawSource =
+      (typeof body.source === "string" ? body.source : null) ||
+      (typeof body.source_type === "string" ? body.source_type : null) ||
+      (typeof body.webhook_source === "string" ? body.webhook_source : null) ||
+      (typeof anyBody.source === "string" ? anyBody.source : null);
+  }
+
+  if (!rawSource) return null;
+
+  const normalized = rawSource.toLowerCase().trim().replace(/[\s\-]/g, "_");
+  if (
+    [
+      "incoming_message",
+      "message",
+      "incoming",
+      "text",
+      "text_message",
+      "message_received",
+    ].includes(normalized)
+  ) {
+    return "incoming_message";
+  }
+  if (
+    [
+      "button_click",
+      "button",
+      "quick_reply",
+      "postback",
+      "menu_selection",
+      "menu",
+      "list_reply",
+    ].includes(normalized)
+  ) {
+    return "button_click";
+  }
+  if (
+    [
+      "customer_details",
+      "customer_details_submission",
+      "user_input_flow",
+      "form_submission",
+      "flow_submission",
+      "questionnaire_submission",
+      "submission",
+    ].includes(normalized)
+  ) {
+    return "customer_details";
+  }
+
+  // Treat unrecognized explicit source labels (e.g. "whatsapp", "bot", "channel")
+  // as absent (null) for classification so button/message inference can run (Resolves Devin Issue: Unrecognized source drops valid messages).
+  return null;
+}
+
+/**
+ * Checks whether a button click represents an interactive menu or list selection.
+ */
+export function checkIsMenuSelection(
+  body: BotSailorInboundPayload,
+  anyBody: Record<string, any>,
+  buttonPayload: string | null,
+  buttonTitle: string | null
+): boolean {
+  if (anyBody.list_reply || anyBody.menu_title || anyBody.menu_item || anyBody.menu || anyBody.menu_id) {
+    return true;
+  }
+  if (buttonPayload) {
+    const lowerPayload = buttonPayload.toLowerCase();
+    if (
+      lowerPayload.startsWith("menu_") ||
+      lowerPayload.startsWith("select_") ||
+      lowerPayload.startsWith("list_")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Safely parses event timestamps across formats (ISO strings, unix seconds, milliseconds).
+ */
+export function parseEventTimestamp(rawTime: unknown): Date | null {
+  if (!rawTime) return null;
+  if (rawTime instanceof Date && !isNaN(rawTime.getTime())) return rawTime;
+  if (typeof rawTime === "number") {
+    const ms = rawTime < 1e11 ? rawTime * 1000 : rawTime;
+    const d = new Date(ms);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof rawTime === "string" && rawTime.trim()) {
+    const num = Number(rawTime.trim());
+    if (!isNaN(num) && num > 1e8) {
+      const ms = num < 1e11 ? num * 1000 : num;
+      const d = new Date(ms);
+      if (!isNaN(d.getTime())) return d;
+    }
+    const d = new Date(rawTime.trim());
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+/**
+ * Resolves both EventType and SourceType for incoming BotSailor webhooks.
+ * Implements precedence rules:
+ * 1. Dedicated answers / explicit form completion -> CUSTOMER_DETAILS_SUBMISSION (customer_details)
+ * 2. Explicit source parameter (if no dedicated submission answers contradict)
+ * 3. Fallback payload inference: button signal -> BUTTON_CLICK, message text -> INCOMING_MESSAGE, else UNKNOWN.
+ */
+export function resolveBotSailorClassification(
+  body: BotSailorInboundPayload,
+  anyBody: Record<string, any>,
+  searchParams?: URLSearchParams,
+  headers?: Headers | Record<string, string | string[] | undefined>
+): {
+  eventType: BotSailorEventType;
+  sourceType: BotSailorSource;
+} {
+  const explicitSource = extractExplicitSource(body, anyBody, searchParams, headers);
+
   // 1. Explicit User Input Flow / Questionnaire submission signal & dedicated answers check FIRST
-  // Resolves Devin Issue 3: Explicit submission/completion signals take precedence over generic button markers
+  // Resolves Devin Issue 3 & PR 2 Phase 2: Explicit submission/completion signals take precedence over generic button markers
   const rawEvent = (body.event || body.event_type || anyBody.trigger || anyBody.event || "")
     .toString()
     .toLowerCase()
@@ -162,6 +317,7 @@ export function classifyBotSailorEvent(
       "form_submission",
       "flow_completed",
       "user_input_flow",
+      "questionnaire_completed",
       "completed",
     ].includes(rawAction) ||
     Boolean(body.input_data || body.flow_id || body.flow_name || anyBody.user_input_flow);
@@ -175,27 +331,71 @@ export function classifyBotSailorEvent(
     (typeof body.goal === "string" && body.goal.trim().length > 0)
   );
 
-  if (isExplicitSubmissionEvent || hasDedicatedAnswers) {
-    return "CUSTOMER_DETAILS_SUBMISSION";
+  // Explicit trial booking request signal (Resolves Devin Issue: Trial bookings lost on unclassified events)
+  const isTrialBookingSignal = Boolean(
+    body.trial_date ||
+    anyBody.trial_date ||
+    body.trial_time ||
+    anyBody.trial_time ||
+    body.trial_slot ||
+    anyBody.trial_slot ||
+    body.trial_booking ||
+    anyBody.trial_booking ||
+    body.book_trial ||
+    anyBody.book_trial ||
+    body.preferred_date ||
+    anyBody.preferred_date ||
+    body.booking_date ||
+    anyBody.booking_date ||
+    (typeof body.custom_fields?.trial_date === "string" && body.custom_fields.trial_date.trim()) ||
+    (typeof body.custom_fields?.date === "string" && body.custom_fields.date.trim()) ||
+    (typeof body.custom_fields?.trial === "string" && ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase()))
+  );
+
+  if (isExplicitSubmissionEvent || hasDedicatedAnswers || isTrialBookingSignal) {
+    return {
+      eventType: "CUSTOMER_DETAILS_SUBMISSION",
+      sourceType: explicitSource || "customer_details",
+    };
   }
 
-  // 2. Button click / Quick reply interaction (standalone clicks without submission payload)
+  // 2. If explicit source is provided and no submission answers exist, honor the explicit source
+  if (explicitSource) {
+    if (explicitSource === "customer_details") {
+      return { eventType: "CUSTOMER_DETAILS_SUBMISSION", sourceType: "customer_details" };
+    }
+    if (explicitSource === "button_click") {
+      return { eventType: "BUTTON_CLICK", sourceType: "button_click" };
+    }
+    if (explicitSource === "incoming_message") {
+      return { eventType: "INCOMING_MESSAGE", sourceType: "incoming_message" };
+    }
+  }
+
+  // 3. Fallback payload inference based on button / message signals
+  // Button click / Quick reply interaction (standalone clicks without submission payload)
   const hasButtonSignal = Boolean(
     body.button_text ||
+    body.button_title ||
     body.button_payload ||
     anyBody.button ||
     anyBody.quick_reply ||
     anyBody.postback ||
+    anyBody.list_reply ||
+    anyBody.menu_title ||
+    anyBody.menu_item ||
     (body.payload && !body.message && !body.text) ||
     rawEvent === "button_click" ||
     rawAction === "button_click"
   );
   if (hasButtonSignal) {
-    return "BUTTON_CLICK";
+    return {
+      eventType: "BUTTON_CLICK",
+      sourceType: "button_click",
+    };
   }
 
-  // 3. Incoming text message (e.g. "Hi", "Hello", ordinary text)
-  // When a subscriber texts WhatsApp, BotSailor populates message/text and attaches their cached profile.
+  // Incoming text message (e.g. "Hi", "Hello", ordinary text)
   const rawMessageText =
     body.message ||
     body.text ||
@@ -206,22 +406,46 @@ export function classifyBotSailorEvent(
     null;
 
   if (typeof rawMessageText === "string" && rawMessageText.trim().length > 0) {
-    return "INCOMING_MESSAGE";
+    return {
+      eventType: "INCOMING_MESSAGE",
+      sourceType: "incoming_message",
+    };
   }
 
-  // Resolves Devin Issue 1: Do NOT use custom_fields alone to classify a text-less payload as CUSTOMER_DETAILS_SUBMISSION!
-  // Cached custom_fields are persistent profile attributes, not proof of a new submission.
-  return "UNKNOWN";
+  // Resolves Devin Issue 1 & PR 2 Phase 2 D:
+  // Text-less event without button or submission answers is safely classified as UNKNOWN
+  return {
+    eventType: "UNKNOWN",
+    sourceType: "unknown",
+  };
+}
+
+/**
+ * Backward-compatible wrapper returning only the BotSailorEventType.
+ */
+export function classifyBotSailorEvent(
+  body: BotSailorInboundPayload,
+  anyBody: Record<string, any>,
+  searchParams?: URLSearchParams,
+  headers?: Headers | Record<string, string | string[] | undefined>
+): BotSailorEventType {
+  return resolveBotSailorClassification(body, anyBody, searchParams, headers).eventType;
 }
 
 /**
  * Parses and extracts lead and questionnaire data from a BotSailor webhook payload.
  * Supports standard BotSailor field paths, nested subscriber objects, custom fields, and variables.
  */
+/**
+ * Parses and extracts lead, button, menu, and questionnaire data from a BotSailor webhook payload.
+ * Supports standard BotSailor field paths, nested subscriber objects, custom fields, and variables.
+ * Resolves PR 2 Phase 4: Produces a normalized internal event structure (NormalizedBotSailorEvent).
+ */
 export function parseBotSailorPayload(
   rawBody: unknown,
-  searchParams?: URLSearchParams
-): ParsedBotSailorData {
+  searchParams?: URLSearchParams,
+  headers?: Headers | Record<string, string | string[] | undefined>
+): NormalizedBotSailorEvent {
   if (!rawBody || typeof rawBody !== "object") {
     throw new Error("Invalid request body. Expected JSON object from BotSailor.");
   }
@@ -277,8 +501,83 @@ export function parseBotSailorPayload(
       ? String(rawSubscriberId).slice(0, MAX_SUBSCRIBER_ID_LENGTH)
       : null;
 
-  // 2. Classify event source (Resolves PR1.1 Requirement 1)
-  const eventType = classifyBotSailorEvent(body, anyBody);
+  // Extract event ID if provided
+  const rawEventId =
+    body.event_id ||
+    body.id ||
+    anyBody.message_id ||
+    anyBody.msg_id ||
+    anyBody.webhook_id ||
+    anyBody.delivery_id ||
+    null;
+  const eventId =
+    typeof rawEventId === "string" && rawEventId.trim()
+      ? rawEventId.trim().slice(0, 128)
+      : typeof rawEventId === "number"
+      ? String(rawEventId).slice(0, 128)
+      : null;
+
+  // Extract conversation ID if provided
+  const rawConversationId =
+    body.conversation_id ||
+    anyBody.conversation?.id ||
+    anyBody.chat_id ||
+    anyBody.session_id ||
+    null;
+  const conversationId =
+    typeof rawConversationId === "string" && rawConversationId.trim()
+      ? rawConversationId.trim().slice(0, 128)
+      : typeof rawConversationId === "number"
+      ? String(rawConversationId).slice(0, 128)
+      : null;
+
+  // Extract event timestamp
+  const eventTimestamp = parseEventTimestamp(
+    body.timestamp || body.time || anyBody.created_at || anyBody.date
+  );
+
+  // 2. Classify event source & resolve source type (Resolves PR 2 Phase 2 & 3)
+  const { eventType, sourceType } = resolveBotSailorClassification(body, anyBody, searchParams, headers);
+
+  // Extract button and menu interaction details
+  const rawButtonTitle =
+    body.button_text ||
+    body.button_title ||
+    body.title ||
+    anyBody.button?.text ||
+    anyBody.button?.title ||
+    anyBody.quick_reply?.text ||
+    anyBody.quick_reply?.title ||
+    anyBody.list_reply?.title ||
+    anyBody.menu_item ||
+    null;
+  const buttonTitle =
+    typeof rawButtonTitle === "string" && rawButtonTitle.trim()
+      ? rawButtonTitle.trim().slice(0, 256)
+      : null;
+
+  const rawButtonPayload =
+    body.button_payload ||
+    body.payload ||
+    anyBody.button?.payload ||
+    anyBody.quick_reply?.payload ||
+    anyBody.list_reply?.id ||
+    anyBody.postback?.payload ||
+    anyBody.menu_id ||
+    null;
+  const buttonPayload =
+    typeof rawButtonPayload === "string" && rawButtonPayload.trim()
+      ? rawButtonPayload.trim().slice(0, 256)
+      : typeof rawButtonPayload === "number" || typeof rawButtonPayload === "boolean"
+      ? String(rawButtonPayload)
+      : null;
+
+  const isMenuSelection = checkIsMenuSelection(body, anyBody, buttonPayload, buttonTitle);
+  const rawMenuTitle = anyBody.menu_title || anyBody.menu || null;
+  const menuTitle =
+    typeof rawMenuTitle === "string" && rawMenuTitle.trim()
+      ? rawMenuTitle.trim().slice(0, 256)
+      : null;
 
   // 3. Extract customer name
   // Differentiate fresh submission values from persistent subscriber custom_fields (Resolves Devin Issue 2)
@@ -383,7 +682,7 @@ export function parseBotSailorPayload(
     anyBody.last_message ||
     null;
 
-  const messageText = typeof rawMessageText === "string" && rawMessageText.trim() ? rawMessageText.trim() : null;
+  const messageText = typeof rawMessageText === "string" && rawMessageText.trim() ? rawMessageText.trim().slice(0, MAX_METADATA_MESSAGE_LENGTH) : null;
 
   // 7. Extract subscriber custom fields (persistent profile attributes attached by BotSailor)
   // Resolves PR1.1 Requirement 3 & Devin Issue 5: Bound all non-primitive and string values to prevent storage bypass
@@ -541,8 +840,33 @@ export function parseBotSailorPayload(
     searchParams?.get("gym_id") ||
     null;
 
+  // Sanitize rawPayload: scrub credentials
+  const safeRawPayload: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(anyBody)) {
+    const lowerKey = k.toLowerCase();
+    if (lowerKey.includes("secret") || lowerKey.includes("token") || lowerKey.includes("password")) {
+      safeRawPayload[k] = "[REDACTED]";
+    } else {
+      safeRawPayload[k] = v;
+    }
+  }
+
   return {
+    sourceType,
+    eventType,
+    eventId,
+    targetGymIdentifier,
     phoneE164,
+    subscriberId,
+    conversationId,
+    messageText,
+    buttonTitle,
+    buttonPayload,
+    isMenuSelection,
+    menuTitle,
+    submittedAnswers: answers,
+    answers,
+    subscriberCustomFields,
     name,
     age,
     gender,
@@ -551,14 +875,9 @@ export function parseBotSailorPayload(
     submittedAge,
     submittedGender,
     submittedFitnessGoal,
-    messageText,
-    subscriberId,
-    eventType,
-    answers,
-    subscriberCustomFields,
     trialBooking,
-    targetGymIdentifier,
-    rawPayload: body as Record<string, unknown>,
+    eventTimestamp,
+    rawPayload: safeRawPayload,
   };
 }
 
@@ -973,15 +1292,82 @@ export async function ingestBotSailorSubmission(
           throw new Error("Failed to resolve enquiry session.");
         }
 
-        // Resolves PR1.1 Requirement 5 (Session Integrity):
+        // PR 2 Phase 2 D: Diagnostic handling for unclassified payloads
+        // Identity is established, but event could not be classified.
+        // 1. Re-use or safely create customer & lead without changing demographics.
+        // 2. Do not write to AnswerHistory.
+        // 3. Do not mark questionnaire completed.
+        // 4. Record diagnostic ActivityEvent BOTSAILOR_UNKNOWN_EVENT.
+        // 5. Return status: skipped (unless explicit trial booking is present to ensure trial request is recorded).
+        if (parsed.eventType === "UNKNOWN" && !trialBooking) {
+          const boundedSubscriberId = subscriberId ? subscriberId.slice(0, MAX_SUBSCRIBER_ID_LENGTH) : undefined;
+          const safeRawKeys = Object.keys(parsed.rawPayload || {}).slice(0, 20);
+
+          await tx.activityEvent.create({
+            data: {
+              gymId: gym.id,
+              customerId,
+              leadId,
+              sessionId: session.id,
+              type: "BOTSAILOR_UNKNOWN_EVENT",
+              description: `Unclassified BotSailor webhook payload received`,
+              metadata: {
+                source: "BOTSAILOR",
+                status: "SKIPPED",
+                action: "skipped",
+                sourceType: parsed.sourceType,
+                eventType: "UNKNOWN",
+                phoneE164,
+                subscriberId: boundedSubscriberId,
+                eventId: parsed.eventId || undefined,
+                conversationId: parsed.conversationId || undefined,
+                rawKeys: safeRawKeys,
+              },
+            },
+          });
+
+          invalidateGymCache(gym.id);
+
+          return {
+            success: true,
+            status: "skipped",
+            action: "skipped",
+            message: `Payload received and logged as unclassified event for ${phoneE164} at ${gym.name}.`,
+            reason: "Unrecognized event type or payload structure.",
+            gymId: gym.id,
+            gymName: gym.name,
+            customerId,
+            leadId,
+            customerPhone: phoneE164,
+            customerName,
+            leadStatus,
+            leadPriority,
+            answersCount: 0,
+            eventType: "UNKNOWN",
+            sourceType: parsed.sourceType,
+          };
+        }
+
+        // Resolves PR1.1 Requirement 5 (Session Integrity) & Devin Issues 3 & 4:
         // Sessions created from incoming messages must remain ACTIVE.
-        // Only mark COMPLETED if explicit flow completion event is received.
+        // Only mark COMPLETED if explicit flow completion event or action is received.
+        const completionRawEvent = (parsed.rawPayload?.event || parsed.rawPayload?.event_type || "")
+          .toString()
+          .toLowerCase()
+          .trim();
+        const completionRawAction = (parsed.rawPayload?.action || "")
+          .toString()
+          .toLowerCase()
+          .trim();
+
         const isFlowCompleted =
           parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" &&
           Boolean(
-            parsed.rawPayload?.event === "flow_completed" ||
-            parsed.rawPayload?.event === "questionnaire_completed" ||
-            parsed.rawPayload?.action === "flow_completed" ||
+            completionRawEvent === "flow_completed" ||
+            completionRawEvent === "questionnaire_completed" ||
+            completionRawAction === "flow_completed" ||
+            completionRawAction === "questionnaire_completed" ||
+            completionRawAction === "completed" ||
             parsed.rawPayload?.status === "completed"
           );
 
@@ -1085,20 +1471,34 @@ export async function ingestBotSailorSubmission(
         let eventType: string;
         let eventDescription: string;
 
-        if (!isExisting) {
-          eventType = "BOTSAILOR_LEAD_CREATED";
-          eventDescription = messageText
-            ? `New lead created from incoming WhatsApp message: "${messageText.slice(0, 50)}"`
-            : `New lead created from BotSailor WhatsApp chatbot`;
-        } else if (trialBooked) {
+        if (trialBooked) {
           eventType = "BOTSAILOR_TRIAL_REQUESTED";
           eventDescription = `Trial booking requested via BotSailor WhatsApp chatbot`;
+        } else if (isFlowCompleted) {
+          // Resolves Devin Issues 3 & 4: Base questionnaire completion activity strictly on isFlowCompleted
+          // regardless of answer count, and never emit completion activity for incoming messages.
+          eventType = "BOTSAILOR_QUESTIONNAIRE_COMPLETED";
+          eventDescription = `Questionnaire completed via BotSailor WhatsApp chatbot${answersCount > 0 ? ` (${answersCount} answers recorded)` : ""}`;
         } else if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
           eventType = "BOTSAILOR_LEAD_UPDATED";
           eventDescription = `Lead updated via BotSailor questionnaire submission (${answersCount} answers recorded)`;
         } else if (parsed.eventType === "BUTTON_CLICK") {
-          eventType = "BOTSAILOR_BUTTON_CLICKED";
-          eventDescription = `Button clicked via BotSailor WhatsApp chatbot`;
+          if (parsed.isMenuSelection) {
+            eventType = "BOTSAILOR_MENU_SELECTED";
+            eventDescription = parsed.buttonTitle
+              ? `Menu item selected via BotSailor: "${parsed.buttonTitle}"${parsed.buttonPayload ? ` (id: ${parsed.buttonPayload})` : ""}`
+              : `Menu selection made via BotSailor WhatsApp chatbot`;
+          } else {
+            eventType = "BOTSAILOR_BUTTON_CLICKED";
+            eventDescription = parsed.buttonTitle
+              ? `Button clicked via BotSailor: "${parsed.buttonTitle}"${parsed.buttonPayload ? ` (payload: ${parsed.buttonPayload})` : ""}`
+              : `Button clicked via BotSailor WhatsApp chatbot`;
+          }
+        } else if (!isExisting) {
+          eventType = "BOTSAILOR_LEAD_CREATED";
+          eventDescription = messageText
+            ? `New lead created from incoming WhatsApp message: "${messageText.slice(0, 50)}"`
+            : `New lead created from BotSailor WhatsApp chatbot`;
         } else {
           eventType = "BOTSAILOR_MESSAGE_RECEIVED";
           eventDescription = messageText
@@ -1129,10 +1529,18 @@ export async function ingestBotSailorSubmission(
               source: "BOTSAILOR",
               status: "SUCCESS",
               action,
+              sourceType: parsed.sourceType,
               eventType: parsed.eventType,
               phoneE164,
               subscriberId: boundedSubscriberId,
+              conversationId: parsed.conversationId || undefined,
+              eventId: parsed.eventId || undefined,
               messageText: boundedMessageText,
+              buttonTitle: parsed.buttonTitle || undefined,
+              buttonPayload: parsed.buttonPayload || undefined,
+              isMenuSelection: parsed.isMenuSelection || undefined,
+              menuTitle: parsed.menuTitle || undefined,
+              eventTimestamp: parsed.eventTimestamp ? parsed.eventTimestamp.toISOString() : undefined,
               answersCount,
               trialBooked,
               importedProfile: importedProfile ? (importedProfile as Prisma.InputJsonValue) : undefined,
@@ -1161,6 +1569,7 @@ export async function ingestBotSailorSubmission(
           trialBooked,
           answersCount,
           eventType: parsed.eventType,
+          sourceType: parsed.sourceType,
         };
       });
     } catch (err: any) {
@@ -1231,6 +1640,8 @@ export async function getBotSailorIntegrationStats(gymId: string): Promise<BotSa
             "BOTSAILOR_LEAD_UPDATED",
             "BOTSAILOR_MESSAGE_RECEIVED",
             "BOTSAILOR_BUTTON_CLICKED",
+            "BOTSAILOR_MENU_SELECTED",
+            "BOTSAILOR_QUESTIONNAIRE_COMPLETED",
             "BOTSAILOR_TRIAL_REQUESTED",
           ],
         },
@@ -1239,7 +1650,9 @@ export async function getBotSailorIntegrationStats(gymId: string): Promise<BotSa
     prisma.activityEvent.count({
       where: {
         gymId,
-        type: "BOTSAILOR_WEBHOOK_SKIPPED",
+        type: {
+          in: ["BOTSAILOR_WEBHOOK_SKIPPED", "BOTSAILOR_UNKNOWN_EVENT"],
+        },
       },
     }),
     prisma.activityEvent.count({
@@ -1256,14 +1669,19 @@ export async function getBotSailorIntegrationStats(gymId: string): Promise<BotSa
       e.type === "BOTSAILOR_LEAD_UPDATED" ||
       e.type === "BOTSAILOR_MESSAGE_RECEIVED" ||
       e.type === "BOTSAILOR_BUTTON_CLICKED" ||
+      e.type === "BOTSAILOR_MENU_SELECTED" ||
+      e.type === "BOTSAILOR_QUESTIONNAIRE_COMPLETED" ||
       e.type === "BOTSAILOR_TRIAL_REQUESTED"
   );
   const lastReceivedEvent = events[0];
 
   const recentEvents: BotSailorRecentEvent[] = events.map((event) => {
     let status: "SUCCESS" | "SKIPPED" | "FAILED" = "SUCCESS";
-    if (event.type === "BOTSAILOR_WEBHOOK_SKIPPED") status = "SKIPPED";
-    else if (event.type === "BOTSAILOR_WEBHOOK_FAILED") status = "FAILED";
+    if (event.type === "BOTSAILOR_WEBHOOK_SKIPPED" || event.type === "BOTSAILOR_UNKNOWN_EVENT") {
+      status = "SKIPPED";
+    } else if (event.type === "BOTSAILOR_WEBHOOK_FAILED") {
+      status = "FAILED";
+    }
 
     const meta = event.metadata as Record<string, unknown> | null;
     const phone = (meta?.phoneE164 as string) || event.customer?.phoneE164;

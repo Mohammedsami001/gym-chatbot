@@ -1,6 +1,11 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
+import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-safety";
+
+// Verify test database safety before connecting or executing destructive operations
+ensureSafeTestDatabase();
+
 import { prisma } from "../src/lib/prisma";
 import { POST, GET } from "../src/app/api/webhook/botsailor/route";
 import { listLeadsForGym, extractFitnessGoal } from "../src/lib/gym-data";
@@ -10,11 +15,14 @@ const TEST_PHONE = "+919876500099";
 const GREETING_PHONE = "+919876500088";
 const NESTED_PHONE = "+919876500077";
 
+const ALL_LEGACY_TEST_PHONES = [TEST_PHONE, GREETING_PHONE, NESTED_PHONE, "+919876500066"];
+
 async function cleanupTestData() {
   console.log("Cleaning up any existing test records...");
+  validateSyntheticTestPhones(ALL_LEGACY_TEST_PHONES);
 
   const existingCustomers = await prisma.customer.findMany({
-    where: { phoneE164: { in: [TEST_PHONE, GREETING_PHONE, NESTED_PHONE, "+919876500066"] } },
+    where: { phoneE164: { in: ALL_LEGACY_TEST_PHONES } },
     select: { id: true, gymId: true },
   });
 
@@ -293,23 +301,50 @@ async function runTestSuite() {
     console.log("  ✔ Trial date and evening slot accurately combined to 18:00 on November 20.\n");
 
     // ------------------------------------------------------------------------
-    // Test 3i: Resource bounds on unbounded answers (Devin Issue 7)
+    // Test 3i: Resource bounds on unbounded answers & custom fields (PR 1.1 decoupling)
     // ------------------------------------------------------------------------
-    console.log("[Test 3i] Verify answer bounding and key/value limits (Issue 7)...");
+    console.log("[Test 3i] Verify answer bounding and key/value limits (Issue 7 & PR 1.1)...");
     const { parseBotSailorPayload, MAX_ANSWERS_COUNT } = await import("../src/lib/botsailor/service");
+
+    // Part A: Verify that historical custom_fields are kept in subscriberCustomFields and NOT merged into answers (PR 1.1)
     const oversizedCustomFields: Record<string, string> = {};
     for (let i = 0; i < 50; i++) {
       oversizedCustomFields[`custom_field_${i}`] = `value_${i}_${"x".repeat(1200)}`;
     }
-    const parsedOversized = parseBotSailorPayload({
+    const parsedCustomOnly = parseBotSailorPayload({
       phone: "+919876543210",
       event: "form_submission",
       custom_fields: oversizedCustomFields,
     });
-    assert.ok(Object.keys(parsedOversized.answers).length <= MAX_ANSWERS_COUNT, "Answers must be capped at MAX_ANSWERS_COUNT");
-    const firstVal = Object.values(parsedOversized.answers)[0] as string;
-    assert.ok(firstVal.length <= 1000, "Answer value must be truncated to 1000 characters");
-    console.log("  ✔ Oversized answers capped and truncated safely.\n");
+    assert.equal(
+      Object.keys(parsedCustomOnly.answers).length,
+      0,
+      "Historical custom_fields must never automatically become newly submitted questionnaire answers"
+    );
+    assert.ok(
+      Object.keys(parsedCustomOnly.subscriberCustomFields || {}).length <= MAX_ANSWERS_COUNT,
+      "Subscriber custom fields must be capped at MAX_ANSWERS_COUNT"
+    );
+    const firstCustomVal = Object.values(parsedCustomOnly.subscriberCustomFields || {})[0] as string;
+    assert.ok(firstCustomVal.length <= 1000, "Subscriber custom field value must be truncated to 1000 characters");
+
+    // Part B: Verify resource bounds on actual submitted answers from dedicated answer containers
+    const oversizedAnswers: Record<string, string> = {};
+    for (let i = 0; i < 60; i++) {
+      oversizedAnswers[`question_${i}`] = `answer_${i}_${"y".repeat(1200)}`;
+    }
+    const parsedDedicated = parseBotSailorPayload({
+      phone: "+919876543210",
+      event: "form_submission",
+      answers: oversizedAnswers,
+    });
+    assert.ok(
+      Object.keys(parsedDedicated.answers).length <= MAX_ANSWERS_COUNT,
+      "Submitted answers must be capped at MAX_ANSWERS_COUNT"
+    );
+    const firstAnsVal = Object.values(parsedDedicated.answers)[0] as string;
+    assert.ok(firstAnsVal.length <= 1000, "Answer value must be truncated to 1000 characters");
+    console.log("  ✔ Custom fields decoupling and oversized answer truncation verified safely.\n");
 
     // ------------------------------------------------------------------------
     // Test 3j: Concurrent deliveries handle atomic upsert safely (Devin Issue 2)
@@ -361,6 +396,12 @@ async function runTestSuite() {
       age: 26,
       gender: "male",
       fitness_goal: "Muscle Building",
+      answers: {
+        workout_frequency: "4-5 days/week",
+        experience_level: "Intermediate",
+        preferred_time: "Evening",
+        target_weight: "75kg",
+      },
       custom_fields: {
         workout_frequency: "4-5 days/week",
         experience_level: "Intermediate",
@@ -410,6 +451,13 @@ async function runTestSuite() {
       phone_number: TEST_PHONE, // using alternative field name
       name: "Aarav S. Mehta", // updated name
       age: 27, // updated age
+      fitness_goal: "Strength & Powerlifting", // updated goal
+      answers: {
+        fitness_goal: "Strength & Powerlifting", // updated goal
+        workout_frequency: "5-6 days/week",
+        experience_level: "Advanced",
+        new_custom_field: "Requires personal trainer",
+      },
       custom_fields: {
         fitness_goal: "Strength & Powerlifting", // updated goal
         workout_frequency: "5-6 days/week",
