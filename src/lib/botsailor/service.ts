@@ -12,6 +12,7 @@ import type {
   BotSailorIngestResult,
   BotSailorIntegrationStats,
   BotSailorRecentEvent,
+  BotSailorEventType,
 } from "./types";
 
 // Resource and payload bounds to protect against DoS / memory / database exhaustion (Resolves Devin Issue 4 & Issue 7)
@@ -124,6 +125,97 @@ function parseAge(raw: unknown): number | null {
 }
 
 /**
+ * Explicit ingestion event classification for BotSailor payloads.
+ * Resolves PR1.1 Requirement 1:
+ * - INCOMING_MESSAGE: Customer sent a plain text message (e.g. "Hi", "Hello")
+ * - BUTTON_CLICK: Customer tapped a button / quick reply
+ * - CUSTOMER_DETAILS_SUBMISSION: Customer submitted actual questionnaire answers via flow/form
+ * - UNKNOWN: Payload does not match recognized triggers
+ */
+export function classifyBotSailorEvent(
+  body: BotSailorInboundPayload,
+  anyBody: Record<string, any>
+): BotSailorEventType {
+  // 1. Button click / Quick reply interaction
+  const hasButtonSignal = Boolean(
+    body.button_text ||
+    body.button_payload ||
+    anyBody.button ||
+    anyBody.quick_reply ||
+    anyBody.postback ||
+    (body.payload && !body.message && !body.text) ||
+    body.event === "button_click" ||
+    body.action === "button_click"
+  );
+  if (hasButtonSignal) {
+    return "BUTTON_CLICK";
+  }
+
+  // 2. Explicit User Input Flow / Questionnaire submission signal
+  const rawEvent = (body.event || body.event_type || anyBody.trigger || anyBody.event || "")
+    .toString()
+    .toLowerCase()
+    .trim();
+  const rawAction = (body.action || anyBody.action || "")
+    .toString()
+    .toLowerCase()
+    .trim();
+
+  const isExplicitSubmissionEvent =
+    [
+      "submission",
+      "form_submission",
+      "flow_completed",
+      "questionnaire_submission",
+      "customer_details_submission",
+      "user_input_flow",
+      "questionnaire_completed",
+    ].includes(rawEvent) ||
+    [
+      "submission",
+      "form_submission",
+      "flow_completed",
+      "user_input_flow",
+      "completed",
+    ].includes(rawAction) ||
+    Boolean(body.input_data || body.flow_id || body.flow_name || anyBody.user_input_flow);
+
+  if (isExplicitSubmissionEvent) {
+    return "CUSTOMER_DETAILS_SUBMISSION";
+  }
+
+  // 3. Incoming text message (e.g. "Hi", "Hello", ordinary text)
+  // When a subscriber texts WhatsApp, BotSailor populates message/text and attaches their cached profile.
+  const rawMessageText =
+    body.message ||
+    body.text ||
+    body.message_text ||
+    body.body ||
+    body.content ||
+    anyBody.last_message ||
+    null;
+
+  if (typeof rawMessageText === "string" && rawMessageText.trim().length > 0) {
+    return "INCOMING_MESSAGE";
+  }
+
+  // 4. Questionnaire submission without text message (e.g. direct flow webhook action forwarding answers)
+  const hasAnswers = Boolean(
+    (body.answers && Object.keys(body.answers).length > 0) ||
+    (body.input_data && Object.keys(body.input_data).length > 0) ||
+    (body.custom_fields && Object.keys(body.custom_fields).length > 0) ||
+    body.fitness_goal ||
+    body.goal
+  );
+
+  if (hasAnswers) {
+    return "CUSTOMER_DETAILS_SUBMISSION";
+  }
+
+  return "UNKNOWN";
+}
+
+/**
  * Parses and extracts lead and questionnaire data from a BotSailor webhook payload.
  * Supports standard BotSailor field paths, nested subscriber objects, custom fields, and variables.
  */
@@ -186,7 +278,10 @@ export function parseBotSailorPayload(
       ? String(rawSubscriberId).slice(0, MAX_SUBSCRIBER_ID_LENGTH)
       : null;
 
-  // 2. Extract customer name
+  // 2. Classify event source (Resolves PR1.1 Requirement 1)
+  const eventType = classifyBotSailorEvent(body, anyBody);
+
+  // 3. Extract customer name
   let name: string | null = null;
   const rawName =
     body.name ||
@@ -212,7 +307,7 @@ export function parseBotSailorPayload(
     }
   }
 
-  // 3. Extract age & gender
+  // 4. Extract age & gender
   const age =
     parseAge(body.age) ??
     parseAge(body.custom_fields?.age) ??
@@ -223,7 +318,7 @@ export function parseBotSailorPayload(
     parseGender(body.custom_fields?.gender) ??
     parseGender(body.answers?.gender);
 
-  // 4. Extract fitness goal
+  // 5. Extract fitness goal
   const rawGoal =
     body.fitness_goal ||
     body.goal ||
@@ -236,7 +331,7 @@ export function parseBotSailorPayload(
 
   const fitnessGoal = typeof rawGoal === "string" && rawGoal.trim() ? rawGoal.trim() : null;
 
-  // 5. Extract incoming message text if present
+  // 6. Extract incoming message text if present
   const rawMessageText =
     body.message ||
     body.text ||
@@ -248,76 +343,92 @@ export function parseBotSailorPayload(
 
   const messageText = typeof rawMessageText === "string" && rawMessageText.trim() ? rawMessageText.trim() : null;
 
-  // 6. Gather all questionnaire answers and custom fields with bounded limits (Resolves Devin Issue 4 & Issue 7)
-  const answers: Record<string, unknown> = {};
-
-  if (name) answers["customer_name"] = name;
-  if (age) answers["age"] = age;
-  if (gender) answers["gender"] = gender.toLowerCase();
-  if (fitnessGoal) {
-    answers["primary_goal"] = fitnessGoal;
-    answers["fitness_goal"] = fitnessGoal;
-  }
-  if (messageText) {
-    answers["inquiry_message"] = messageText.slice(0, MAX_ANSWER_VALUE_LENGTH);
-  }
-
-  // Merge custom_fields, answers, input_data, or variables
-  const nestedSources = [
-    body.custom_fields,
-    body.answers,
-    body.variables,
-    body.input_data,
-  ];
-
-  for (const source of nestedSources) {
-    if (source && typeof source === "object" && !Array.isArray(source)) {
-      for (const [k, v] of Object.entries(source)) {
-        if (Object.keys(answers).length >= MAX_ANSWERS_COUNT) break;
-        if (v !== undefined && v !== null && v !== "") {
-          const cleanKey = k.toLowerCase().trim().replace(/[\s\-]/g, "_").slice(0, MAX_ANSWER_KEY_LENGTH);
-          // Omit transport, routing, and metadata fields so nested phones don't create fake leads (Resolves Devin Issue 4)
-          if (EXCLUDED_ANSWER_KEYS.has(cleanKey)) continue;
-
-          let safeVal: unknown = v;
-          if (typeof v === "string") {
-            safeVal = v.slice(0, MAX_ANSWER_VALUE_LENGTH);
-          } else if (typeof v === "object") {
-            safeVal = JSON.stringify(v).slice(0, MAX_ANSWER_VALUE_LENGTH);
-          }
-          answers[cleanKey] = safeVal;
+  // 7. Extract subscriber custom fields (persistent profile attributes attached by BotSailor)
+  // Resolves PR1.1 Requirement 3: Kept distinct from newly submitted questionnaire answers
+  const subscriberCustomFields: Record<string, unknown> = {};
+  const rawCustomFields = body.custom_fields || anyBody.subscriber?.custom_fields;
+  if (rawCustomFields && typeof rawCustomFields === "object" && !Array.isArray(rawCustomFields)) {
+    for (const [k, v] of Object.entries(rawCustomFields)) {
+      if (Object.keys(subscriberCustomFields).length >= MAX_ANSWERS_COUNT) break;
+      if (v !== undefined && v !== null && v !== "") {
+        const cleanKey = k.toLowerCase().trim().replace(/[\s\-]/g, "_").slice(0, MAX_ANSWER_KEY_LENGTH);
+        if (!EXCLUDED_ANSWER_KEYS.has(cleanKey)) {
+          subscriberCustomFields[cleanKey] =
+            typeof v === "string" ? v.slice(0, MAX_ANSWER_VALUE_LENGTH) : v;
         }
       }
     }
   }
 
-  // Also extract recognized flat fields
-  const flatFieldKeys = [
-    "experience_level",
-    "experience",
-    "workout_frequency",
-    "workout_days",
-    "preferred_time",
-    "preferred_slot",
-    "membership_preference",
-    "plan_preference",
-    "budget",
-    "comments",
-    "notes",
-    "health_conditions",
-    "injuries",
-  ];
+  // 8. Gather questionnaire answers ONLY for verified CUSTOMER_DETAILS_SUBMISSION events (Resolves PR1.1 Requirement 1 & 2)
+  // For INCOMING_MESSAGE: do NOT treat cached custom_fields as newly submitted questionnaire answers!
+  const answers: Record<string, unknown> = {};
 
-  for (const k of flatFieldKeys) {
-    if (Object.keys(answers).length >= MAX_ANSWERS_COUNT) break;
-    if (body[k] !== undefined && body[k] !== null && body[k] !== "") {
-      const v = body[k];
-      const safeVal = typeof v === "string" ? v.slice(0, MAX_ANSWER_VALUE_LENGTH) : v;
-      answers[k] = safeVal;
+  if (eventType === "CUSTOMER_DETAILS_SUBMISSION") {
+    if (name) answers["customer_name"] = name;
+    if (age) answers["age"] = age;
+    if (gender) answers["gender"] = gender.toLowerCase();
+    if (fitnessGoal) {
+      answers["primary_goal"] = fitnessGoal;
+      answers["fitness_goal"] = fitnessGoal;
+    }
+
+    // Merge custom_fields, answers, input_data, or variables
+    const nestedSources = [
+      body.custom_fields,
+      body.answers,
+      body.variables,
+      body.input_data,
+    ];
+
+    for (const source of nestedSources) {
+      if (source && typeof source === "object" && !Array.isArray(source)) {
+        for (const [k, v] of Object.entries(source)) {
+          if (Object.keys(answers).length >= MAX_ANSWERS_COUNT) break;
+          if (v !== undefined && v !== null && v !== "") {
+            const cleanKey = k.toLowerCase().trim().replace(/[\s\-]/g, "_").slice(0, MAX_ANSWER_KEY_LENGTH);
+            if (EXCLUDED_ANSWER_KEYS.has(cleanKey)) continue;
+
+            let safeVal: unknown = v;
+            if (typeof v === "string") {
+              safeVal = v.slice(0, MAX_ANSWER_VALUE_LENGTH);
+            } else if (typeof v === "object") {
+              safeVal = JSON.stringify(v).slice(0, MAX_ANSWER_VALUE_LENGTH);
+            }
+            answers[cleanKey] = safeVal;
+          }
+        }
+      }
+    }
+
+    // Also extract recognized flat fields
+    const flatFieldKeys = [
+      "experience_level",
+      "experience",
+      "workout_frequency",
+      "workout_days",
+      "preferred_time",
+      "preferred_slot",
+      "membership_preference",
+      "plan_preference",
+      "budget",
+      "comments",
+      "notes",
+      "health_conditions",
+      "injuries",
+    ];
+
+    for (const k of flatFieldKeys) {
+      if (Object.keys(answers).length >= MAX_ANSWERS_COUNT) break;
+      if (body[k] !== undefined && body[k] !== null && body[k] !== "") {
+        const v = body[k];
+        const safeVal = typeof v === "string" ? v.slice(0, MAX_ANSWER_VALUE_LENGTH) : v;
+        answers[k] = safeVal;
+      }
     }
   }
 
-  // 7. Extract trial booking ONLY if explicitly requested (Resolves Devin Issue 1 & Issue 3)
+  // 9. Extract trial booking ONLY if explicitly requested (Resolves Devin Issue 1 & Issue 3)
   const rawTrialDate =
     body.trial_date ||
     body.appointment_date ||
@@ -368,7 +479,7 @@ export function parseBotSailorPayload(
     };
   }
 
-  // 8. Extract target gym identifier
+  // 10. Extract target gym identifier
   const targetGymIdentifier =
     body.gym_slug ||
     body.gymSlug ||
@@ -388,7 +499,9 @@ export function parseBotSailorPayload(
     fitnessGoal,
     messageText,
     subscriberId,
+    eventType,
     answers,
+    subscriberCustomFields,
     trialBooking,
     targetGymIdentifier,
     rawPayload: body as Record<string, unknown>,
@@ -651,39 +764,69 @@ export async function ingestBotSailorSubmission(
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
       return await prisma.$transaction(async (tx) => {
-        // Atomically upsert customer using composite unique key [gymId, phoneE164]
-        const customer = await tx.customer.upsert({
+        // Look up existing customer using composite unique key [gymId, phoneE164]
+        const existingCustomer = await tx.customer.findUnique({
           where: {
             gymId_phoneE164: {
               gymId: gym.id,
               phoneE164,
             },
           },
-          create: {
-            gymId: gym.id,
-            phoneE164,
-            name: name || null,
-            age: age || null,
-            gender: gender || null,
-          },
-          update: {
-            ...(name ? { name } : {}),
-            ...(age ? { age } : {}),
-            ...(gender ? { gender } : {}),
-          },
           include: {
             lead: true,
           },
         });
 
-        const isExisting = Boolean(customer.lead);
+        const isExisting = Boolean(existingCustomer);
         const action: "created" | "updated" = isExisting ? "updated" : "created";
+
+        let customer: NonNullable<typeof existingCustomer>;
+
+        if (!existingCustomer) {
+          // New customer: create with safely initialized contact attributes if provided
+          customer = await tx.customer.create({
+            data: {
+              gymId: gym.id,
+              phoneE164,
+              name: name || null,
+              age: age || null,
+              gender: gender || null,
+            },
+            include: {
+              lead: true,
+            },
+          });
+        } else {
+          // Existing customer (Resolves PR1.1 Requirement 4 - Protect GymFlow as Source of Truth):
+          // Only update demographic fields if event is CUSTOMER_DETAILS_SUBMISSION.
+          // For INCOMING_MESSAGE or BUTTON_CLICK, never overwrite existing customer fields with cached BotSailor attributes.
+          if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && (name || age || gender)) {
+            customer = await tx.customer.update({
+              where: { id: existingCustomer.id },
+              data: {
+                ...(name ? { name } : {}),
+                ...(age ? { age } : {}),
+                ...(gender ? { gender } : {}),
+              },
+              include: {
+                lead: true,
+              },
+            });
+          } else {
+            customer = existingCustomer;
+          }
+        }
+
         const customerId = customer.id;
         const customerName = customer.name;
 
         // Atomically resolve or upsert Lead
         let leadStatus: LeadStatus = trialBooking ? "TRIAL_BOOKED" : "NEW";
-        let leadPriority: Priority = trialBooking ? "HIGH" : fitnessGoal ? "HIGH" : "MEDIUM";
+        let leadPriority: Priority = trialBooking
+          ? "HIGH"
+          : (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && fitnessGoal)
+          ? "HIGH"
+          : "MEDIUM";
 
         const leadUpdateData: Prisma.LeadUpdateInput = {
           updatedAt: new Date(),
@@ -706,7 +849,7 @@ export async function ingestBotSailorSubmission(
             // A closed/converted lead remains unchanged without an explicit qualifying action.
           } else {
             // Active lead: preserve current active status (e.g. INTERESTED, ENGAGED), do not downgrade.
-            if (fitnessGoal && customer.lead.calculatedPriority === "MEDIUM") {
+            if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && fitnessGoal && customer.lead.calculatedPriority === "MEDIUM") {
               leadUpdateData.calculatedPriority = "HIGH";
             }
           }
@@ -732,45 +875,70 @@ export async function ingestBotSailorSubmission(
         const sessionContext = await getOrCreateActiveSession(gym.id, customerId, leadId, tx);
         const session = sessionContext.session;
 
-        // 4. Persist all questionnaire answers into AnswerHistory
-        let answersCount = 0;
-        const answerEntries = Object.entries(answers);
+        // Resolves PR1.1 Requirement 5 (Session Integrity):
+        // Sessions created from incoming messages must remain ACTIVE.
+        // Only mark COMPLETED if explicit flow completion event is received.
+        const isFlowCompleted =
+          parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" &&
+          Boolean(
+            parsed.rawPayload?.event === "flow_completed" ||
+            parsed.rawPayload?.event === "questionnaire_completed" ||
+            parsed.rawPayload?.action === "flow_completed" ||
+            parsed.rawPayload?.status === "completed"
+          );
 
-        for (const [key, val] of answerEntries) {
-          if (val === undefined || val === null || val === "") continue;
-
-          const existingAnswers = await tx.answerHistory.findMany({
-            where: {
-              sessionId: session.id,
-              questionKey: key,
+        if (isFlowCompleted && session.status === "ACTIVE") {
+          await tx.enquirySession.update({
+            where: { id: session.id },
+            data: {
+              status: "COMPLETED",
+              completedAt: new Date(),
             },
-            orderBy: { revision: "desc" },
           });
+        }
 
-          const maxRevision = existingAnswers.length > 0 ? existingAnswers[0].revision : 0;
+        // 4. Persist questionnaire answers into AnswerHistory ONLY for verified CUSTOMER_DETAILS_SUBMISSION (Resolves PR1.1 Requirement 2 & 5)
+        // For INCOMING_MESSAGE or BUTTON_CLICK: do NOT write anything to AnswerHistory!
+        let answersCount = 0;
+        if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
+          const answerEntries = Object.entries(answers);
 
-          if (existingAnswers.length > 0) {
-            await tx.answerHistory.updateMany({
+          for (const [key, val] of answerEntries) {
+            if (val === undefined || val === null || val === "") continue;
+
+            const existingAnswers = await tx.answerHistory.findMany({
               where: {
                 sessionId: session.id,
                 questionKey: key,
+              },
+              orderBy: { revision: "desc" },
+            });
+
+            const maxRevision = existingAnswers.length > 0 ? existingAnswers[0].revision : 0;
+
+            if (existingAnswers.length > 0) {
+              await tx.answerHistory.updateMany({
+                where: {
+                  sessionId: session.id,
+                  questionKey: key,
+                  isCurrent: true,
+                },
+                data: { isCurrent: false },
+              });
+            }
+
+            await tx.answerHistory.create({
+              data: {
+                sessionId: session.id,
+                questionKey: key,
+                value: val as Prisma.InputJsonValue,
+                revision: maxRevision + 1,
                 isCurrent: true,
               },
-              data: { isCurrent: false },
             });
+
+            answersCount++;
           }
-
-          await tx.answerHistory.create({
-            data: {
-              sessionId: session.id,
-              questionKey: key,
-              value: val as Prisma.InputJsonValue,
-              revision: maxRevision + 1,
-              isCurrent: true,
-            },
-          });
-
-          answersCount++;
         }
 
         // 5. Handle Free Trial Request if provided
@@ -815,15 +983,6 @@ export async function ingestBotSailorSubmission(
           trialBooked = true;
         }
 
-        // Determine substantive questionnaire answers count (excluding transport/message fields)
-        // Resolves Devin Issue 3: Follow-up messages misclassified as lead updates
-        const substantiveQuestionnaireKeys = Object.keys(answers).filter(
-          (k) =>
-            !["inquiry_message", "message", "text", "message_text"].includes(k) &&
-            !EXCLUDED_ANSWER_KEYS.has(k)
-        );
-        const substantiveAnswersCount = substantiveQuestionnaireKeys.length;
-
         // 6. Create Activity Log Event
         let eventType: string;
         let eventDescription: string;
@@ -836,9 +995,12 @@ export async function ingestBotSailorSubmission(
         } else if (trialBooked) {
           eventType = "BOTSAILOR_TRIAL_REQUESTED";
           eventDescription = `Trial booking requested via BotSailor WhatsApp chatbot`;
-        } else if (substantiveAnswersCount > 0) {
+        } else if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
           eventType = "BOTSAILOR_LEAD_UPDATED";
-          eventDescription = `Lead updated via BotSailor WhatsApp chatbot (${substantiveAnswersCount} answers recorded)`;
+          eventDescription = `Lead updated via BotSailor questionnaire submission (${answersCount} answers recorded)`;
+        } else if (parsed.eventType === "BUTTON_CLICK") {
+          eventType = "BOTSAILOR_BUTTON_CLICKED";
+          eventDescription = `Button clicked via BotSailor WhatsApp chatbot`;
         } else {
           eventType = "BOTSAILOR_MESSAGE_RECEIVED";
           eventDescription = messageText
@@ -849,6 +1011,12 @@ export async function ingestBotSailorSubmission(
         // Bounded metadata fields to prevent storage exhaustion (Resolves Devin Issue 4)
         const boundedSubscriberId = subscriberId ? subscriberId.slice(0, MAX_SUBSCRIBER_ID_LENGTH) : undefined;
         const boundedMessageText = messageText ? messageText.slice(0, MAX_METADATA_MESSAGE_LENGTH) : undefined;
+
+        // Resolves PR1.1 Requirement 3: Safely capture historical imported attributes in metadata without corrupting AnswerHistory
+        const importedProfile =
+          !isExisting && parsed.subscriberCustomFields && Object.keys(parsed.subscriberCustomFields).length > 0
+            ? parsed.subscriberCustomFields
+            : undefined;
 
         await tx.activityEvent.create({
           data: {
@@ -863,11 +1031,13 @@ export async function ingestBotSailorSubmission(
               source: "BOTSAILOR",
               status: "SUCCESS",
               action,
+              eventType: parsed.eventType,
               phoneE164,
               subscriberId: boundedSubscriberId,
               messageText: boundedMessageText,
-              answersCount: substantiveAnswersCount,
+              answersCount,
               trialBooked,
+              importedProfile: importedProfile ? (importedProfile as Prisma.InputJsonValue) : undefined,
             },
           },
         });
@@ -891,7 +1061,8 @@ export async function ingestBotSailorSubmission(
           leadStatus,
           leadPriority,
           trialBooked,
-          answersCount: substantiveAnswersCount,
+          answersCount,
+          eventType: parsed.eventType,
         };
       });
     } catch (err: any) {
@@ -961,6 +1132,7 @@ export async function getBotSailorIntegrationStats(gymId: string): Promise<BotSa
             "BOTSAILOR_LEAD_CREATED",
             "BOTSAILOR_LEAD_UPDATED",
             "BOTSAILOR_MESSAGE_RECEIVED",
+            "BOTSAILOR_BUTTON_CLICKED",
             "BOTSAILOR_TRIAL_REQUESTED",
           ],
         },
@@ -985,6 +1157,7 @@ export async function getBotSailorIntegrationStats(gymId: string): Promise<BotSa
       e.type === "BOTSAILOR_LEAD_CREATED" ||
       e.type === "BOTSAILOR_LEAD_UPDATED" ||
       e.type === "BOTSAILOR_MESSAGE_RECEIVED" ||
+      e.type === "BOTSAILOR_BUTTON_CLICKED" ||
       e.type === "BOTSAILOR_TRIAL_REQUESTED"
   );
   const lastReceivedEvent = events[0];

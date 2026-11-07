@@ -303,6 +303,7 @@ async function runTestSuite() {
     }
     const parsedOversized = parseBotSailorPayload({
       phone: "+919876543210",
+      event: "form_submission",
       custom_fields: oversizedCustomFields,
     });
     assert.ok(Object.keys(parsedOversized.answers).length <= MAX_ANSWERS_COUNT, "Answers must be capped at MAX_ANSWERS_COUNT");

@@ -67,6 +67,12 @@ export interface BotSailorInboundPayload {
   [key: string]: unknown;
 }
 
+export type BotSailorEventType =
+  | "INCOMING_MESSAGE"
+  | "BUTTON_CLICK"
+  | "CUSTOMER_DETAILS_SUBMISSION"
+  | "UNKNOWN";
+
 export interface ParsedBotSailorData {
   phoneE164: string;
   name: string | null;
@@ -75,7 +81,9 @@ export interface ParsedBotSailorData {
   fitnessGoal: string | null;
   messageText: string | null;
   subscriberId?: string | null;
+  eventType: BotSailorEventType;
   answers: Record<string, unknown>;
+  subscriberCustomFields?: Record<string, unknown>;
   trialBooking?: {
     requestedFor: Date;
     slot?: string;
@@ -101,6 +109,7 @@ export interface BotSailorIngestResult {
   leadPriority?: string;
   trialBooked?: boolean;
   answersCount?: number;
+  eventType?: BotSailorEventType;
 }
 
 export interface BotSailorRecentEvent {
