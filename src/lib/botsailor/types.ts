@@ -74,6 +74,7 @@ export interface ParsedBotSailorData {
   gender: "MALE" | "FEMALE" | "OTHER" | "PREFER_NOT_TO_SAY" | null;
   fitnessGoal: string | null;
   messageText: string | null;
+  subscriberId?: string | null;
   answers: Record<string, unknown>;
   trialBooking?: {
     requestedFor: Date;

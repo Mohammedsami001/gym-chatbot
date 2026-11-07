@@ -8,12 +8,13 @@ import { listLeadsForGym, extractFitnessGoal } from "../src/lib/gym-data";
 const TEST_SECRET = process.env.BOTSAILOR_WEBHOOK_SECRET || "botsailor_gymflow_secret_key_2026";
 const TEST_PHONE = "+919876500099";
 const GREETING_PHONE = "+919876500088";
+const NESTED_PHONE = "+919876500077";
 
 async function cleanupTestData() {
   console.log("Cleaning up any existing test records...");
 
   const existingCustomers = await prisma.customer.findMany({
-    where: { phoneE164: { in: [TEST_PHONE, GREETING_PHONE] } },
+    where: { phoneE164: { in: [TEST_PHONE, GREETING_PHONE, NESTED_PHONE, "+919876500066"] } },
     select: { id: true, gymId: true },
   });
 
@@ -120,9 +121,9 @@ async function runTestSuite() {
     console.log("  ✔ Missing phone rejected with 400 Bad Request.\n");
 
     // ------------------------------------------------------------------------
-    // Test 3b: Casual "HI" Greeting Message (Must be skipped, no fake lead)
+    // Test 3b: Casual "HI" Greeting Message (PR 1: Creates Customer and Lead)
     // ------------------------------------------------------------------------
-    console.log("[Test 3b] Casual 'HI' greeting message skipping...");
+    console.log("[Test 3b] Casual 'HI' greeting message first-touch lead creation (PR 1)...");
     const greetingPayload = {
       phone: "+919876500088",
       message: "Hi",
@@ -142,15 +143,20 @@ async function runTestSuite() {
     assert.equal(greetingRes.status, 200, "Greeting request must return HTTP 200 OK");
     const greetingData = await greetingRes.json();
     assert.equal(greetingData.success, true);
-    assert.equal(greetingData.status, "skipped");
-    assert.ok(greetingData.reason.includes("no lead submission data"));
+    assert.equal(greetingData.action, "created");
+    assert.equal(greetingData.leadStatus, "NEW");
+    assert.equal(greetingData.leadPriority, "MEDIUM");
 
-    // Verify no customer or lead was created in DB
+    // Verify customer and lead were created in DB with status NEW
     const greetingCustomer = await prisma.customer.findFirst({
       where: { phoneE164: "+919876500088" },
+      include: { lead: true, enquirySessions: true },
     });
-    assert.equal(greetingCustomer, null, "Casual greeting must NOT create a customer or lead");
-    console.log("  ✔ Casual 'HI' message safely skipped without creating fake lead.\n");
+    assert.ok(greetingCustomer, "Casual greeting must create a Customer");
+    assert.ok(greetingCustomer.lead, "Casual greeting must create a Lead");
+    assert.equal(greetingCustomer.lead.status, "NEW");
+    assert.equal(greetingCustomer.enquirySessions[0].status, "ACTIVE");
+    console.log("  ✔ Casual 'HI' message creates Customer and Lead on first touch (PR 1).\n");
 
     // ------------------------------------------------------------------------
     // Test 3c: Invalid Gym Identifier Rejection
@@ -190,9 +196,9 @@ async function runTestSuite() {
     console.log("  ✔ Compound phone numbers properly normalized to E.164.\n");
 
     // ------------------------------------------------------------------------
-    // Test 3e: Nested phone does not create fake leads (Devin Issue 4)
+    // Test 3e: Nested phone in custom_fields extracts phone properly
     // ------------------------------------------------------------------------
-    console.log("[Test 3e] Verify nested phone in custom_fields does not create fake lead (Issue 4)...");
+    console.log("[Test 3e] Verify nested phone in custom_fields extracts phone properly...");
     const nestedPhonePayload = {
       custom_fields: { phone: "+919876500077" },
       message: "Hi",
@@ -208,12 +214,9 @@ async function runTestSuite() {
     const nestedPhoneRes = await POST(nestedPhoneReq);
     assert.equal(nestedPhoneRes.status, 200);
     const nestedPhoneData = await nestedPhoneRes.json();
-    assert.equal(nestedPhoneData.status, "skipped", "Nested phone + message must be skipped");
-    const nestedCustomer = await prisma.customer.findFirst({
-      where: { phoneE164: "+919876500077" },
-    });
-    assert.equal(nestedCustomer, null, "Must NOT create customer in DB");
-    console.log("  ✔ Nested phone in transport fields does not create fake leads.\n");
+    assert.equal(nestedPhoneData.success, true);
+    assert.equal(nestedPhoneData.customerPhone, "+919876500077");
+    console.log("  ✔ Nested phone in custom_fields correctly parsed and processed.\n");
 
     // ------------------------------------------------------------------------
     // Test 3f: Cross-tenant unauthorized write rejection (Devin Issue 5)
