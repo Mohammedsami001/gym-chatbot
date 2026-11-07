@@ -64,8 +64,44 @@ export interface BotSailorInboundPayload {
   gym?: string;
 
   // Catch-all for additional custom parameters from BotSailor HTTP action
+  // Source identifier
+  source?: string;
+  source_type?: string;
+  webhook_source?: string;
+
+  // Event identifiers
+  event?: string;
+  event_type?: string;
+  event_id?: string | number;
+  action?: string;
+  trigger?: string;
+  id?: string | number;
+  conversation_id?: string | number;
+
+  // Button fields
+  button_text?: string;
+  button_title?: string;
+  button_payload?: string;
+  payload?: string;
+  title?: string;
+
+  // Menu / interactive list fields
+  menu_title?: string;
+  menu_id?: string;
+  menu_item?: string;
+
+  // Timestamp
+  timestamp?: string | number;
+  time?: string | number;
+
   [key: string]: unknown;
 }
+
+export type BotSailorSource =
+  | "incoming_message"
+  | "button_click"
+  | "customer_details"
+  | "unknown";
 
 export type BotSailorEventType =
   | "INCOMING_MESSAGE"
@@ -73,8 +109,22 @@ export type BotSailorEventType =
   | "CUSTOMER_DETAILS_SUBMISSION"
   | "UNKNOWN";
 
-export interface ParsedBotSailorData {
+export interface NormalizedBotSailorEvent {
+  sourceType: BotSailorSource;
+  eventType: BotSailorEventType;
+  eventId: string | null;
+  targetGymIdentifier: string | null;
   phoneE164: string;
+  subscriberId: string | null;
+  conversationId: string | null;
+  messageText: string | null;
+  buttonTitle: string | null;
+  buttonPayload: string | null;
+  isMenuSelection: boolean;
+  menuTitle: string | null;
+  submittedAnswers: Record<string, unknown>;
+  answers: Record<string, unknown>; // backward-compatible alias to submittedAnswers
+  subscriberCustomFields?: Record<string, unknown>;
   name: string | null;
   age: number | null;
   gender: "MALE" | "FEMALE" | "OTHER" | "PREFER_NOT_TO_SAY" | null;
@@ -83,19 +133,16 @@ export interface ParsedBotSailorData {
   submittedAge?: number | null;
   submittedGender?: "MALE" | "FEMALE" | "OTHER" | "PREFER_NOT_TO_SAY" | null;
   submittedFitnessGoal?: string | null;
-  messageText: string | null;
-  subscriberId?: string | null;
-  eventType: BotSailorEventType;
-  answers: Record<string, unknown>;
-  subscriberCustomFields?: Record<string, unknown>;
   trialBooking?: {
     requestedFor: Date;
     slot?: string;
     notes?: string;
   } | null;
-  targetGymIdentifier?: string | null;
+  eventTimestamp: Date | null;
   rawPayload: Record<string, unknown>;
 }
+
+export type ParsedBotSailorData = NormalizedBotSailorEvent;
 
 export interface BotSailorIngestResult {
   success: boolean;
@@ -114,6 +161,7 @@ export interface BotSailorIngestResult {
   trialBooked?: boolean;
   answersCount?: number;
   eventType?: BotSailorEventType;
+  sourceType?: BotSailorSource;
 }
 
 export interface BotSailorRecentEvent {

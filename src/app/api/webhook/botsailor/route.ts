@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
 
   // 3. Validate & Map BotSailor payload fields
   try {
-    const parsedData = parseBotSailorPayload(rawBody, searchParams);
+    const parsedData = parseBotSailorPayload(rawBody, searchParams, request.headers);
 
     // 4. Ingest lead with atomic concurrency safety and tenant authorization checks
     const result = await ingestBotSailorSubmission(parsedData, providedSecret);
