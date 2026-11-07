@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../src/lib/prisma";
 import { POST } from "../src/app/api/webhook/botsailor/route";
 import { listLeadsForGym } from "../src/lib/gym-data";
+import { processInboundMessage } from "../src/lib/conversation/engine";
 
 const TEST_SECRET = process.env.BOTSAILOR_WEBHOOK_SECRET || "botsailor_gymflow_secret_key_2026";
 
@@ -16,6 +17,10 @@ const PHONE_CASE_7 = "+919876501107"; // Existing customer info preservation
 const PHONE_CASE_8 = "+919876501108"; // Staff status preservation
 const PHONE_CASE_9 = "+919876501109"; // ActivityEvent linking
 const PHONE_CASE_10 = "+919876501110"; // Concurrency test
+const PHONE_DEVIN_1 = "+919876501111"; // Devin Issue 1: Transition to conversation engine
+const PHONE_DEVIN_2 = "+919876501112"; // Devin Issue 2: Terminal CONVERTED/LOST preservation
+const PHONE_DEVIN_3 = "+919876501113"; // Devin Issue 3: Plain follow-up message classification
+const PHONE_DEVIN_4 = "+919876501114"; // Devin Issue 4: Bounded metadata storage
 
 const ALL_TEST_PHONES = [
   PHONE_CASE_1,
@@ -26,6 +31,10 @@ const ALL_TEST_PHONES = [
   PHONE_CASE_8,
   PHONE_CASE_9,
   PHONE_CASE_10,
+  PHONE_DEVIN_1,
+  PHONE_DEVIN_2,
+  PHONE_DEVIN_3,
+  PHONE_DEVIN_4,
 ];
 
 async function cleanupTestData() {
@@ -500,8 +509,274 @@ async function runTests() {
     assert.equal(lead10Count, 1, "Exactly 1 Lead must exist despite concurrent calls");
     console.log("  ✔ Concurrency safety verified: atomic transaction & retry loop prevented duplicates.\n");
 
+    // ------------------------------------------------------------------------
+    // Case 11 (Devin Issue 1): Webhook to Engine Transition (Single Active Session)
+    // ------------------------------------------------------------------------
+    console.log("[Case 11] Devin Issue 1: Webhook to conversation engine transition...");
+    // 1. Webhook receives "Hi"
+    const req11 = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_1,
+        message: "Hi",
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    const res11 = await POST(req11);
+    assert.equal(res11.status, 200);
+
+    const cust11 = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: primaryGym.id, phoneE164: PHONE_DEVIN_1 } },
+      include: { enquirySessions: true },
+    });
+    assert.ok(cust11);
+    assert.equal(cust11.enquirySessions.length, 1);
+    assert.ok(cust11.enquirySessions[0].questionnaireVersionId, "Session must have questionnaireVersionId assigned");
+    const initialSessionId = cust11.enquirySessions[0].id;
+
+    // 2. Customer then sends message through WhatsApp conversation engine
+    const engineResult = await processInboundMessage({
+      gymId: primaryGym.id,
+      fromPhone: PHONE_DEVIN_1,
+      text: "Devin Test User",
+    });
+    assert.equal(engineResult.success, true);
+    assert.equal(engineResult.sessionId, initialSessionId, "Engine must reuse existing webhook active session");
+
+    // 3. Verify exactly 1 active session exists for this customer
+    const allSessions11 = await prisma.enquirySession.findMany({
+      where: { customerId: cust11.id },
+    });
+    assert.equal(allSessions11.length, 1, "Must NOT create duplicate active session");
+    assert.equal(allSessions11[0].id, initialSessionId);
+    console.log("  ✔ Transition from webhook to conversation engine reuses single active session (Issue 1 Resolved).\n");
+
+    // ------------------------------------------------------------------------
+    // Case 12 (Devin Issue 2): Terminal Status CONVERTED and LOST Preservation
+    // ------------------------------------------------------------------------
+    console.log("[Case 12] Devin Issue 2: Terminal CONVERTED and LOST status preservation...");
+    // 1. Create lead
+    const req12 = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_2,
+        name: "Terminal Status Test",
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    const res12 = await POST(req12);
+    const data12 = await res12.json();
+
+    // Staff marks lead as CONVERTED
+    await prisma.lead.update({
+      where: { id: data12.leadId },
+      data: {
+        status: "CONVERTED",
+        closedAt: new Date(),
+      },
+    });
+
+    // Customer sends casual greeting
+    const req12Greeting = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_2,
+        message: "Hi again!",
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    const res12Greeting = await POST(req12Greeting);
+    assert.equal(res12Greeting.status, 200);
+
+    // Verify status remains CONVERTED
+    const lead12Converted = await prisma.lead.findUnique({
+      where: { id: data12.leadId },
+    });
+    assert.equal(lead12Converted?.status, "CONVERTED", "CONVERTED lead must NOT be reset to NEW on greeting");
+    assert.ok(lead12Converted?.closedAt, "closedAt must remain set");
+
+    // Staff marks lead as LOST
+    await prisma.lead.update({
+      where: { id: data12.leadId },
+      data: { status: "LOST", closedAt: new Date() },
+    });
+
+    // Customer sends casual follow-up
+    const req12LostGreeting = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_2,
+        message: "Just checking in",
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    await POST(req12LostGreeting);
+
+    const lead12Lost = await prisma.lead.findUnique({
+      where: { id: data12.leadId },
+    });
+    assert.equal(lead12Lost?.status, "LOST", "LOST lead must NOT be reset to NEW on ordinary message");
+
+    // Explicit trial booking elevates to TRIAL_BOOKED
+    const req12Trial = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_2,
+        trial_date: "2026-11-20",
+        slot: "evening",
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    await POST(req12Trial);
+
+    const lead12Trial = await prisma.lead.findUnique({
+      where: { id: data12.leadId },
+    });
+    assert.equal(lead12Trial?.status, "TRIAL_BOOKED", "Trial booking advances status to TRIAL_BOOKED");
+    console.log("  ✔ Terminal statuses CONVERTED and LOST preserved on ordinary messages (Issue 2 Resolved).\n");
+
+    // ------------------------------------------------------------------------
+    // Case 13 (Devin Issue 3): Plain Follow-Up Classified as MESSAGE_RECEIVED
+    // ------------------------------------------------------------------------
+    console.log("[Case 13] Devin Issue 3: Plain follow-up message classification...");
+    // 1. Initial touch
+    const req13Init = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_3,
+        name: "Follow-up User",
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    const res13Init = await POST(req13Init);
+    const data13Init = await res13Init.json();
+
+    // 2. Follow-up plain message (no questionnaire fields)
+    const req13FollowUp = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_3,
+        message: "Thanks!",
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    const res13FollowUp = await POST(req13FollowUp);
+    const data13FollowUp = await res13FollowUp.json();
+    assert.equal(data13FollowUp.action, "updated");
+    assert.equal(data13FollowUp.answersCount, 0, "Plain message must report 0 substantive questionnaire answers");
+
+    const events13 = await prisma.activityEvent.findMany({
+      where: { customerId: data13Init.customerId },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.equal(
+      events13[0].type,
+      "BOTSAILOR_MESSAGE_RECEIVED",
+      "Plain follow-up must be classified as BOTSAILOR_MESSAGE_RECEIVED"
+    );
+
+    // 3. Subsequent real questionnaire answer submission
+    const req13Answer = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_3,
+        fitness_goal: "Weight Loss",
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    await POST(req13Answer);
+
+    const events13AfterAnswer = await prisma.activityEvent.findMany({
+      where: { customerId: data13Init.customerId },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.equal(
+      events13AfterAnswer[0].type,
+      "BOTSAILOR_LEAD_UPDATED",
+      "Real questionnaire submission must be classified as BOTSAILOR_LEAD_UPDATED"
+    );
+    console.log("  ✔ Plain follow-ups correctly classified as BOTSAILOR_MESSAGE_RECEIVED (Issue 3 Resolved).\n");
+
+    // ------------------------------------------------------------------------
+    // Case 14 (Devin Issue 4): Bounded Metadata Storage
+    // ------------------------------------------------------------------------
+    console.log("[Case 14] Devin Issue 4: Bounded metadata storage...");
+    const massiveMessage = "A".repeat(5000);
+    const massiveSubscriberId = "SUB_".repeat(100);
+
+    const req14 = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PHONE_DEVIN_4,
+        message: massiveMessage,
+        subscriber_id: massiveSubscriberId,
+        gym_slug: primaryGym.slug,
+      }),
+    });
+    const res14 = await POST(req14);
+    assert.equal(res14.status, 200);
+
+    const cust14 = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: primaryGym.id, phoneE164: PHONE_DEVIN_4 } },
+    });
+    assert.ok(cust14);
+
+    const event14 = await prisma.activityEvent.findFirst({
+      where: { customerId: cust14.id },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.ok(event14);
+    const meta14 = event14.metadata as Record<string, unknown>;
+    assert.ok(typeof meta14.messageText === "string");
+    assert.ok(
+      meta14.messageText.length <= 1000,
+      `messageText in metadata must be <= 1000 chars, got ${meta14.messageText.length}`
+    );
+    assert.ok(typeof meta14.subscriberId === "string");
+    assert.ok(
+      meta14.subscriberId.length <= 128,
+      `subscriberId in metadata must be <= 128 chars, got ${meta14.subscriberId.length}`
+    );
+    console.log("  ✔ Unbounded messages and subscriberId capped safely in metadata (Issue 4 Resolved).\n");
+
     console.log("===============================================================");
-    console.log("  All 10 Test Cases Passed Successfully!                       ");
+    console.log("  All 14 Test Cases Passed Successfully!                       ");
     console.log("===============================================================");
   } finally {
     await cleanupTestData();
@@ -513,3 +788,4 @@ runTests().catch((err) => {
   console.error("Test execution failed:", err);
   process.exit(1);
 });
+

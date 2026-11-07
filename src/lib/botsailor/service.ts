@@ -4,6 +4,7 @@ import type { Prisma, Gender, Priority, LeadStatus } from "@/generated/prisma/cl
 import { normalizePhoneE164 } from "@/lib/conversation/phone";
 import { validateCustomerName } from "@/lib/conversation/question-flow";
 import { resolveTrialAppointmentDate } from "@/lib/conversation/trial-service";
+import { getOrCreateActiveSession } from "@/lib/conversation/session-manager";
 import { invalidateGymCache } from "@/lib/gym-data";
 import type {
   BotSailorInboundPayload,
@@ -13,10 +14,12 @@ import type {
   BotSailorRecentEvent,
 } from "./types";
 
-// Resource and payload bounds to protect against DoS / memory / database exhaustion (Resolves Devin Issue 7)
+// Resource and payload bounds to protect against DoS / memory / database exhaustion (Resolves Devin Issue 4 & Issue 7)
 export const MAX_ANSWERS_COUNT = 30;
 export const MAX_ANSWER_KEY_LENGTH = 64;
 export const MAX_ANSWER_VALUE_LENGTH = 1000;
+export const MAX_METADATA_MESSAGE_LENGTH = 1000;
+export const MAX_SUBSCRIBER_ID_LENGTH = 128;
 
 // Transport, routing, and metadata keys that must NEVER be treated as questionnaire answers (Resolves Devin Issue 4)
 export const EXCLUDED_ANSWER_KEYS = new Set([
@@ -168,7 +171,7 @@ export function parseBotSailorPayload(
 
   const phoneE164 = normalizePhoneE164(rawPhone);
 
-  // Extract subscriber ID if provided by BotSailor
+  // Extract subscriber ID if provided by BotSailor (bounded to MAX_SUBSCRIBER_ID_LENGTH)
   const rawSubscriberId =
     body.subscriber_id ||
     anyBody.subscriber?.id ||
@@ -178,9 +181,9 @@ export function parseBotSailorPayload(
     null;
   const subscriberId =
     typeof rawSubscriberId === "string" && rawSubscriberId.trim()
-      ? rawSubscriberId.trim()
+      ? rawSubscriberId.trim().slice(0, MAX_SUBSCRIBER_ID_LENGTH)
       : typeof rawSubscriberId === "number"
-      ? String(rawSubscriberId)
+      ? String(rawSubscriberId).slice(0, MAX_SUBSCRIBER_ID_LENGTH)
       : null;
 
   // 2. Extract customer name
@@ -687,17 +690,25 @@ export async function ingestBotSailorSubmission(
         };
 
         if (customer.lead) {
-          if (customer.lead.status === "LOST" || customer.lead.status === "CONVERTED") {
-            leadUpdateData.status = trialBooking ? "TRIAL_BOOKED" : "NEW";
-            leadUpdateData.closedAt = null;
-          } else if (trialBooking && customer.lead.status !== "TRIAL_BOOKED") {
-            leadUpdateData.status = "TRIAL_BOOKED";
-          }
+          const isTerminal = customer.lead.status === "LOST" || customer.lead.status === "CONVERTED";
 
           if (trialBooking) {
+            // Explicit trial booking advances status to TRIAL_BOOKED and reopens if closed
+            leadUpdateData.status = "TRIAL_BOOKED";
+            if (isTerminal) {
+              leadUpdateData.closedAt = null;
+            }
             leadUpdateData.calculatedPriority = "HIGH";
-          } else if (fitnessGoal && customer.lead.calculatedPriority === "MEDIUM") {
-            leadUpdateData.calculatedPriority = "HIGH";
+          } else if (isTerminal) {
+            // Resolves Devin Issue 2: Greetings reopen closed and converted leads
+            // Preserve terminal statuses (CONVERTED and LOST) on ordinary first-touch/follow-up messages.
+            // Do NOT reset CONVERTED or LOST to NEW on casual greetings or ordinary text.
+            // A closed/converted lead remains unchanged without an explicit qualifying action.
+          } else {
+            // Active lead: preserve current active status (e.g. INTERESTED, ENGAGED), do not downgrade.
+            if (fitnessGoal && customer.lead.calculatedPriority === "MEDIUM") {
+              leadUpdateData.calculatedPriority = "HIGH";
+            }
           }
         }
 
@@ -717,26 +728,9 @@ export async function ingestBotSailorSubmission(
         leadPriority = lead.calculatedPriority;
 
         // 3. Resolve or create EnquirySession for storing answers (keep ACTIVE, do not complete on first touch)
-        let session = await tx.enquirySession.findFirst({
-          where: {
-            gymId: gym.id,
-            customerId,
-            leadId,
-            status: "ACTIVE",
-          },
-          orderBy: { startedAt: "desc" },
-        });
-
-        if (!session) {
-          session = await tx.enquirySession.create({
-            data: {
-              gymId: gym.id,
-              customerId,
-              leadId,
-              status: "ACTIVE",
-            },
-          });
-        }
+        // Coordinate with conversation engine session manager so active sessions are unified and have questionnaireVersionId (Resolves Devin Issue 1)
+        const sessionContext = await getOrCreateActiveSession(gym.id, customerId, leadId, tx);
+        const session = sessionContext.session;
 
         // 4. Persist all questionnaire answers into AnswerHistory
         let answersCount = 0;
@@ -821,6 +815,15 @@ export async function ingestBotSailorSubmission(
           trialBooked = true;
         }
 
+        // Determine substantive questionnaire answers count (excluding transport/message fields)
+        // Resolves Devin Issue 3: Follow-up messages misclassified as lead updates
+        const substantiveQuestionnaireKeys = Object.keys(answers).filter(
+          (k) =>
+            !["inquiry_message", "message", "text", "message_text"].includes(k) &&
+            !EXCLUDED_ANSWER_KEYS.has(k)
+        );
+        const substantiveAnswersCount = substantiveQuestionnaireKeys.length;
+
         // 6. Create Activity Log Event
         let eventType: string;
         let eventDescription: string;
@@ -833,15 +836,19 @@ export async function ingestBotSailorSubmission(
         } else if (trialBooked) {
           eventType = "BOTSAILOR_TRIAL_REQUESTED";
           eventDescription = `Trial booking requested via BotSailor WhatsApp chatbot`;
-        } else if (answersCount > 0) {
+        } else if (substantiveAnswersCount > 0) {
           eventType = "BOTSAILOR_LEAD_UPDATED";
-          eventDescription = `Lead updated via BotSailor WhatsApp chatbot (${answersCount} answers recorded)`;
+          eventDescription = `Lead updated via BotSailor WhatsApp chatbot (${substantiveAnswersCount} answers recorded)`;
         } else {
           eventType = "BOTSAILOR_MESSAGE_RECEIVED";
           eventDescription = messageText
             ? `Incoming WhatsApp message: "${messageText.slice(0, 50)}"`
             : `Incoming WhatsApp message received`;
         }
+
+        // Bounded metadata fields to prevent storage exhaustion (Resolves Devin Issue 4)
+        const boundedSubscriberId = subscriberId ? subscriberId.slice(0, MAX_SUBSCRIBER_ID_LENGTH) : undefined;
+        const boundedMessageText = messageText ? messageText.slice(0, MAX_METADATA_MESSAGE_LENGTH) : undefined;
 
         await tx.activityEvent.create({
           data: {
@@ -857,9 +864,9 @@ export async function ingestBotSailorSubmission(
               status: "SUCCESS",
               action,
               phoneE164,
-              subscriberId: subscriberId || undefined,
-              messageText: messageText || undefined,
-              answersCount,
+              subscriberId: boundedSubscriberId,
+              messageText: boundedMessageText,
+              answersCount: substantiveAnswersCount,
               trialBooked,
             },
           },
@@ -884,7 +891,7 @@ export async function ingestBotSailorSubmission(
           leadStatus,
           leadPriority,
           trialBooked,
-          answersCount,
+          answersCount: substantiveAnswersCount,
         };
       });
     } catch (err: any) {

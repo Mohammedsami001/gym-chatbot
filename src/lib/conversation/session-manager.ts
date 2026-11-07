@@ -17,13 +17,14 @@ export async function getOrCreateActiveSession(
   leadId: string,
   txOrPrisma: Prisma.TransactionClient | typeof prisma = prisma
 ): Promise<ActiveSessionContext> {
-  // 1. Look for existing ACTIVE session
-  const existingActive = await txOrPrisma.enquirySession.findFirst({
+  // 1. Look for existing ACTIVE session (deterministic ordering, most recent first)
+  let existingActive = await txOrPrisma.enquirySession.findFirst({
     where: {
       gymId,
       customerId,
       status: "ACTIVE",
     },
+    orderBy: { startedAt: "desc" },
     include: {
       questionnaireVersion: true,
       answers: {
@@ -32,6 +33,48 @@ export async function getOrCreateActiveSession(
       },
     },
   });
+
+  // If an active session exists but lacks a questionnaireVersion, attach targetVersion to heal it
+  // Resolves Devin Issue 1 (First-touch leads acquire duplicate active sessions)
+  if (existingActive && !existingActive.questionnaireVersion) {
+    let targetVersion = await txOrPrisma.questionnaireVersion.findFirst({
+      where: {
+        gymId,
+        status: "PUBLISHED",
+      },
+      orderBy: { version: "desc" },
+    });
+
+    if (!targetVersion) {
+      targetVersion = await txOrPrisma.questionnaireVersion.findFirst({
+        where: {
+          gymId,
+          status: "DRAFT",
+        },
+        orderBy: { version: "desc" },
+      });
+    }
+
+    if (!targetVersion) {
+      const init = await ensureDraftExistsForGym(gymId);
+      targetVersion = await txOrPrisma.questionnaireVersion.findUniqueOrThrow({
+        where: { id: init.draft.id },
+      });
+    }
+
+    const updated = await txOrPrisma.enquirySession.update({
+      where: { id: existingActive.id },
+      data: { questionnaireVersionId: targetVersion.id },
+      include: {
+        questionnaireVersion: true,
+        answers: {
+          where: { isCurrent: true },
+          orderBy: { answeredAt: "asc" },
+        },
+      },
+    });
+    existingActive = updated;
+  }
 
   if (existingActive && existingActive.questionnaireVersion) {
     const config = existingActive.questionnaireVersion
