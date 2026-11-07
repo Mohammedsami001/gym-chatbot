@@ -28,6 +28,7 @@ const TEST_PHONES = [
   "+919876505012", // Test 16: Devin Issue 1 - Invalid telephone does not block valid from
   "+919876505013", // Test 17: Devin Issue 2 - answers.contact_no excluded from AnswerHistory
   "+919876505014", // Test 18: Devin Issue 2 - answers.contact_number excluded from AnswerHistory
+  "+919876505015", // Test 20: Real BotSailor payload with chat_id and user_message
 ];
 
 async function cleanupTestData() {
@@ -589,10 +590,46 @@ async function runPR2_1TestSuite() {
     console.log("  ✓ Test 19 passed: Unrecognized dynamic JSON keys containing PII redacted to '[unrecognized_field]'.");
   }
 
+  // ---------------------------------------------------------------------------
+  // Test 20: Real BotSailor payload with chat_id and user_message
+  // ---------------------------------------------------------------------------
+  console.log("\nTest 20: Real BotSailor webhook payload with chat_id and user_message...");
+  {
+    const req = makeRequest(
+      {
+        subscriber_id: "sub_real_12345",
+        chat_id: "919876505015",
+        first_name: "Rahul",
+        user_message: "Hi, I want to join GymFlow",
+        custom_fields: {
+          age: 26,
+          plan: "Annual Strength",
+          gender: "male",
+          date: "2026-11-20",
+        },
+      },
+      { source: "incoming_message" }
+    );
+    const res = await POST(req);
+    assert.equal(res.status, 200, "Real BotSailor payload with chat_id must succeed with 200");
+    const json = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.customerPhone, "+919876505015");
+    assert.equal(json.sourceType, "incoming_message");
+
+    const customer = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: "+919876505015" } },
+      include: { lead: true },
+    });
+    assert(customer, "Customer must be created with phone from chat_id");
+    assert.equal(customer.name, "Rahul");
+    console.log("  ✓ Test 20 passed: Real BotSailor payload with chat_id & user_message creates lead successfully.");
+  }
+
   await cleanupTestData();
 
   console.log("\n================================================================================");
-  console.log("ALL 19 PR 2.1 TESTS PASSED SUCCESSFULLY! ✓");
+  console.log("ALL 20 PR 2.1 TESTS PASSED SUCCESSFULLY! ✓");
   console.log("================================================================================\n");
 }
 

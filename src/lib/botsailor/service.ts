@@ -28,8 +28,10 @@ export const MAX_SUBSCRIBER_ID_LENGTH = 128;
 export const EXCLUDED_ANSWER_KEYS = new Set([
   "phone",
   "phone_number",
+  "phone_no",
   "whatsapp_number",
   "whatsapp_id",
+  "whatsapp_no",
   "subscriber_id",
   "from",
   "sender",
@@ -37,6 +39,7 @@ export const EXCLUDED_ANSWER_KEYS = new Set([
   "user_phone",
   "mobile",
   "mobile_number",
+  "mobile_no",
   "contact_no",
   "contact_number",
   "contact_phone",
@@ -60,6 +63,7 @@ export const EXCLUDED_ANSWER_KEYS = new Set([
   "message",
   "text",
   "message_text",
+  "user_message",
   "body",
   "content",
   "last_message",
@@ -425,6 +429,7 @@ export function resolveBotSailorClassification(
     body.message ||
     body.text ||
     body.message_text ||
+    anyBody.user_message ||
     body.body ||
     body.content ||
     anyBody.last_message ||
@@ -491,11 +496,17 @@ export const KNOWN_DIAGNOSTIC_SCHEMA_KEYS = new Set([
   // Core contact & identity
   "phone",
   "phone_number",
+  "phone_no",
   "whatsapp_number",
   "whatsapp_id",
+  "whatsapp_no",
   "mobile",
   "mobile_number",
+  "mobile_no",
   "user_phone",
+  "user_mobile",
+  "user_name",
+  "subscriber_name",
   "subscriber_id",
   "from",
   "sender",
@@ -522,6 +533,7 @@ export const KNOWN_DIAGNOSTIC_SCHEMA_KEYS = new Set([
   "message",
   "text",
   "message_text",
+  "user_message",
   "body",
   "content",
   "last_message",
@@ -550,6 +562,9 @@ export const KNOWN_DIAGNOSTIC_SCHEMA_KEYS = new Set([
   "message_id",
   "delivery_id",
   "webhook_id",
+  "assigned_agent",
+  "assigned_agent_id",
+  "whatsapp_bot_username",
   // Buttons & menus
   "button",
   "button_text",
@@ -622,10 +637,13 @@ export function sanitizeDiagnosticKeyName(rawKey: string): string | null {
     return null;
   }
 
-  // Only allow verified known webhook schema keys; all unrecognized keys are redacted
-  // to prevent customer PII from leaking through dynamic JSON keys (Resolves Devin Issue 3)
+  // Exact match with known webhook schema keys or normalized snake_case match
+  const normalizedKey = clean.replace(/[\s\-]/g, "_");
   if (KNOWN_DIAGNOSTIC_SCHEMA_KEYS.has(clean)) {
     return clean;
+  }
+  if (KNOWN_DIAGNOSTIC_SCHEMA_KEYS.has(normalizedKey)) {
+    return normalizedKey;
   }
 
   return "[unrecognized_field]";
@@ -712,6 +730,43 @@ export class BotSailorIngestionError extends Error {
   }
 }
 
+const CONTAINER_PHONE_KEYS = new Set([
+  "phone",
+  "phone_number",
+  "phone_no",
+  "phonenumber",
+  "mobile",
+  "mobile_number",
+  "mobile_no",
+  "mobilenumber",
+  "whatsapp",
+  "whatsapp_number",
+  "whatsapp_no",
+  "whatsappnumber",
+  "user_phone",
+  "user_mobile",
+  "contact",
+  "contact_number",
+  "contact_no",
+  "contact_phone",
+  "telephone",
+  "tel",
+  "msisdn",
+  "chat_id",
+]);
+
+function extractContainerPhoneCandidates(container: unknown): unknown[] {
+  if (!container || typeof container !== "object" || Array.isArray(container)) return [];
+  const results: unknown[] = [];
+  for (const [k, v] of Object.entries(container)) {
+    const clean = k.toLowerCase().trim().replace(/[\s\-]/g, "_");
+    if (CONTAINER_PHONE_KEYS.has(clean) && v !== undefined && v !== null && v !== "") {
+      results.push(v);
+    }
+  }
+  return results;
+}
+
 /**
  * Extracts and normalizes a candidate phone number across supported BotSailor schemas.
  * Iterates candidates in priority order and normalizes each candidate with normalizePhoneE164.
@@ -727,77 +782,121 @@ export function extractAndNormalizeBotSailorPhone(
     // 1. Top-level verified phone fields (prioritized in established order)
     body.phone,
     body.phone_number,
+    anyBody.phone_no,
     body.whatsapp_number,
     body.whatsapp_id,
+    anyBody.whatsapp_no,
     body.mobile,
+    anyBody.mobile_no,
     body.user_phone,
     anyBody.from,
     anyBody.sender,
     anyBody.sender_phone,
+    anyBody.chat_id, // Core BotSailor WhatsApp subscriber/chat identifier
 
     // 2. Nested subscriber object
     anyBody.subscriber?.phone_number,
     anyBody.subscriber?.phone,
+    anyBody.subscriber?.phone_no,
     anyBody.subscriber?.mobile,
+    anyBody.subscriber?.mobile_no,
     anyBody.subscriber?.whatsapp_number,
     anyBody.subscriber?.whatsapp_id,
+    anyBody.subscriber?.whatsapp_no,
     anyBody.subscriber?.user_phone,
+    anyBody.subscriber?.chat_id,
+    ...extractContainerPhoneCandidates(anyBody.subscriber),
 
     // 3. Nested contact object
     anyBody.contact?.phone_number,
     anyBody.contact?.phone,
+    anyBody.contact?.phone_no,
     anyBody.contact?.mobile,
+    anyBody.contact?.mobile_no,
     anyBody.contact?.whatsapp_number,
+    anyBody.contact?.whatsapp_no,
     anyBody.contact?.user_phone,
+    anyBody.contact?.chat_id,
+    ...extractContainerPhoneCandidates(anyBody.contact),
 
     // 4. Nested data container
     anyBody.data?.phone_number,
     anyBody.data?.phone,
+    anyBody.data?.phone_no,
     anyBody.data?.mobile,
+    anyBody.data?.mobile_no,
     anyBody.data?.whatsapp_number,
+    anyBody.data?.whatsapp_no,
     anyBody.data?.user_phone,
+    anyBody.data?.chat_id,
     anyBody.data?.subscriber?.phone_number,
     anyBody.data?.subscriber?.phone,
+    ...extractContainerPhoneCandidates(anyBody.data),
 
     // 5. Nested variables container (BotSailor user variables)
     anyBody.variables?.phone,
     anyBody.variables?.phone_number,
+    anyBody.variables?.phone_no,
     anyBody.variables?.mobile,
+    anyBody.variables?.mobile_no,
     anyBody.variables?.user_phone,
     anyBody.variables?.whatsapp_number,
+    anyBody.variables?.whatsapp_no,
     anyBody.variables?.contact_number,
+    anyBody.variables?.contact_no,
+    anyBody.variables?.chat_id,
+    ...extractContainerPhoneCandidates(anyBody.variables),
 
     // 6. Nested input_data container (BotSailor User Input Flow)
     anyBody.input_data?.phone,
     anyBody.input_data?.phone_number,
+    anyBody.input_data?.phone_no,
     anyBody.input_data?.mobile,
+    anyBody.input_data?.mobile_no,
     anyBody.input_data?.user_phone,
     anyBody.input_data?.whatsapp_number,
+    anyBody.input_data?.whatsapp_no,
     anyBody.input_data?.contact_number,
+    anyBody.input_data?.contact_no,
+    anyBody.input_data?.chat_id,
+    ...extractContainerPhoneCandidates(anyBody.input_data),
 
     // 7. Nested form_data container
     anyBody.form_data?.phone,
     anyBody.form_data?.phone_number,
+    anyBody.form_data?.phone_no,
     anyBody.form_data?.mobile,
+    anyBody.form_data?.mobile_no,
     anyBody.form_data?.user_phone,
+    ...extractContainerPhoneCandidates(anyBody.form_data),
 
     // 8. Dedicated question answers container
     body.answers?.phone,
     body.answers?.phone_number,
+    body.answers?.phone_no,
     body.answers?.mobile,
+    body.answers?.mobile_no,
     body.answers?.whatsapp_number,
+    body.answers?.whatsapp_no,
     body.answers?.user_phone,
     body.answers?.contact_number,
     body.answers?.contact_no,
+    body.answers?.chat_id,
+    ...extractContainerPhoneCandidates(body.answers),
 
     // 9. Custom fields container
     body.custom_fields?.phone,
     body.custom_fields?.phone_number,
+    body.custom_fields?.phone_no,
     body.custom_fields?.mobile,
+    body.custom_fields?.mobile_no,
     body.custom_fields?.whatsapp_number,
+    body.custom_fields?.whatsapp_no,
     body.custom_fields?.user_phone,
     body.custom_fields?.contact_number,
     body.custom_fields?.contact_no,
+    body.custom_fields?.chat_id,
+    ...extractContainerPhoneCandidates(body.custom_fields),
 
     // 10. Secondary/alias phone fields
     anyBody.telephone,
@@ -1077,6 +1176,7 @@ export function parseBotSailorPayload(
     body.message ||
     body.text ||
     body.message_text ||
+    anyBody.user_message ||
     body.body ||
     body.content ||
     anyBody.last_message ||

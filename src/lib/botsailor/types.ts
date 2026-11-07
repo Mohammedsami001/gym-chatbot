@@ -6,11 +6,15 @@ export interface BotSailorInboundPayload {
   // Phone identifier (any of these common field names, string or numeric)
   phone?: string | number;
   phone_number?: string | number;
+  phone_no?: string | number;
   whatsapp_number?: string | number;
   whatsapp_id?: string | number;
+  whatsapp_no?: string | number;
   mobile?: string | number;
+  mobile_no?: string | number;
   user_phone?: string | number;
   subscriber_id?: string | number;
+  chat_id?: string | number;
   from?: string | number;
   sender?: string | number;
   sender_phone?: string | number;
@@ -40,6 +44,7 @@ export interface BotSailorInboundPayload {
   message?: string;
   text?: string;
   message_text?: string;
+  user_message?: string;
   body?: string;
   content?: string;
 
