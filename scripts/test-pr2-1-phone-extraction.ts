@@ -246,7 +246,16 @@ async function runPR2_1TestSuite() {
     assert.equal(res.status, 200, "Numeric phone must return 200");
     const json = await res.json();
     assert.equal(json.customerPhone, "+919876505007");
-    console.log("  ✓ Test 7 passed: Numeric phone integer safely converted and normalized.");
+
+    // Decimal numbers must be rejected rather than mathematically truncated
+    const reqDecimal = makeRequest({
+      phone: 919876505007.45,
+      message: "Testing decimal phone rejection",
+    });
+    const resDecimal = await POST(reqDecimal);
+    assert.equal(resDecimal.status, 400, "Decimal phone number must be rejected");
+
+    console.log("  ✓ Test 7 passed: Safe integer converted; decimal numbers strictly rejected.");
   }
 
   // ---------------------------------------------------------------------------

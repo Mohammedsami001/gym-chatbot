@@ -468,11 +468,11 @@ export function classifyBotSailorEvent(
 function sanitizePhoneCandidate(raw: unknown): string | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw === "number") {
-    if (!isNaN(raw) && isFinite(raw)) {
-      const str = String(Math.floor(raw)).trim();
-      return str.length > 0 ? str : null;
+    if (!Number.isSafeInteger(raw)) {
+      return null;
     }
-    return null;
+    const str = String(raw).trim();
+    return str.length > 0 ? str : null;
   }
   if (typeof raw === "string") {
     const str = raw.trim();
