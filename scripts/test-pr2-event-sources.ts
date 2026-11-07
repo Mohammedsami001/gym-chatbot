@@ -26,6 +26,10 @@ const PHONE_15 = "+919876504015"; // Test 15: Existing customer & lead reuse acr
 const PHONE_16 = "+919876504016"; // Test 16: Same WhatsApp number across 2 different gyms
 const PHONE_17 = "+919876504017"; // Test 17: No stale custom_fields overwriting staff edits
 const PHONE_18 = "+919876504018"; // Test 18: No duplicate AnswerHistory from ordinary incoming messages
+const PHONE_19 = "+919876504020"; // Devin Issue 1: Trial bookings on unclassified payloads
+const PHONE_20 = "+919876504021"; // Devin Issue 2: Unrecognized source e.g. source: "whatsapp" with message
+const PHONE_21 = "+919876504022"; // Devin Issue 3: Answered questionnaire completions with flow_completed
+const PHONE_22 = "+919876504023"; // Devin Issue 4: action: "questionnaire_completed" aligned
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -45,6 +49,10 @@ const ALL_TEST_PHONES = [
   PHONE_16,
   PHONE_17,
   PHONE_18,
+  PHONE_19,
+  PHONE_20,
+  PHONE_21,
+  PHONE_22,
 ];
 
 async function cleanupTestData() {
@@ -757,10 +765,165 @@ async function runPR2TestSuite() {
     console.log("  ✓ Test 18 passed: 3 ordinary incoming messages created exactly 0 AnswerHistory records.");
   }
 
+  // -------------------------------------------------------------------------
+  // TEST 19 (Devin Issue 1): Trial bookings on unclassified events
+  // -------------------------------------------------------------------------
+  console.log("\nTest 19 (Devin Issue 1): Trial bookings on unclassified events...");
+  {
+    const req = makeRequest({
+      phone: PHONE_19,
+      trial_date: "2026-11-20",
+    });
+    const res = await POST(req);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+
+    assert.equal(json.status, "success", "Trial request must not be skipped as unclassified");
+    assert.equal(json.trialBooked, true, "trialBooked must be true");
+
+    const customer = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_19 } },
+      include: { lead: true, trialRequests: true },
+    });
+    assert(customer, "Customer must exist");
+    assert(customer.lead, "Lead must exist");
+    assert.equal(customer.lead.status, "TRIAL_BOOKED", "Lead status must be TRIAL_BOOKED");
+    assert.equal(customer.trialRequests.length, 1, "Must have exactly 1 TrialRequest record written");
+    assert.equal(customer.trialRequests[0].status, "PENDING");
+
+    const activity = await prisma.activityEvent.findFirst({
+      where: { customerId: customer.id },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.equal(activity?.type, "BOTSAILOR_TRIAL_REQUESTED");
+
+    console.log("  ✓ Test 19 passed: Trial request created alongside TRIAL_BOOKED lead status without being dropped.");
+  }
+
+  // -------------------------------------------------------------------------
+  // TEST 20 (Devin Issue 2): Unrecognized source does not drop valid messages
+  // -------------------------------------------------------------------------
+  console.log("\nTest 20 (Devin Issue 2): Unrecognized source does not drop valid messages...");
+  {
+    const req = makeRequest({
+      phone: PHONE_20,
+      source: "whatsapp",
+      message: "What are your hours?",
+    });
+    const res = await POST(req);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+
+    assert.equal(json.status, "success", "Must not be skipped as unclassified");
+    assert.equal(json.eventType, "INCOMING_MESSAGE", "Payload with message must infer INCOMING_MESSAGE");
+
+    const customer = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_20 } },
+      include: { lead: true },
+    });
+    assert(customer, "Customer must exist");
+    assert.equal(customer.lead?.status, "NEW");
+
+    const activity = await prisma.activityEvent.findFirst({
+      where: { customerId: customer.id },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.equal(activity?.type, "BOTSAILOR_LEAD_CREATED");
+
+    console.log("  ✓ Test 20 passed: Unrecognized source label falls back to message inference and creates lead.");
+  }
+
+  // -------------------------------------------------------------------------
+  // TEST 21 (Devin Issue 3): Answered questionnaire completions logged as completions
+  // -------------------------------------------------------------------------
+  console.log("\nTest 21 (Devin Issue 3): Answered questionnaire completions logged as completions...");
+  {
+    const req = makeRequest({
+      phone: PHONE_21,
+      action: "flow_completed",
+      answers: {
+        fitness_goal: "Strength",
+      },
+    });
+    const res = await POST(req);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+
+    assert.equal(json.eventType, "CUSTOMER_DETAILS_SUBMISSION");
+
+    const customer = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_21 } },
+      include: { lead: { include: { enquirySessions: { include: { answers: true } } } } },
+    });
+    assert(customer, "Customer must exist");
+    const session = customer.lead?.enquirySessions[0];
+    assert(session, "Session must exist");
+    assert.equal(session.status, "COMPLETED", "Session must be COMPLETED");
+    assert(session.answers.length >= 1, "Must record submitted answers");
+    const goalAnswer = session.answers.find((a) => a.questionKey === "fitness_goal");
+    assert(goalAnswer, "Must record fitness_goal answer");
+    assert.equal(goalAnswer.value, "Strength");
+
+    const activity = await prisma.activityEvent.findFirst({
+      where: { customerId: customer.id },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.equal(activity?.type, "BOTSAILOR_QUESTIONNAIRE_COMPLETED", "Completed flow with answers must log BOTSAILOR_QUESTIONNAIRE_COMPLETED");
+    assert.ok(activity?.description.includes("answers recorded"));
+
+    console.log("  ✓ Test 21 passed: Completed questionnaire flow with answers logged as BOTSAILOR_QUESTIONNAIRE_COMPLETED.");
+  }
+
+  // -------------------------------------------------------------------------
+  // TEST 22 (Devin Issue 4): Completion signals aligned across classification, session, and activity
+  // -------------------------------------------------------------------------
+  console.log("\nTest 22 (Devin Issue 4): Completion signals aligned across classification, session, and activity...");
+  {
+    // Part A: Explicit questionnaire_completed action completes session and emits completion activity
+    const reqA = makeRequest({
+      phone: PHONE_22,
+      action: "questionnaire_completed",
+      message: "Thanks",
+    });
+    const resA = await POST(reqA);
+    assert.equal(resA.status, 200);
+
+    const customerA = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_22 } },
+      include: { lead: { include: { enquirySessions: true } } },
+    });
+    assert(customerA, "Customer must exist");
+    const sessionA = customerA.lead?.enquirySessions[0];
+    assert(sessionA, "Session must exist");
+    assert.equal(sessionA.status, "COMPLETED", "Session must be COMPLETED when action is questionnaire_completed");
+
+    const activityA = await prisma.activityEvent.findFirst({
+      where: { customerId: customerA.id },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.equal(activityA?.type, "BOTSAILOR_QUESTIONNAIRE_COMPLETED");
+
+    // Part B: Ordinary incoming message without completion signal leaves session ACTIVE and never emits completion activity
+    const reqB = makeRequest({
+      phone: PHONE_22,
+      message: "Can you send the gym address?",
+    });
+    const resB = await POST(reqB);
+    assert.equal(resB.status, 200);
+
+    const activityB = await prisma.activityEvent.findFirst({
+      where: { customerId: customerA.id },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.equal(activityB?.type, "BOTSAILOR_MESSAGE_RECEIVED", "Plain message must not emit BOTSAILOR_QUESTIONNAIRE_COMPLETED");
+
+    console.log("  ✓ Test 22 passed: Completion signals aligned: sessions and completion activities match 100%.");
+  }
+
   await cleanupTestData();
 
   console.log("\n================================================================================");
-  console.log("ALL 18 REQUIRED PR 2 TEST CASES PASSED SUCCESSFULLY! ✓");
+  console.log("ALL 22 PR 2 TEST CASES (18 CORE + 4 DEVIN ISSUES) PASSED SUCCESSFULLY! ✓");
   console.log("================================================================================\n");
 }
 

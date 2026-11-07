@@ -219,7 +219,9 @@ export function extractExplicitSource(
     return "customer_details";
   }
 
-  return "unknown";
+  // Treat unrecognized explicit source labels (e.g. "whatsapp", "bot", "channel")
+  // as absent (null) for classification so button/message inference can run (Resolves Devin Issue: Unrecognized source drops valid messages).
+  return null;
 }
 
 /**
@@ -315,6 +317,7 @@ export function resolveBotSailorClassification(
       "form_submission",
       "flow_completed",
       "user_input_flow",
+      "questionnaire_completed",
       "completed",
     ].includes(rawAction) ||
     Boolean(body.input_data || body.flow_id || body.flow_name || anyBody.user_input_flow);
@@ -328,7 +331,28 @@ export function resolveBotSailorClassification(
     (typeof body.goal === "string" && body.goal.trim().length > 0)
   );
 
-  if (isExplicitSubmissionEvent || hasDedicatedAnswers) {
+  // Explicit trial booking request signal (Resolves Devin Issue: Trial bookings lost on unclassified events)
+  const isTrialBookingSignal = Boolean(
+    body.trial_date ||
+    anyBody.trial_date ||
+    body.trial_time ||
+    anyBody.trial_time ||
+    body.trial_slot ||
+    anyBody.trial_slot ||
+    body.trial_booking ||
+    anyBody.trial_booking ||
+    body.book_trial ||
+    anyBody.book_trial ||
+    body.preferred_date ||
+    anyBody.preferred_date ||
+    body.booking_date ||
+    anyBody.booking_date ||
+    (typeof body.custom_fields?.trial_date === "string" && body.custom_fields.trial_date.trim()) ||
+    (typeof body.custom_fields?.date === "string" && body.custom_fields.date.trim()) ||
+    (typeof body.custom_fields?.trial === "string" && ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase()))
+  );
+
+  if (isExplicitSubmissionEvent || hasDedicatedAnswers || isTrialBookingSignal) {
     return {
       eventType: "CUSTOMER_DETAILS_SUBMISSION",
       sourceType: explicitSource || "customer_details",
@@ -345,9 +369,6 @@ export function resolveBotSailorClassification(
     }
     if (explicitSource === "incoming_message") {
       return { eventType: "INCOMING_MESSAGE", sourceType: "incoming_message" };
-    }
-    if (explicitSource === "unknown") {
-      return { eventType: "UNKNOWN", sourceType: "unknown" };
     }
   }
 
@@ -1277,8 +1298,8 @@ export async function ingestBotSailorSubmission(
         // 2. Do not write to AnswerHistory.
         // 3. Do not mark questionnaire completed.
         // 4. Record diagnostic ActivityEvent BOTSAILOR_UNKNOWN_EVENT.
-        // 5. Return status: skipped.
-        if (parsed.eventType === "UNKNOWN") {
+        // 5. Return status: skipped (unless explicit trial booking is present to ensure trial request is recorded).
+        if (parsed.eventType === "UNKNOWN" && !trialBooking) {
           const boundedSubscriberId = subscriberId ? subscriberId.slice(0, MAX_SUBSCRIBER_ID_LENGTH) : undefined;
           const safeRawKeys = Object.keys(parsed.rawPayload || {}).slice(0, 20);
 
@@ -1327,15 +1348,26 @@ export async function ingestBotSailorSubmission(
           };
         }
 
-        // Resolves PR1.1 Requirement 5 (Session Integrity):
+        // Resolves PR1.1 Requirement 5 (Session Integrity) & Devin Issues 3 & 4:
         // Sessions created from incoming messages must remain ACTIVE.
-        // Only mark COMPLETED if explicit flow completion event is received.
+        // Only mark COMPLETED if explicit flow completion event or action is received.
+        const completionRawEvent = (parsed.rawPayload?.event || parsed.rawPayload?.event_type || "")
+          .toString()
+          .toLowerCase()
+          .trim();
+        const completionRawAction = (parsed.rawPayload?.action || "")
+          .toString()
+          .toLowerCase()
+          .trim();
+
         const isFlowCompleted =
           parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" &&
           Boolean(
-            parsed.rawPayload?.event === "flow_completed" ||
-            parsed.rawPayload?.event === "questionnaire_completed" ||
-            parsed.rawPayload?.action === "flow_completed" ||
+            completionRawEvent === "flow_completed" ||
+            completionRawEvent === "questionnaire_completed" ||
+            completionRawAction === "flow_completed" ||
+            completionRawAction === "questionnaire_completed" ||
+            completionRawAction === "completed" ||
             parsed.rawPayload?.status === "completed"
           );
 
@@ -1442,11 +1474,9 @@ export async function ingestBotSailorSubmission(
         if (trialBooked) {
           eventType = "BOTSAILOR_TRIAL_REQUESTED";
           eventDescription = `Trial booking requested via BotSailor WhatsApp chatbot`;
-        } else if (
-          parsed.rawPayload?.event === "questionnaire_completed" ||
-          parsed.rawPayload?.action === "questionnaire_completed" ||
-          (isFlowCompleted && answersCount === 0)
-        ) {
+        } else if (isFlowCompleted) {
+          // Resolves Devin Issues 3 & 4: Base questionnaire completion activity strictly on isFlowCompleted
+          // regardless of answer count, and never emit completion activity for incoming messages.
           eventType = "BOTSAILOR_QUESTIONNAIRE_COMPLETED";
           eventDescription = `Questionnaire completed via BotSailor WhatsApp chatbot${answersCount > 0 ? ` (${answersCount} answers recorded)` : ""}`;
         } else if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
