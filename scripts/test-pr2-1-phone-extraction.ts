@@ -25,6 +25,9 @@ const TEST_PHONES = [
   "+919876505009", // Test 12: Questionnaire submission
   "+919876505010", // Test 13: Cached custom fields
   "+919876505011", // Test 14: Regression incoming message
+  "+919876505012", // Test 16: Devin Issue 1 - Invalid telephone does not block valid from
+  "+919876505013", // Test 17: Devin Issue 2 - answers.contact_no excluded from AnswerHistory
+  "+919876505014", // Test 18: Devin Issue 2 - answers.contact_number excluded from AnswerHistory
 ];
 
 async function cleanupTestData() {
@@ -461,10 +464,126 @@ async function runPR2_1TestSuite() {
     console.log("  ✓ Test 15 passed: Safe diagnostics strictly exclude credentials and customer values.");
   }
 
+  // ---------------------------------------------------------------------------
+  // Test 16: Devin Issue 1 - Invalid telephone does not block valid from
+  // ---------------------------------------------------------------------------
+  console.log("\nTest 16: Invalid telephone does not block valid from...");
+  {
+    const req = makeRequest({
+      telephone: "N/A",
+      from: "+919876505012",
+      message: "Testing candidate priority with invalid telephone",
+    });
+    const res = await POST(req);
+    assert.equal(res.status, 200, "Valid sender must not be blocked by invalid telephone candidate");
+    const json = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.action, "created");
+
+    const customer = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: "+919876505012" } },
+    });
+    assert(customer, "Customer must be created with phone from valid candidate");
+    console.log("  ✓ Test 16 passed: Invalid telephone candidate skipped; valid 'from' field accepted.");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 17: Devin Issue 2 - answers.contact_no excluded from AnswerHistory
+  // ---------------------------------------------------------------------------
+  console.log("\nTest 17: answers.contact_no excluded from AnswerHistory (not counted as questionnaire answer)...");
+  {
+    const req = makeRequest({
+      answers: {
+        contact_no: "+919876505013",
+      },
+      message: "Hello from user input flow",
+    });
+    const res = await POST(req);
+    assert.equal(res.status, 200, "Submission with contact_no must return 200");
+    const json = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.answersCount, 0, "contact_no must not inflate answersCount");
+
+    const customer = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: "+919876505013" } },
+      include: { lead: { include: { enquirySessions: { include: { answers: true } } } } },
+    });
+    assert(customer, "Customer must be created via contact_no");
+    const session = customer.lead?.enquirySessions[0];
+    const contactNoAnswers = session?.answers.filter((a) => a.questionKey === "contact_no") || [];
+    assert.equal(contactNoAnswers.length, 0, "contact_no must NEVER be written to AnswerHistory");
+    console.log("  ✓ Test 17 passed: contact_no correctly extracts phone without polluting AnswerHistory.");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 18: Devin Issue 2 - answers.contact_number excluded from questionnaire answers
+  // ---------------------------------------------------------------------------
+  console.log("\nTest 18: answers.contact_number excluded while preserving genuine questionnaire answers...");
+  {
+    const req = makeRequest(
+      {
+        name: "Devin Test User",
+        answers: {
+          fitness_goal: "Weight Loss",
+          contact_number: "+919876505014",
+        },
+      },
+      { source: "customer_details" }
+    );
+    const res = await POST(req);
+    assert.equal(res.status, 200, "Questionnaire submission must return 200");
+    const json = await res.json();
+    assert.equal(json.success, true);
+
+    const customer = await prisma.customer.findUnique({
+      where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: "+919876505014" } },
+      include: { lead: { include: { enquirySessions: { include: { answers: true } } } } },
+    });
+    assert(customer, "Customer must be created via contact_number");
+    const session = customer.lead?.enquirySessions[0];
+    const contactAnswers = session?.answers.filter((a) => a.questionKey === "contact_number") || [];
+    assert.equal(contactAnswers.length, 0, "contact_number must NOT be in AnswerHistory");
+
+    const goalAnswers = session?.answers.filter((a) => a.questionKey === "fitness_goal") || [];
+    assert.ok(goalAnswers.length > 0, "Genuine fitness_goal answer must be preserved in AnswerHistory");
+    console.log("  ✓ Test 18 passed: contact_number excluded from AnswerHistory while preserving genuine answers.");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 19: Devin Issue 3 - Customer PII in JSON keys is redacted to [unrecognized_field]
+  // ---------------------------------------------------------------------------
+  console.log("\nTest 19: Devin Issue 3 - Customer PII in JSON keys is redacted in diagnostics...");
+  {
+    const keys = extractDiagnosticKeys({
+      phone: "+919876505001",
+      "John Doe": "accidental_key_name",
+      "+919876543210": "phone_in_key_name",
+      "user@example.com": "email_in_key_name",
+      secret: "should_be_omitted",
+      subscriber: {
+        id: "sub_12345",
+        "Jane Smith": "nested_customer_key",
+      },
+    });
+
+    assert.ok(keys.topLevel.includes("phone"), "Known schema key 'phone' must be retained");
+    assert.ok(!keys.topLevel.includes("John Doe"), "Customer name in key must be redacted");
+    assert.ok(!keys.topLevel.includes("+919876543210"), "Phone number in key must be redacted");
+    assert.ok(!keys.topLevel.includes("user@example.com"), "Email in key must be redacted");
+    assert.ok(!keys.topLevel.includes("secret"), "Secret key must be completely omitted");
+    assert.ok(keys.topLevel.includes("[unrecognized_field]"), "Unrecognized keys must map to '[unrecognized_field]'");
+
+    assert.ok(keys.nested.subscriber.includes("id"), "Known nested key 'id' must be retained");
+    assert.ok(!keys.nested.subscriber.includes("Jane Smith"), "Nested customer name in key must be redacted");
+    assert.ok(keys.nested.subscriber.includes("[unrecognized_field]"), "Nested unrecognized keys must map to '[unrecognized_field]'");
+
+    console.log("  ✓ Test 19 passed: Unrecognized dynamic JSON keys containing PII redacted to '[unrecognized_field]'.");
+  }
+
   await cleanupTestData();
 
   console.log("\n================================================================================");
-  console.log("ALL 15 PR 2.1 TESTS PASSED SUCCESSFULLY! ✓");
+  console.log("ALL 19 PR 2.1 TESTS PASSED SUCCESSFULLY! ✓");
   console.log("================================================================================\n");
 }
 
