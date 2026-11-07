@@ -1,6 +1,11 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
+import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-safety";
+
+// Verify test database safety before connecting or executing destructive operations
+ensureSafeTestDatabase();
+
 import { prisma } from "../src/lib/prisma";
 import { POST } from "../src/app/api/webhook/botsailor/route";
 import { listLeadsForGym } from "../src/lib/gym-data";
@@ -57,6 +62,7 @@ const ALL_TEST_PHONES = [
 
 async function cleanupTestData() {
   console.log("Cleaning up test records for PR 2 test suite...");
+  validateSyntheticTestPhones(ALL_TEST_PHONES);
 
   const existingCustomers = await prisma.customer.findMany({
     where: { phoneE164: { in: ALL_TEST_PHONES } },
