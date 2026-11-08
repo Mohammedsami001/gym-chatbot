@@ -1,4 +1,4 @@
-import type { Gender, Prisma } from "@/generated/prisma/client";
+import type { Gender } from "@/generated/prisma/client";
 import { prisma } from "../prisma";
 import { validateCustomerName } from "../conversation/question-flow";
 import { invalidateTenantCache } from "../cache/tenant-cache";
@@ -16,7 +16,8 @@ export function parseGender(raw: unknown): Gender | null {
 }
 
 /**
- * Extracts and validates age from numbers or strings like "21", "21 years", "21 yrs".
+ * Extracts and validates age from numbers or strings like "21", "21 years", "100".
+ * Supports ages between 14 and 100 inclusive (Resolves Devin Issue 4).
  */
 export function parseAgeFromText(raw: unknown): number | null {
   if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 14 && raw <= 100) {
@@ -24,7 +25,7 @@ export function parseAgeFromText(raw: unknown): number | null {
   }
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  const match = trimmed.match(/^(\d{2})(?:\s*(?:years|yrs|yo|years\s*old))?$/i);
+  const match = trimmed.match(/^(\d{2,3})(?:\s*(?:years|yrs|yo|years\s*old))?$/i);
   if (match) {
     const num = parseInt(match[1], 10);
     if (num >= 14 && num <= 100) return num;
@@ -33,13 +34,20 @@ export function parseAgeFromText(raw: unknown): number | null {
 }
 
 /**
- * Detects fitness goal keywords in conversational text.
+ * Detects standalone fitness goal keywords in conversational text.
+ * Strictly requires the entire message to represent the goal, rejecting sentences,
+ * questions (e.g. "Do you offer weight loss?"), or inquiries (Resolves Devin Issue 1).
  */
 export function isFitnessGoalText(raw: unknown): boolean {
   if (typeof raw !== "string") return false;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 80) return false;
-  const goalRegex = /\b(?:bodybuilding|muscle(?:\s*mass|\s*gain|\s*building)?|weight\s*loss|fat\s*loss|lose\s*weight|weight\s*gain|bulking?|strength(?:\s*gain|\s*training)?|powerlifting|general\s*fitness|stay\s*fit|cardio|endurance|crossfit|toning|body\s*toning|flexibility|stamina|calisthenics|mobility)\b/i;
+  if (!trimmed || trimmed.length > 50) return false;
+  // Reject sentences, questions, or conversational inquiries
+  if (/[?!]/.test(trimmed)) return false;
+  if (/^(?:do\s+you|can\s+i|can\s+you|is\s+there|how\s+much|what\s+is|tell\s+me|i\s+want\s+to\s+know|are\s+there)\b/i.test(trimmed)) {
+    return false;
+  }
+  const goalRegex = /^(?:bodybuilding|muscle(?:\s*mass|\s*gain|\s*building)?|weight\s*loss|fat\s*loss|lose\s*weight|weight\s*gain|bulking?|strength(?:\s*gain|\s*training)?|powerlifting|general\s*fitness|stay\s*fit|cardio|endurance|crossfit|toning|body\s*toning|flexibility|stamina|calisthenics|mobility)$/i;
   return goalRegex.test(trimmed);
 }
 
@@ -49,8 +57,9 @@ export function isFitnessGoalText(raw: unknown): boolean {
 export function isMembershipPlanText(raw: unknown): boolean {
   if (typeof raw !== "string") return false;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 80) return false;
-  const planRegex = /\b(?:\d+\s*(?:month|year|week|day)s?|monthly|annual(?:ly)?|quarterly|yearly|per\s*month|membership)\b/i;
+  if (!trimmed || trimmed.length > 50) return false;
+  if (/[?!]/.test(trimmed)) return false;
+  const planRegex = /^(?:\d+\s*(?:month|year|week|day)s?|monthly|annual(?:ly)?|quarterly|yearly|per\s*month|membership)$/i;
   return planRegex.test(trimmed) && !isFitnessGoalText(trimmed);
 }
 
@@ -77,16 +86,22 @@ const COMMON_CONVERSATIONAL_WORDS = new Set([
   "plan", "plans", "join", "joining", "trial", "free", "book", "booking",
   "location", "address", "parking", "shower", "pool", "schedule",
   "provide", "details", "skip", "later", "morning", "evening",
+  "today", "tomorrow", "yesterday", "tonight", "soon",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "visit", "reach", "call", "appointment", "see", "meet", "coming", "come",
+  "do", "can", "will", "would", "could", "should", "shall", "is", "are", "am",
 ]);
 
 /**
  * Determines whether raw text is a genuine submitted customer name.
+ * Rejects conversational words like "Tomorrow", questions, and numbers (Resolves Devin Issue 1).
  */
 export function isCustomerNameText(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length < 2 || trimmed.length > 80) return null;
   if (parseButtonReplyEcho(trimmed) || trimmed.startsWith("#")) return null;
+  if (/[?!]/.test(trimmed)) return null;
   if (parseGender(trimmed)) return null;
   if (parseAgeFromText(trimmed)) return null;
   if (isFitnessGoalText(trimmed)) return null;
@@ -119,7 +134,8 @@ export interface MatchedCustomerProfile {
 
 /**
  * Scans activity events in chronological order to match submitted customer details
- * (name, age, gender, fitness goal, plan) from WhatsApp conversational messages or payloads.
+ * (name, age, gender, fitness goal, plan) from direct WhatsApp customer messages.
+ * Does NOT read from cached importedProfile to prevent resurrecting outdated subscriber data (Resolves Devin Issue 2 & 3).
  */
 export function matchActivityToCustomerDetails(
   activities: Array<{
@@ -138,7 +154,7 @@ export function matchActivityToCustomerDetails(
 
   if (!activities || activities.length === 0) return result;
 
-  // Sort activities chronologically: oldest to newest so latest answers win
+  // Sort activities chronologically: oldest to newest
   const sorted = [...activities].sort((a, b) => {
     const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
     const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
@@ -151,7 +167,7 @@ export function matchActivityToCustomerDetails(
         ? (act.metadata as Record<string, unknown>)
         : null;
 
-    // 1. Direct messageText from incoming WhatsApp messages
+    // Only inspect direct messageText from incoming WhatsApp messages
     let messageText: string | null = null;
     if (meta && typeof meta.messageText === "string" && meta.messageText.trim()) {
       messageText = meta.messageText.trim();
@@ -186,60 +202,15 @@ export function matchActivityToCustomerDetails(
         result.name = matchedName;
       }
     }
-
-    // 2. Check importedProfile in metadata if present (fallback)
-    if (meta?.importedProfile && typeof meta.importedProfile === "object") {
-      const imp = meta.importedProfile as Record<string, unknown>;
-      if (!result.name && (imp.full_name || imp.name)) {
-        const check = validateCustomerName(String(imp.full_name || imp.name));
-        if (check.isValid && check.name) result.name = check.name;
-      }
-      if (result.age === null && imp.age) {
-        const parsed = parseAgeFromText(imp.age);
-        if (parsed) result.age = parsed;
-      }
-      if (result.gender === null && imp.gender) {
-        const parsed = parseGender(imp.gender);
-        if (parsed) result.gender = parsed;
-      }
-      if (!result.fitnessGoal && imp.fitness_goal) {
-        result.fitnessGoal = String(imp.fitness_goal).trim();
-      }
-      if (!result.plan && imp.plan) {
-        result.plan = String(imp.plan).trim();
-      }
-    }
-
-    // 3. Check answers container in metadata if present
-    if (meta?.answers && typeof meta.answers === "object") {
-      const ans = meta.answers as Record<string, unknown>;
-      if (ans.customer_name || ans.name || ans.full_name) {
-        const check = validateCustomerName(String(ans.customer_name || ans.name || ans.full_name));
-        if (check.isValid && check.name) result.name = check.name;
-      }
-      if (ans.age) {
-        const parsed = parseAgeFromText(ans.age);
-        if (parsed) result.age = parsed;
-      }
-      if (ans.gender) {
-        const parsed = parseGender(ans.gender);
-        if (parsed) result.gender = parsed;
-      }
-      if (ans.fitness_goal || ans.primary_goal) {
-        result.fitnessGoal = String(ans.fitness_goal || ans.primary_goal).trim();
-      }
-      if (ans.membership_preference || ans.plan) {
-        result.plan = String(ans.membership_preference || ans.plan).trim();
-      }
-    }
   }
 
   return result;
 }
 
 /**
- * Synchronizes customer demographic records and active enquiry session AnswerHistory
- * with details matched from activity events.
+ * Synchronizes customer demographic records with details matched from activity events.
+ * Only fills missing (null) customer fields; never overwrites existing customer data.
+ * Never creates AnswerHistory entries on read (Resolves Devin Issue 2 & 3).
  */
 export async function syncCustomerWithActivityDetails(
   customer: {
@@ -253,24 +224,21 @@ export async function syncCustomerWithActivityDetails(
     metadata?: unknown;
     createdAt?: Date | string;
   }>,
-  gymId: string,
-  latestSession?: {
-    id: string;
-    answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
-  } | null
+  gymId: string
 ): Promise<MatchedCustomerProfile> {
   const matched = matchActivityToCustomerDetails(activities);
   const updateData: { name?: string; age?: number; gender?: Gender } = {};
 
-  if (matched.name && matched.name !== customer.name) {
+  // ONLY fill fields that are currently null on customer; NEVER overwrite existing values!
+  if (matched.name && !customer.name) {
     updateData.name = matched.name;
     customer.name = matched.name;
   }
-  if (matched.age !== null && matched.age !== customer.age) {
+  if (matched.age !== null && customer.age === null) {
     updateData.age = matched.age;
     customer.age = matched.age;
   }
-  if (matched.gender !== null && matched.gender !== customer.gender) {
+  if (matched.gender !== null && customer.gender === null) {
     updateData.gender = matched.gender;
     customer.gender = matched.gender;
   }
@@ -281,40 +249,6 @@ export async function syncCustomerWithActivityDetails(
       data: updateData,
     });
     invalidateTenantCache(gymId);
-  }
-
-  // Also sync AnswerHistory for active session if session is provided
-  if (latestSession) {
-    const sessionAnswers = latestSession.answers || [];
-    const hasGoal = sessionAnswers.some(
-      (a) =>
-        a.isCurrent !== false &&
-        (a.questionKey === "fitness_goal" || a.questionKey === "primary_goal")
-    );
-    if (matched.fitnessGoal && !hasGoal) {
-      await prisma.answerHistory.createMany({
-        data: [
-          {
-            sessionId: latestSession.id,
-            questionKey: "fitness_goal",
-            value: matched.fitnessGoal,
-            revision: 1,
-            isCurrent: true,
-          },
-          {
-            sessionId: latestSession.id,
-            questionKey: "primary_goal",
-            value: matched.fitnessGoal,
-            revision: 1,
-            isCurrent: true,
-          },
-        ],
-      });
-      sessionAnswers.push(
-        { questionKey: "fitness_goal", value: matched.fitnessGoal, isCurrent: true },
-        { questionKey: "primary_goal", value: matched.fitnessGoal, isCurrent: true }
-      );
-    }
   }
 
   return matched;

@@ -2004,11 +2004,38 @@ export async function ingestBotSailorSubmission(
         const isExisting = Boolean(existingCustomer);
         const action: "created" | "updated" = isExisting ? "updated" : "created";
 
-        // Evaluate conversational answers from incoming WhatsApp messages
-        const incomingGender = parseGender(messageText);
-        const incomingAge = parseAgeFromText(messageText);
-        const incomingGoal = isFitnessGoalText(messageText) ? messageText!.trim() : null;
-        const incomingName = isCustomerNameText(messageText);
+        // Check if customer already has a verified submitted name in AnswerHistory
+        const existingNameAnswer = existingCustomer
+          ? await tx.answerHistory.findFirst({
+              where: {
+                session: { customerId: existingCustomer.id },
+                questionKey: "customer_name",
+                isCurrent: true,
+              },
+            })
+          : null;
+
+        const hasVerifiedCustomerName = Boolean(existingNameAnswer);
+
+        const incomingGender =
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedGender && !existingCustomer?.gender
+            ? parseGender(messageText)
+            : null;
+
+        const incomingAge =
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedAge && existingCustomer?.age === null
+            ? parseAgeFromText(messageText)
+            : null;
+
+        const incomingGoal =
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedFitnessGoal
+            ? (isFitnessGoalText(messageText) ? messageText!.trim() : null)
+            : null;
+
+        const incomingName =
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedName && !hasVerifiedCustomerName
+            ? isCustomerNameText(messageText)
+            : null;
 
         if (incomingGender) {
           answers["gender"] = incomingGender.toLowerCase();
@@ -2032,9 +2059,9 @@ export async function ingestBotSailorSubmission(
             data: {
               gymId: gym.id,
               phoneE164,
-              name: incomingName || name || null,
-              age: incomingAge ?? age ?? null,
-              gender: incomingGender ?? gender ?? null,
+              name: parsed.submittedName || incomingName || name || null,
+              age: parsed.submittedAge ?? incomingAge ?? age ?? null,
+              gender: parsed.submittedGender ?? incomingGender ?? gender ?? null,
             },
             include: {
               lead: true,
@@ -2053,9 +2080,9 @@ export async function ingestBotSailorSubmission(
             if (parsed.submittedAge) updateData.age = parsed.submittedAge;
             if (parsed.submittedGender) updateData.gender = parsed.submittedGender;
           } else {
-            if (incomingName) updateData.name = incomingName;
-            if (incomingAge) updateData.age = incomingAge;
-            if (incomingGender) updateData.gender = incomingGender;
+            if (incomingName && !hasVerifiedCustomerName) updateData.name = incomingName;
+            if (incomingAge && existingCustomer.age === null) updateData.age = incomingAge;
+            if (incomingGender && existingCustomer.gender === null) updateData.gender = incomingGender;
           }
 
           if (existingCustomer.name === null && parsed.name && !updateData.name) {
@@ -2362,18 +2389,72 @@ export async function ingestBotSailorSubmission(
           });
         }
 
-        // 4. Persist questionnaire answers into AnswerHistory for verified CUSTOMER_DETAILS_SUBMISSION or matched conversational answers
+        // 4. Persist questionnaire answers into AnswerHistory
         let answersCount = 0;
-        if (
-          parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" ||
-          incomingGoal ||
-          incomingAge ||
-          incomingGender ||
-          incomingName
-        ) {
+        if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
           const answerEntries = Object.entries(answers);
 
           for (const [key, val] of answerEntries) {
+            if (val === undefined || val === null || val === "") continue;
+
+            const existingAnswers = await tx.answerHistory.findMany({
+              where: {
+                sessionId: session.id,
+                questionKey: key,
+              },
+              orderBy: { revision: "desc" },
+            });
+
+            const maxRevision = existingAnswers.length > 0 ? existingAnswers[0].revision : 0;
+
+            if (existingAnswers.length > 0) {
+              await tx.answerHistory.updateMany({
+                where: {
+                  sessionId: session.id,
+                  questionKey: key,
+                  isCurrent: true,
+                },
+                data: { isCurrent: false },
+              });
+            }
+
+            await tx.answerHistory.create({
+              data: {
+                sessionId: session.id,
+                questionKey: key,
+                value: val as Prisma.InputJsonValue,
+                revision: maxRevision + 1,
+                isCurrent: true,
+              },
+            });
+
+            answersCount++;
+          }
+        } else if (session.status === "ACTIVE") {
+          // Conversational WhatsApp message during an active session:
+          // ONLY persist valid answers that were not previously answered
+          const entriesToPersist: Array<[string, unknown]> = [];
+
+          if (incomingName && !hasVerifiedCustomerName) {
+            entriesToPersist.push(["customer_name", incomingName]);
+          }
+          if (incomingAge && existingCustomer?.age === null) {
+            entriesToPersist.push(["age", incomingAge]);
+          }
+          if (incomingGender && existingCustomer?.gender === null) {
+            entriesToPersist.push(["gender", incomingGender.toLowerCase()]);
+          }
+          if (incomingGoal) {
+            const hasExistingGoal = session.answers?.some(
+              (a: any) => a.isCurrent !== false && (a.questionKey === "fitness_goal" || a.questionKey === "primary_goal")
+            );
+            if (!hasExistingGoal) {
+              entriesToPersist.push(["fitness_goal", incomingGoal]);
+              entriesToPersist.push(["primary_goal", incomingGoal]);
+            }
+          }
+
+          for (const [key, val] of entriesToPersist) {
             if (val === undefined || val === null || val === "") continue;
 
             const existingAnswers = await tx.answerHistory.findMany({

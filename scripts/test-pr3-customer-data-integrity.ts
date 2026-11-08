@@ -1530,7 +1530,73 @@ async function runTestSuite() {
       const goal = extractFitnessGoal(latestSession, loadedLead.activities);
       assert.equal(goal, "Bodybuilding", "extractFitnessGoal must return 'Bodybuilding' matching activity");
 
-      console.log("  ✓ Test 22 passed: Conversational messages successfully matched Customer profile (Samuel, Male, 21) and goal (Bodybuilding).");
+      // Step 7 (Devin Issue 1 & 4 Verification):
+      // A casual follow-up "Tomorrow" must NOT overwrite verified customer name "Samuel"
+      const res7 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_21,
+            message: "Tomorrow",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(res7.status, 200);
+
+      // A goal-related inquiry "Do you offer weight loss?" must NOT overwrite verified goal "Bodybuilding"
+      const res8 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_21,
+            message: "Do you offer weight loss?",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(res8.status, 200);
+
+      // Verify customer details and goal are preserved against casual follow-up messages
+      const customerAfterFollowup = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_21 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: true },
+              },
+              activities: {
+                orderBy: { createdAt: "desc" },
+              },
+            },
+          },
+        },
+      });
+
+      assert(customerAfterFollowup, "Customer must exist");
+      assert.equal(customerAfterFollowup.name, "Samuel", "Verified name 'Samuel' must not be overwritten by 'Tomorrow'");
+      assert.equal(customerAfterFollowup.age, 21, "Customer age must remain 21");
+      assert.equal(customerAfterFollowup.gender, "MALE", "Customer gender must remain MALE");
+
+      const sessionAfter = customerAfterFollowup.lead?.enquirySessions[0];
+      const goalAnswers = sessionAfter?.answers.filter((a) => a.questionKey === "fitness_goal") || [];
+      const currentGoal = goalAnswers.find((a) => a.isCurrent !== false);
+      assert.equal(currentGoal?.value, "Bodybuilding", "Goal must remain 'Bodybuilding', not overwritten by inquiry question");
+
+      // Verify age 100 parsing (Devin Issue 4)
+      const { parseAgeFromText } = await import("../src/lib/botsailor/activity-matcher");
+      assert.equal(parseAgeFromText("100"), 100, "parseAgeFromText('100') must return 100");
+      assert.equal(parseAgeFromText("100 years"), 100, "parseAgeFromText('100 years') must return 100");
+
+      // Verify read does not create fake AnswerHistory (Devin Issue 2 & 3)
+      const answersCountBeforeRead = sessionAfter?.answers.length || 0;
+      await findLeadForGym(testGym.id, customerAfterFollowup.lead!.id);
+      const answersCountAfterRead = await prisma.answerHistory.count({
+        where: { sessionId: sessionAfter!.id },
+      });
+      assert.equal(answersCountAfterRead, answersCountBeforeRead, "findLeadForGym read must not create any AnswerHistory rows");
+
+      console.log("  ✓ Test 22 passed: Conversational messages successfully matched Customer profile (Samuel, Male, 21), protected against casual follow-ups ('Tomorrow', 'Do you offer weight loss?'), verified age 100, and verified zero AnswerHistory writes on read.");
     }
 
     console.log("\n===============================================================================");
