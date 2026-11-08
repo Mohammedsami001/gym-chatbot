@@ -33,6 +33,7 @@ const PHONE_17 = "+919876506017"; // Test 18 (Full Lifecycle): WhatsApp pushname
 const PHONE_18 = "+919876506018"; // Test 19 (Idempotency): Multiple webhook sources never duplicate Customer or Lead records
 const PHONE_19 = "+919876506019"; // Test 20 (Devin Issue 1): Fresh root name not overwritten by cached subscriber.custom_fields
 const PHONE_20 = "+919876506020"; // Test 21 (Devin Issue 2): Camel-case membershipPreference saved to AnswerHistory
+const PHONE_21 = "+919876506021"; // Test 22: Live conversational messages match customer details and fitness goal
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -55,6 +56,7 @@ const ALL_TEST_PHONES = [
   PHONE_18,
   PHONE_19,
   PHONE_20,
+  PHONE_21,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -1412,8 +1414,127 @@ async function runTestSuite() {
       console.log("  ✓ Test 21 passed: Camel-case membership choice saved to AnswerHistory and qualified lead as HIGH.");
     }
 
+    // -------------------------------------------------------------------------
+    // Test 22: Live conversational messages match customer details and fitness goal
+    // -------------------------------------------------------------------------
+    {
+      console.log("\nTest 22: Live conversational WhatsApp messages match customer details & fitness goal...");
+
+      // Step 1: Initial touch with WhatsApp pushname
+      const res1 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_21,
+            first_name: "mohdsamisanadi",
+            message: "Hi",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(res1.status, 200);
+
+      // Step 2: Button Click: Provide Details
+      const res2 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_21,
+            button_text: "Provide Details",
+            button_payload: "provide_details",
+          },
+          { source: "button_click" }
+        )
+      );
+      assert.equal(res2.status, 200);
+
+      // Step 3: Message with Customer Name: "Samuel"
+      const res3 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_21,
+            message: "Samuel",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(res3.status, 200);
+
+      // Step 4: Message with Gender: "Male"
+      const res4 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_21,
+            message: "Male",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(res4.status, 200);
+
+      // Step 5: Message with Age: "21"
+      const res5 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_21,
+            message: "21",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(res5.status, 200);
+
+      // Step 6: Message with Fitness Goal: "Bodybuilding"
+      const res6 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_21,
+            message: "Bodybuilding",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(res6.status, 200);
+
+      // Verify Database state
+      const customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_21 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: true },
+              },
+              activities: {
+                orderBy: { createdAt: "desc" },
+              },
+            },
+          },
+        },
+      });
+
+      assert(customer, "Customer must exist");
+      assert.equal(customer.name, "Samuel", "Customer.name must be updated from 'mohdsamisanadi' to 'Samuel'");
+      assert.equal(customer.gender, "MALE", "Customer.gender must be matched and updated to 'MALE'");
+      assert.equal(customer.age, 21, "Customer.age must be matched and updated to 21");
+      assert.equal(customer.lead?.status, "INTERESTED", "Lead status must be INTERESTED after goal submission");
+      assert.equal(customer.lead?.calculatedPriority, "MEDIUM", "Lead calculatedPriority must be MEDIUM");
+
+      // Verify findLeadForGym and extractFitnessGoal
+      const loadedLead = await findLeadForGym(testGym.id, customer.lead!.id);
+      assert(loadedLead, "Loaded lead must exist");
+      assert.equal(loadedLead.customer.name, "Samuel");
+      assert.equal(loadedLead.customer.gender, "MALE");
+      assert.equal(loadedLead.customer.age, 21);
+
+      const latestSession = loadedLead.enquirySessions[0];
+      const goal = extractFitnessGoal(latestSession, loadedLead.activities);
+      assert.equal(goal, "Bodybuilding", "extractFitnessGoal must return 'Bodybuilding' matching activity");
+
+      console.log("  ✓ Test 22 passed: Conversational messages successfully matched Customer profile (Samuel, Male, 21) and goal (Bodybuilding).");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 21 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 22 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);

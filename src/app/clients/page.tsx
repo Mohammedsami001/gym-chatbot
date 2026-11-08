@@ -7,6 +7,7 @@ import {
   listMembershipPlansForGym,
   extractFitnessGoal,
 } from "@/lib/gym-data";
+import { matchActivityToCustomerDetails } from "@/lib/botsailor/activity-matcher";
 import {
   ClientsTable,
   type SerializedClient,
@@ -86,6 +87,11 @@ async function ClientsContent() {
         }
       : null;
 
+    const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
+    const customerName = matched?.name || lead.customer.name;
+    const customerAge = matched?.age ?? lead.customer.age;
+    const customerGender = matched?.gender ?? lead.customer.gender;
+
     return {
       id: lead.id,
       status: lead.status as SerializedClient["status"],
@@ -98,12 +104,12 @@ async function ClientsContent() {
       formattedUpdatedAt: formatDate(lead.updatedAt),
       customer: {
         id: lead.customer.id,
-        name: lead.customer.name,
+        name: customerName,
         phoneE164: lead.customer.phoneE164,
-        age: lead.customer.age,
-        gender: lead.customer.gender,
+        age: customerAge,
+        gender: customerGender,
       },
-      fitnessGoal: extractFitnessGoal(latestSession),
+      fitnessGoal: extractFitnessGoal(latestSession, lead.activities),
       latestTrial,
       answers,
     };

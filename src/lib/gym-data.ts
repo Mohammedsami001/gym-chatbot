@@ -4,6 +4,10 @@ import {
   getOrSetTenantCache,
   invalidateTenantCache,
 } from "@/lib/cache/tenant-cache";
+import {
+  matchActivityToCustomerDetails,
+  syncCustomerWithActivityDetails,
+} from "@/lib/botsailor/activity-matcher";
 
 /**
  * Server-side data access for gym-owned records with multi-tenant caching.
@@ -45,6 +49,10 @@ export const listLeadsForGym = cache(async (gymId: string) => {
           trialRequests: {
             orderBy: { createdAt: "desc" },
             take: 1,
+          },
+          activities: {
+            orderBy: { createdAt: "desc" },
+            take: 10,
           },
           enquirySessions: {
             orderBy: { startedAt: "desc" },
@@ -310,48 +318,62 @@ export const getSidebarMetricsForGym = cache(
   }
 );
 
-export function extractFitnessGoal(session?: {
-  answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
-} | null): string {
-  if (!session || !session.answers || session.answers.length === 0) {
-    return "Not provided";
+export function extractFitnessGoal(
+  session?: {
+    answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
+  } | null,
+  activities?: Array<{
+    description?: string | null;
+    metadata?: unknown;
+    createdAt?: Date | string;
+  }> | null
+): string {
+  if (session && session.answers && session.answers.length > 0) {
+    // Prefer current answers (filter out superseded historical revisions)
+    const currentAnswers = session.answers.filter((a) => a.isCurrent !== false);
+    const candidatePool = currentAnswers.length > 0 ? currentAnswers : session.answers;
+
+    const goalAnswer = candidatePool.find((a) => {
+      const key = a.questionKey.toLowerCase();
+      return (
+        key === "goal" ||
+        key === "fitness_goal" ||
+        key === "fitnessgoal" ||
+        key === "primary_goal" ||
+        key.includes("goal")
+      );
+    });
+
+    if (goalAnswer && goalAnswer.value !== null && goalAnswer.value !== undefined) {
+      if (typeof goalAnswer.value === "string") {
+        return goalAnswer.value;
+      }
+
+      if (typeof goalAnswer.value === "object" && goalAnswer.value !== null) {
+        const obj = goalAnswer.value as Record<string, unknown>;
+        if (typeof obj.goal === "string") return obj.goal;
+        if (typeof obj.value === "string") return obj.value;
+        if (typeof obj.label === "string") return obj.label;
+        if (Array.isArray(goalAnswer.value)) return goalAnswer.value.join(", ");
+      }
+
+      return String(goalAnswer.value);
+    }
   }
 
-  // Prefer current answers (filter out superseded historical revisions)
-  const currentAnswers = session.answers.filter((a) => a.isCurrent !== false);
-  const candidatePool = currentAnswers.length > 0 ? currentAnswers : session.answers;
-
-  const goalAnswer = candidatePool.find((a) => {
-    const key = a.questionKey.toLowerCase();
-    return (
-      key === "goal" ||
-      key === "fitness_goal" ||
-      key === "fitnessgoal" ||
-      key.includes("goal")
-    );
-  });
-
-  if (!goalAnswer || goalAnswer.value === null || goalAnswer.value === undefined) {
-    return "Not provided";
+  // Fallback: match from activity timeline if not in session answers
+  if (activities && activities.length > 0) {
+    const matched = matchActivityToCustomerDetails(activities);
+    if (matched.fitnessGoal) {
+      return matched.fitnessGoal;
+    }
   }
 
-  if (typeof goalAnswer.value === "string") {
-    return goalAnswer.value;
-  }
-
-  if (typeof goalAnswer.value === "object" && goalAnswer.value !== null) {
-    const obj = goalAnswer.value as Record<string, unknown>;
-    if (typeof obj.goal === "string") return obj.goal;
-    if (typeof obj.value === "string") return obj.value;
-    if (typeof obj.label === "string") return obj.label;
-    if (Array.isArray(goalAnswer.value)) return goalAnswer.value.join(", ");
-  }
-
-  return String(goalAnswer.value);
+  return "Not provided";
 }
 
 export async function findLeadForGym(gymId: string, leadId: string) {
-  return prisma.lead.findFirst({
+  const lead = await prisma.lead.findFirst({
     where: {
       id: leadId,
       gymId,
@@ -377,6 +399,21 @@ export async function findLeadForGym(gymId: string, leadId: string) {
       },
     },
   });
+
+  if (!lead) return null;
+
+  // Match the activity timeline with customer details and update them accordingly
+  if (lead.customer && lead.activities && lead.activities.length > 0) {
+    const latestSession = lead.enquirySessions?.[0] ?? null;
+    await syncCustomerWithActivityDetails(
+      lead.customer,
+      lead.activities,
+      gymId,
+      latestSession
+    );
+  }
+
+  return lead;
 }
 
 export const listMembershipPlansForGym = cache(async (gymId: string) => {

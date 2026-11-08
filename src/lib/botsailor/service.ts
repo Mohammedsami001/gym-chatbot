@@ -6,6 +6,13 @@ import { validateCustomerName } from "@/lib/conversation/question-flow";
 import { resolveTrialAppointmentDate } from "@/lib/conversation/trial-service";
 import { getOrCreateActiveSession } from "@/lib/conversation/session-manager";
 import { invalidateGymCache } from "@/lib/gym-data";
+import {
+  parseAgeFromText,
+  isFitnessGoalText,
+  isMembershipPlanText,
+  isCustomerNameText,
+  matchActivityToCustomerDetails,
+} from "./activity-matcher";
 import type {
   BotSailorInboundPayload,
   ParsedBotSailorData,
@@ -245,7 +252,7 @@ export function validateBotSailorSecret(providedSecret?: string | null, gymSlug?
 /**
  * Normalizes gender strings into Prisma Gender enum.
  */
-function parseGender(raw: unknown): Gender | null {
+export function parseGender(raw: unknown): Gender | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
   const val = raw.trim().toLowerCase();
   if (val === "male" || val === "m") return "MALE";
@@ -258,7 +265,7 @@ function parseGender(raw: unknown): Gender | null {
 /**
  * Normalizes age into a safe integer between 14 and 100.
  */
-function parseAge(raw: unknown): number | null {
+export function parseAge(raw: unknown): number | null {
   if (typeof raw === "number" && !isNaN(raw) && raw >= 14 && raw <= 100) {
     return Math.floor(raw);
   }
@@ -1997,6 +2004,26 @@ export async function ingestBotSailorSubmission(
         const isExisting = Boolean(existingCustomer);
         const action: "created" | "updated" = isExisting ? "updated" : "created";
 
+        // Evaluate conversational answers from incoming WhatsApp messages
+        const incomingGender = parseGender(messageText);
+        const incomingAge = parseAgeFromText(messageText);
+        const incomingGoal = isFitnessGoalText(messageText) ? messageText!.trim() : null;
+        const incomingName = isCustomerNameText(messageText);
+
+        if (incomingGender) {
+          answers["gender"] = incomingGender.toLowerCase();
+        }
+        if (incomingAge) {
+          answers["age"] = incomingAge;
+        }
+        if (incomingGoal) {
+          answers["fitness_goal"] = incomingGoal;
+          answers["primary_goal"] = incomingGoal;
+        }
+        if (incomingName) {
+          answers["customer_name"] = incomingName;
+        }
+
         let customer: NonNullable<typeof existingCustomer>;
 
         if (!existingCustomer) {
@@ -2005,39 +2032,40 @@ export async function ingestBotSailorSubmission(
             data: {
               gymId: gym.id,
               phoneE164,
-              name: name || null,
-              age: age || null,
-              gender: gender || null,
+              name: incomingName || name || null,
+              age: incomingAge ?? age ?? null,
+              gender: incomingGender ?? gender ?? null,
             },
             include: {
               lead: true,
             },
           });
         } else {
-          // Existing customer (Resolves PR1.1 Requirement 4 - Protect GymFlow as Source of Truth & Devin Issue 2):
-          // Only update demographic fields if event is CUSTOMER_DETAILS_SUBMISSION AND values were explicitly submitted in this flow/form.
-          // Never overwrite existing customer fields with cached BotSailor custom_fields.
-          if (
-            parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" &&
-            (parsed.submittedName || parsed.submittedAge || parsed.submittedGender)
-          ) {
+          // Existing customer:
+          // Update customer fields if:
+          // 1) verified CUSTOMER_DETAILS_SUBMISSION, OR
+          // 2) conversational message matched a submitted detail (incomingName, incomingAge, incomingGender), OR
+          // 3) customer had a null name and a valid name arrived
+          const updateData: { name?: string; age?: number; gender?: Gender } = {};
+
+          if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
+            if (parsed.submittedName) updateData.name = parsed.submittedName;
+            if (parsed.submittedAge) updateData.age = parsed.submittedAge;
+            if (parsed.submittedGender) updateData.gender = parsed.submittedGender;
+          } else {
+            if (incomingName) updateData.name = incomingName;
+            if (incomingAge) updateData.age = incomingAge;
+            if (incomingGender) updateData.gender = incomingGender;
+          }
+
+          if (existingCustomer.name === null && parsed.name && !updateData.name) {
+            updateData.name = parsed.name;
+          }
+
+          if (Object.keys(updateData).length > 0) {
             customer = await tx.customer.update({
               where: { id: existingCustomer.id },
-              data: {
-                ...(parsed.submittedName ? { name: parsed.submittedName } : {}),
-                ...(parsed.submittedAge ? { age: parsed.submittedAge } : {}),
-                ...(parsed.submittedGender ? { gender: parsed.submittedGender } : {}),
-              },
-              include: {
-                lead: true,
-              },
-            });
-          } else if (existingCustomer.name === null && parsed.name) {
-            customer = await tx.customer.update({
-              where: { id: existingCustomer.id },
-              data: {
-                name: parsed.name,
-              },
+              data: updateData,
               include: {
                 lead: true,
               },
@@ -2107,8 +2135,17 @@ export async function ingestBotSailorSubmission(
 
         // Actual questionnaire submission with data
         const isQuestionnaireSubmission = Boolean(
-          parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" &&
-          (Object.keys(answers).length > 0 || parsed.submittedName || parsed.submittedAge || parsed.submittedGender || parsed.submittedFitnessGoal || parsed.submittedPlan)
+          (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" &&
+            (Object.keys(answers).length > 0 ||
+              parsed.submittedName ||
+              parsed.submittedAge ||
+              parsed.submittedGender ||
+              parsed.submittedFitnessGoal ||
+              parsed.submittedPlan)) ||
+            incomingGoal ||
+            incomingAge ||
+            incomingGender ||
+            incomingName
         );
 
         let targetPriority: Priority;
@@ -2325,10 +2362,15 @@ export async function ingestBotSailorSubmission(
           });
         }
 
-        // 4. Persist questionnaire answers into AnswerHistory ONLY for verified CUSTOMER_DETAILS_SUBMISSION (Resolves PR1.1 Requirement 2 & 5)
-        // For INCOMING_MESSAGE or BUTTON_CLICK: do NOT write anything to AnswerHistory!
+        // 4. Persist questionnaire answers into AnswerHistory for verified CUSTOMER_DETAILS_SUBMISSION or matched conversational answers
         let answersCount = 0;
-        if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
+        if (
+          parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" ||
+          incomingGoal ||
+          incomingAge ||
+          incomingGender ||
+          incomingName
+        ) {
           const answerEntries = Object.entries(answers);
 
           for (const [key, val] of answerEntries) {

@@ -66,7 +66,7 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
 
   const effectivePriority = lead.priorityOverride ?? lead.calculatedPriority;
   const latestSession = lead.enquirySessions?.[0] ?? null;
-  const fitnessGoal = extractFitnessGoal(latestSession);
+  const fitnessGoal = extractFitnessGoal(latestSession, lead.activities);
 
   // Serialize lead for Client Component
   const serializedLead: SerializedLeadDetail = {
