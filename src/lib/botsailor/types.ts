@@ -39,6 +39,7 @@ export interface BotSailorInboundPayload {
   goal?: string;
   fitness_goal?: string;
   primary_goal?: string;
+  plan?: string;
 
   // Incoming message text if BotSailor triggers on incoming message
   message?: string;

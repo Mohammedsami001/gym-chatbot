@@ -72,6 +72,10 @@ export const EXCLUDED_ANSWER_KEYS = new Set([
   "action",
   "timestamp",
   "time",
+  "date",
+  "created_at",
+  "updated_at",
+  "time_stamp",
   "source",
   "source_type",
   "webhook_source",
@@ -88,6 +92,42 @@ export const EXCLUDED_ANSWER_KEYS = new Set([
   "menu_id",
   "menu_title",
   "menu_item",
+]);
+
+/**
+ * Detects and extracts the button title from a WhatsApp button reply echo message.
+ * Formats emitted by WhatsApp transport for quick replies and buttons include:
+ * "#Button Reply#Provide Details", "#button_reply#Provide Details", "#Quick Reply#...", etc.
+ */
+export function parseButtonReplyEcho(rawText?: string | null): string | null {
+  if (!rawText || typeof rawText !== "string") return null;
+  const trimmed = rawText.trim();
+  const match = trimmed.match(/^#(?:button|quick)[\s_]reply[#:]\s*(.+)$/i);
+  if (match && match[1] && match[1].trim()) {
+    return match[1].trim();
+  }
+  return null;
+}
+
+export const RECOGNIZED_QUESTIONNAIRE_KEYS = new Set([
+  "fitness_goal",
+  "primary_goal",
+  "goal",
+  "plan",
+  "plan_preference",
+  "membership_preference",
+  "membership",
+  "experience_level",
+  "experience",
+  "workout_frequency",
+  "workout_days",
+  "preferred_time",
+  "preferred_slot",
+  "budget",
+  "comments",
+  "notes",
+  "health_conditions",
+  "injuries",
 ]);
 
 /**
@@ -377,7 +417,8 @@ export function resolveBotSailorClassification(
     body.booking_date ||
     anyBody.booking_date ||
     (typeof body.custom_fields?.trial_date === "string" && body.custom_fields.trial_date.trim()) ||
-    (typeof body.custom_fields?.date === "string" && body.custom_fields.date.trim()) ||
+    (typeof body.custom_fields?.appointment_date === "string" && body.custom_fields.appointment_date.trim()) ||
+    (typeof body.custom_fields?.booking_date === "string" && body.custom_fields.booking_date.trim()) ||
     (typeof body.custom_fields?.trial === "string" && ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase()))
   );
 
@@ -401,8 +442,20 @@ export function resolveBotSailorClassification(
     }
   }
 
+  // Incoming text message (e.g. "Hi", "Hello", ordinary text)
+  const rawMessageText =
+    body.message ||
+    body.text ||
+    body.message_text ||
+    anyBody.user_message ||
+    body.body ||
+    body.content ||
+    anyBody.last_message ||
+    null;
+
   // 3. Fallback payload inference based on button / message signals
   // Button click / Quick reply interaction (standalone clicks without submission payload)
+  const isButtonEcho = parseButtonReplyEcho(rawMessageText);
   const hasButtonSignal = Boolean(
     body.button_text ||
     body.button_title ||
@@ -415,7 +468,8 @@ export function resolveBotSailorClassification(
     anyBody.menu_item ||
     (body.payload && !body.message && !body.text) ||
     rawEvent === "button_click" ||
-    rawAction === "button_click"
+    rawAction === "button_click" ||
+    isButtonEcho
   );
   if (hasButtonSignal) {
     return {
@@ -423,17 +477,6 @@ export function resolveBotSailorClassification(
       sourceType: "button_click",
     };
   }
-
-  // Incoming text message (e.g. "Hi", "Hello", ordinary text)
-  const rawMessageText =
-    body.message ||
-    body.text ||
-    body.message_text ||
-    anyBody.user_message ||
-    body.body ||
-    body.content ||
-    anyBody.last_message ||
-    null;
 
   if (typeof rawMessageText === "string" && rawMessageText.trim().length > 0) {
     return {
@@ -1078,6 +1121,16 @@ export function parseBotSailorPayload(
       ? rawMenuTitle.trim().slice(0, 256)
       : null;
 
+  // Check if dedicated answer containers (answers, input_data, form_data, variables) are present.
+  // If dedicated containers exist, custom_fields contains persistent subscriber attributes that must NOT pollute fresh answers (Resolves Devin Issue 2).
+  // If NO dedicated container exists, custom_fields holds the User Input Flow answers (PR3).
+  const hasDedicatedContainer = Boolean(
+    (body.answers && typeof body.answers === "object" && Object.keys(body.answers).length > 0) ||
+    (body.input_data && typeof body.input_data === "object" && Object.keys(body.input_data).length > 0) ||
+    (anyBody.form_data && typeof anyBody.form_data === "object" && Object.keys(anyBody.form_data).length > 0) ||
+    (body.variables && typeof body.variables === "object" && Object.keys(body.variables).length > 0)
+  );
+
   // 3. Extract customer name
   // Differentiate fresh submission values from persistent subscriber custom_fields (Resolves Devin Issue 2)
   let submittedName: string | null = null;
@@ -1085,15 +1138,28 @@ export function parseBotSailorPayload(
     body.answers?.name ||
     body.answers?.full_name ||
     body.answers?.customer_name ||
+    body.answers?.user_name ||
     body.input_data?.name ||
     body.input_data?.full_name ||
     body.input_data?.customer_name ||
+    body.input_data?.user_name ||
     anyBody.form_data?.name ||
     anyBody.form_data?.full_name ||
+    body.variables?.name ||
+    body.variables?.full_name ||
+    body.variables?.customer_name ||
+    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer
+      ? (body.custom_fields?.name ||
+         body.custom_fields?.full_name ||
+         body.custom_fields?.customer_name ||
+         body.custom_fields?.user_name ||
+         (body.custom_fields?.first_name
+           ? `${body.custom_fields.first_name} ${body.custom_fields.last_name || ""}`.trim()
+           : null))
+      : null) ||
     body.name ||
     body.full_name ||
-    body.customer_name ||
-    (body.first_name ? `${body.first_name} ${body.last_name || ""}`.trim() : null);
+    body.customer_name;
 
   if (rawSubmittedName && typeof rawSubmittedName === "string") {
     const check = validateCustomerName(rawSubmittedName);
@@ -1110,6 +1176,7 @@ export function parseBotSailorPayload(
       (typeof body.custom_fields?.first_name === "string"
         ? `${body.custom_fields.first_name} ${body.custom_fields.last_name || ""}`.trim()
         : null) ||
+      (body.first_name ? `${body.first_name} ${body.last_name || ""}`.trim() : null) ||
       (anyBody.subscriber?.first_name
         ? `${anyBody.subscriber.first_name} ${anyBody.subscriber.last_name || ""}`.trim()
         : null) ||
@@ -1129,6 +1196,8 @@ export function parseBotSailorPayload(
     parseAge(body.answers?.age) ??
     parseAge(body.input_data?.age) ??
     parseAge(anyBody.form_data?.age) ??
+    parseAge(body.variables?.age) ??
+    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer ? parseAge(body.custom_fields?.age) : null) ??
     parseAge(body.age);
 
   const age =
@@ -1140,6 +1209,8 @@ export function parseBotSailorPayload(
     parseGender(body.answers?.gender) ??
     parseGender(body.input_data?.gender) ??
     parseGender(anyBody.form_data?.gender) ??
+    parseGender(body.variables?.gender) ??
+    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer ? parseGender(body.custom_fields?.gender) : null) ??
     parseGender(body.gender);
 
   const gender =
@@ -1152,13 +1223,28 @@ export function parseBotSailorPayload(
     body.answers?.fitness_goal ||
     body.answers?.primary_goal ||
     body.answers?.goal ||
+    body.answers?.plan ||
     body.input_data?.fitness_goal ||
     body.input_data?.primary_goal ||
     body.input_data?.goal ||
+    body.input_data?.plan ||
     anyBody.form_data?.fitness_goal ||
+    anyBody.form_data?.goal ||
+    anyBody.form_data?.plan ||
+    body.variables?.fitness_goal ||
+    body.variables?.primary_goal ||
+    body.variables?.goal ||
+    body.variables?.plan ||
+    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer
+      ? (body.custom_fields?.fitness_goal ||
+         body.custom_fields?.primary_goal ||
+         body.custom_fields?.goal ||
+         body.custom_fields?.plan)
+      : null) ||
     body.fitness_goal ||
     body.goal ||
-    body.primary_goal;
+    body.primary_goal ||
+    body.plan;
 
   const submittedFitnessGoal =
     typeof rawSubmittedGoal === "string" && rawSubmittedGoal.trim() ? rawSubmittedGoal.trim() : null;
@@ -1166,7 +1252,8 @@ export function parseBotSailorPayload(
   const rawFallbackGoal =
     (typeof body.custom_fields?.fitness_goal === "string" ? body.custom_fields.fitness_goal : null) ||
     (typeof body.custom_fields?.goal === "string" ? body.custom_fields.goal : null) ||
-    (typeof body.custom_fields?.primary_goal === "string" ? body.custom_fields.primary_goal : null);
+    (typeof body.custom_fields?.primary_goal === "string" ? body.custom_fields.primary_goal : null) ||
+    (typeof body.custom_fields?.plan === "string" ? body.custom_fields.plan : null);
 
   const fitnessGoal =
     submittedFitnessGoal || (typeof rawFallbackGoal === "string" && rawFallbackGoal.trim() ? rawFallbackGoal.trim() : null);
@@ -1221,13 +1308,13 @@ export function parseBotSailorPayload(
       answers["fitness_goal"] = submittedFitnessGoal;
     }
 
-    // Merge ONLY dedicatedSources (answers, input_data, form_data, variables)
-    // custom_fields is strictly excluded so historical profile fields do not pollute submitted answers
+    // Merge dedicatedSources (answers, input_data, form_data, variables, and custom_fields if no dedicated container present)
     const dedicatedSources = [
       body.answers,
       body.input_data,
       anyBody.form_data,
       body.variables,
+      ...(!hasDedicatedContainer ? [body.custom_fields] : []),
     ];
 
     for (const source of dedicatedSources) {
@@ -1237,14 +1324,46 @@ export function parseBotSailorPayload(
           if (v !== undefined && v !== null && v !== "") {
             const cleanKey = k.toLowerCase().trim().replace(/[\s\-]/g, "_").slice(0, MAX_ANSWER_KEY_LENGTH);
             if (EXCLUDED_ANSWER_KEYS.has(cleanKey)) continue;
+            if (source === body.custom_fields && !RECOGNIZED_QUESTIONNAIRE_KEYS.has(cleanKey)) continue;
 
             let safeVal: unknown = v;
             if (typeof v === "string") {
               safeVal = v.slice(0, MAX_ANSWER_VALUE_LENGTH);
+            } else if (typeof v === "number" || typeof v === "boolean") {
+              safeVal = v;
             } else if (typeof v === "object") {
               safeVal = JSON.stringify(v).slice(0, MAX_ANSWER_VALUE_LENGTH);
             }
-            answers[cleanKey] = safeVal;
+
+            // Map aliases to stable keys
+            if (cleanKey === "fitness_goal" || cleanKey === "primary_goal" || cleanKey === "goal") {
+              answers["fitness_goal"] = safeVal;
+              answers["primary_goal"] = safeVal;
+            } else if (cleanKey === "plan") {
+              if (!answers["fitness_goal"]) {
+                answers["fitness_goal"] = safeVal;
+                answers["primary_goal"] = safeVal;
+              }
+              answers["plan"] = safeVal;
+              answers["membership_preference"] = safeVal;
+            } else if (cleanKey === "plan_preference" || cleanKey === "membership") {
+              answers["membership_preference"] = safeVal;
+            } else if (cleanKey === "preferred_time") {
+              answers["preferred_slot"] = safeVal;
+            } else if (cleanKey === "workout_days") {
+              answers["workout_frequency"] = safeVal;
+            } else if (
+              cleanKey !== "name" &&
+              cleanKey !== "full_name" &&
+              cleanKey !== "customer_name" &&
+              cleanKey !== "user_name" &&
+              cleanKey !== "first_name" &&
+              cleanKey !== "last_name" &&
+              cleanKey !== "age" &&
+              cleanKey !== "gender"
+            ) {
+              answers[cleanKey] = safeVal;
+            }
           }
         }
       }
@@ -1265,6 +1384,7 @@ export function parseBotSailorPayload(
       "notes",
       "health_conditions",
       "injuries",
+      "plan",
     ];
 
     for (const k of flatFieldKeys) {
@@ -1272,7 +1392,15 @@ export function parseBotSailorPayload(
       if (body[k] !== undefined && body[k] !== null && body[k] !== "") {
         const v = body[k];
         const safeVal = typeof v === "string" ? v.slice(0, MAX_ANSWER_VALUE_LENGTH) : v;
-        answers[k] = safeVal;
+        if (k === "plan" && !answers["membership_preference"]) {
+          answers["membership_preference"] = safeVal;
+        } else if (k === "preferred_time" && !answers["preferred_slot"]) {
+          answers["preferred_slot"] = safeVal;
+        } else if (k === "workout_days" && !answers["workout_frequency"]) {
+          answers["workout_frequency"] = safeVal;
+        } else {
+          answers[k] = safeVal;
+        }
       }
     }
   }
@@ -1643,7 +1771,8 @@ export async function ingestBotSailorSubmission(
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
-      return await prisma.$transaction(async (tx) => {
+      return await prisma.$transaction(
+        async (tx) => {
         // Look up existing customer using composite unique key [gymId, phoneE164]
         const existingCustomer = await tx.customer.findUnique({
           where: {
@@ -1695,6 +1824,16 @@ export async function ingestBotSailorSubmission(
                 lead: true,
               },
             });
+          } else if (existingCustomer.name === null && parsed.name) {
+            customer = await tx.customer.update({
+              where: { id: existingCustomer.id },
+              data: {
+                name: parsed.name,
+              },
+              include: {
+                lead: true,
+              },
+            });
           } else {
             customer = existingCustomer;
           }
@@ -1716,7 +1855,8 @@ export async function ingestBotSailorSubmission(
         };
 
         if (customer.lead) {
-          const isTerminal = customer.lead.status === "LOST" || customer.lead.status === "CONVERTED";
+          const currentStatus = customer.lead.status;
+          const isTerminal = currentStatus === "LOST" || currentStatus === "CONVERTED";
 
           if (trialBooking) {
             // Explicit trial booking advances status to TRIAL_BOOKED and reopens if closed
@@ -1731,10 +1871,24 @@ export async function ingestBotSailorSubmission(
             // Do NOT reset CONVERTED or LOST to NEW on casual greetings or ordinary text.
             // A closed/converted lead remains unchanged without an explicit qualifying action.
           } else {
-            // Active lead: preserve current active status (e.g. INTERESTED, ENGAGED), do not downgrade.
-            if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION" && (parsed.submittedFitnessGoal || fitnessGoal) && customer.lead.calculatedPriority === "MEDIUM") {
-              leadUpdateData.calculatedPriority = "HIGH";
+            // Active lead:
+            if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
+              // Questionnaire engagement: advance NEW -> INTERESTED
+              if (currentStatus === "NEW") {
+                leadUpdateData.status = "INTERESTED";
+              }
+              // Details submission has at least MEDIUM priority; upgrade to HIGH if fitness goal provided
+              const targetPriority: Priority = (parsed.submittedFitnessGoal || fitnessGoal) ? "HIGH" : "MEDIUM";
+              if (targetPriority === "HIGH" || customer.lead.calculatedPriority === "LOW") {
+                leadUpdateData.calculatedPriority = targetPriority;
+              }
+            } else if (parsed.eventType === "BUTTON_CLICK") {
+              // Advance NEW -> INTERESTED on button interaction
+              if (currentStatus === "NEW") {
+                leadUpdateData.status = "INTERESTED";
+              }
             }
+            // For INCOMING_MESSAGE: preserve current active status, never downgrade INTERESTED or TRIAL_BOOKED to NEW
           }
         }
 
@@ -1974,7 +2128,75 @@ export async function ingestBotSailorSubmission(
           trialBooked = true;
         }
 
-        // 6. Create Activity Log Event
+        // 6. Create Activity Log Event with WhatsApp button reply echo deduplication (PR3)
+        const buttonReplyEchoTitle = parseButtonReplyEcho(messageText);
+        let isEchoDuplicate = false;
+
+        if (buttonReplyEchoTitle) {
+          // Check if a BOTSAILOR_BUTTON_CLICKED activity was already logged recently (within 120s)
+          const recentButtonActivities = await tx.activityEvent.findMany({
+            where: {
+              gymId: gym.id,
+              customerId,
+              type: "BOTSAILOR_BUTTON_CLICKED",
+              createdAt: { gte: new Date(Date.now() - 120_000) },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 5,
+          });
+
+          isEchoDuplicate = recentButtonActivities.some((act) => {
+            const meta = act.metadata as Record<string, any> | null;
+            return (
+              (meta?.buttonTitle && meta.buttonTitle.toLowerCase() === buttonReplyEchoTitle.toLowerCase()) ||
+              (act.description && act.description.toLowerCase().includes(buttonReplyEchoTitle.toLowerCase()))
+            );
+          });
+        } else if (parsed.eventType === "BUTTON_CLICK" && parsed.buttonTitle) {
+          // Check if a BOTSAILOR_BUTTON_CLICKED activity was already logged recently (e.g. echo arrived first)
+          const recentButtonActivities = await tx.activityEvent.findMany({
+            where: {
+              gymId: gym.id,
+              customerId,
+              type: "BOTSAILOR_BUTTON_CLICKED",
+              createdAt: { gte: new Date(Date.now() - 120_000) },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 5,
+          });
+
+          isEchoDuplicate = recentButtonActivities.some((act) => {
+            const meta = act.metadata as Record<string, any> | null;
+            return (
+              (meta?.buttonTitle && meta.buttonTitle.toLowerCase() === parsed.buttonTitle!.toLowerCase()) ||
+              (act.description && act.description.toLowerCase().includes(parsed.buttonTitle!.toLowerCase()))
+            );
+          });
+        }
+
+        if (isEchoDuplicate) {
+          invalidateGymCache(gym.id);
+          return {
+            success: true,
+            status: "skipped",
+            action: "skipped",
+            message: `Duplicate button interaction for "${buttonReplyEchoTitle || parsed.buttonTitle}" acknowledged and deduplicated.`,
+            reason: "Duplicate button interaction already recorded.",
+            gymId: gym.id,
+            gymName: gym.name,
+            customerId,
+            leadId,
+            customerPhone: phoneE164,
+            customerName,
+            leadStatus,
+            leadPriority,
+            trialBooked,
+            answersCount,
+            eventType: parsed.eventType,
+            sourceType: parsed.sourceType,
+          };
+        }
+
         let eventType: string;
         let eventDescription: string;
 
@@ -1989,16 +2211,17 @@ export async function ingestBotSailorSubmission(
         } else if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
           eventType = "BOTSAILOR_LEAD_UPDATED";
           eventDescription = `Lead updated via BotSailor questionnaire submission (${answersCount} answers recorded)`;
-        } else if (parsed.eventType === "BUTTON_CLICK") {
+        } else if (parsed.eventType === "BUTTON_CLICK" || buttonReplyEchoTitle) {
+          const effectiveButtonTitle = parsed.buttonTitle || buttonReplyEchoTitle;
           if (parsed.isMenuSelection) {
             eventType = "BOTSAILOR_MENU_SELECTED";
-            eventDescription = parsed.buttonTitle
-              ? `Menu item selected via BotSailor: "${parsed.buttonTitle}"${parsed.buttonPayload ? ` (id: ${parsed.buttonPayload})` : ""}`
+            eventDescription = effectiveButtonTitle
+              ? `Menu item selected via BotSailor: "${effectiveButtonTitle}"${parsed.buttonPayload ? ` (id: ${parsed.buttonPayload})` : ""}`
               : `Menu selection made via BotSailor WhatsApp chatbot`;
           } else {
             eventType = "BOTSAILOR_BUTTON_CLICKED";
-            eventDescription = parsed.buttonTitle
-              ? `Button clicked via BotSailor: "${parsed.buttonTitle}"${parsed.buttonPayload ? ` (payload: ${parsed.buttonPayload})` : ""}`
+            eventDescription = effectiveButtonTitle
+              ? `Button clicked via BotSailor: "${effectiveButtonTitle}"${parsed.buttonPayload ? ` (payload: ${parsed.buttonPayload})` : ""}`
               : `Button clicked via BotSailor WhatsApp chatbot`;
           }
         } else if (!isExisting) {
@@ -2043,8 +2266,9 @@ export async function ingestBotSailorSubmission(
               conversationId: parsed.conversationId || undefined,
               eventId: parsed.eventId || undefined,
               messageText: boundedMessageText,
-              buttonTitle: parsed.buttonTitle || undefined,
+              buttonTitle: parsed.buttonTitle || buttonReplyEchoTitle || undefined,
               buttonPayload: parsed.buttonPayload || undefined,
+              isButtonEcho: Boolean(buttonReplyEchoTitle),
               isMenuSelection: parsed.isMenuSelection || undefined,
               menuTitle: parsed.menuTitle || undefined,
               eventTimestamp: parsed.eventTimestamp ? parsed.eventTimestamp.toISOString() : undefined,
@@ -2078,6 +2302,10 @@ export async function ingestBotSailorSubmission(
           eventType: parsed.eventType,
           sourceType: parsed.sourceType,
         };
+      },
+      {
+        maxWait: 10000,
+        timeout: 20000,
       });
     } catch (err: any) {
       lastError = err;
