@@ -1,0 +1,255 @@
+import type { Gender } from "@/generated/prisma/client";
+import { prisma } from "../prisma";
+import { validateCustomerName } from "../conversation/question-flow";
+import { invalidateTenantCache } from "../cache/tenant-cache";
+
+/**
+ * Normalizes gender strings into Prisma Gender enum.
+ */
+export function parseGender(raw: unknown): Gender | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const val = raw.trim().toLowerCase();
+  if (val === "male" || val === "m") return "MALE";
+  if (val === "female" || val === "f") return "FEMALE";
+  if (val === "other" || val === "o" || val === "non-binary") return "OTHER";
+  return null;
+}
+
+/**
+ * Extracts and validates age from numbers or strings like "21", "21 years", "100".
+ * Supports ages between 14 and 100 inclusive (Resolves Devin Issue 4).
+ */
+export function parseAgeFromText(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 14 && raw <= 100) {
+    return raw;
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(\d{2,3})(?:\s*(?:years|yrs|yo|years\s*old))?$/i);
+  if (match) {
+    const num = parseInt(match[1], 10);
+    if (num >= 14 && num <= 100) return num;
+  }
+  return null;
+}
+
+/**
+ * Detects standalone fitness goal keywords in conversational text.
+ * Strictly requires the entire message to represent the goal, rejecting sentences,
+ * questions (e.g. "Do you offer weight loss?"), or inquiries (Resolves Devin Issue 1).
+ */
+export function isFitnessGoalText(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 50) return false;
+  // Reject sentences, questions, or conversational inquiries
+  if (/[?!]/.test(trimmed)) return false;
+  if (/^(?:do\s+you|can\s+i|can\s+you|is\s+there|how\s+much|what\s+is|tell\s+me|i\s+want\s+to\s+know|are\s+there)\b/i.test(trimmed)) {
+    return false;
+  }
+  const goalRegex = /^(?:bodybuilding|muscle(?:\s*mass|\s*gain|\s*building)?|weight\s*loss|fat\s*loss|lose\s*weight|weight\s*gain|bulking?|strength(?:\s*gain|\s*training)?|powerlifting|general\s*fitness|stay\s*fit|cardio|endurance|crossfit|toning|body\s*toning|flexibility|stamina|calisthenics|mobility)$/i;
+  return goalRegex.test(trimmed);
+}
+
+/**
+ * Detects membership plan keywords in text.
+ */
+export function isMembershipPlanText(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 50) return false;
+  if (/[?!]/.test(trimmed)) return false;
+  const planRegex = /^(?:\d+\s*(?:month|year|week|day)s?|monthly|annual(?:ly)?|quarterly|yearly|per\s*month|membership)$/i;
+  return planRegex.test(trimmed) && !isFitnessGoalText(trimmed);
+}
+
+/**
+ * Extracts button echo title from "#Button Reply#Title"
+ */
+export function parseButtonReplyEcho(rawText?: string | null): string | null {
+  if (!rawText || typeof rawText !== "string") return null;
+  const trimmed = rawText.trim();
+  const match = trimmed.match(/^#(?:button|quick)[\s_]reply[#:]\s*(.+)$/i);
+  if (match && match[1] && match[1].trim()) {
+    return match[1].trim();
+  }
+  return null;
+}
+
+const COMMON_CONVERSATIONAL_WORDS = new Set([
+  "hi", "hello", "hey", "hola", "namaste", "start", "menu", "help",
+  "yes", "no", "ok", "okay", "sure", "fine", "thanks", "thank",
+  "what", "when", "where", "why", "how", "who", "which",
+  "want", "need", "like", "price", "pricing", "cost", "fee", "fees",
+  "time", "timings", "hours", "open", "close", "opening", "closing",
+  "trainer", "trainers", "gym", "gyms", "fitness", "workout", "membership",
+  "plan", "plans", "join", "joining", "trial", "free", "book", "booking",
+  "location", "address", "parking", "shower", "pool", "schedule",
+  "provide", "details", "skip", "later", "morning", "evening",
+  "today", "tomorrow", "yesterday", "tonight", "soon",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "visit", "reach", "call", "appointment", "see", "meet", "coming", "come",
+  "do", "can", "will", "would", "could", "should", "shall", "is", "are", "am",
+]);
+
+/**
+ * Determines whether raw text is a genuine submitted customer name.
+ * Rejects conversational words like "Tomorrow", questions, and numbers (Resolves Devin Issue 1).
+ */
+export function isCustomerNameText(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length < 2 || trimmed.length > 80) return null;
+  if (parseButtonReplyEcho(trimmed) || trimmed.startsWith("#")) return null;
+  if (/[?!]/.test(trimmed)) return null;
+  if (parseGender(trimmed)) return null;
+  if (parseAgeFromText(trimmed)) return null;
+  if (isFitnessGoalText(trimmed)) return null;
+  if (isMembershipPlanText(trimmed)) return null;
+
+  const words = trimmed.split(/\s+/);
+  if (words.length > 4) return null;
+
+  const lowerWords = words.map((w) => w.toLowerCase().replace(/[^a-z]/g, ""));
+  for (const lw of lowerWords) {
+    if (COMMON_CONVERSATIONAL_WORDS.has(lw)) {
+      return null;
+    }
+  }
+
+  const check = validateCustomerName(trimmed);
+  if (check.isValid && check.name) {
+    return check.name;
+  }
+  return null;
+}
+
+export interface MatchedCustomerProfile {
+  name: string | null;
+  age: number | null;
+  gender: Gender | null;
+  fitnessGoal: string | null;
+  plan: string | null;
+}
+
+/**
+ * Scans activity events in chronological order to match submitted customer details
+ * (name, age, gender, fitness goal, plan) from direct WhatsApp customer messages.
+ * Does NOT read from cached importedProfile to prevent resurrecting outdated subscriber data (Resolves Devin Issue 2 & 3).
+ */
+export function matchActivityToCustomerDetails(
+  activities: Array<{
+    description?: string | null;
+    metadata?: unknown;
+    createdAt?: Date | string;
+  }>
+): MatchedCustomerProfile {
+  const result: MatchedCustomerProfile = {
+    name: null,
+    age: null,
+    gender: null,
+    fitnessGoal: null,
+    plan: null,
+  };
+
+  if (!activities || activities.length === 0) return result;
+
+  // Sort activities chronologically: oldest to newest
+  const sorted = [...activities].sort((a, b) => {
+    const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return tA - tB;
+  });
+
+  for (const act of sorted) {
+    const meta =
+      act.metadata && typeof act.metadata === "object"
+        ? (act.metadata as Record<string, unknown>)
+        : null;
+
+    // Only inspect direct messageText from incoming WhatsApp messages
+    let messageText: string | null = null;
+    if (meta && typeof meta.messageText === "string" && meta.messageText.trim()) {
+      messageText = meta.messageText.trim();
+    } else if (act.description) {
+      const match = act.description.match(/Incoming WhatsApp message:\s*"([^"]+)"/);
+      if (match && match[1]) {
+        messageText = match[1].trim();
+      }
+    }
+
+    if (messageText) {
+      const matchedGender = parseGender(messageText);
+      if (matchedGender) {
+        result.gender = matchedGender;
+      }
+
+      const matchedAge = parseAgeFromText(messageText);
+      if (matchedAge) {
+        result.age = matchedAge;
+      }
+
+      if (isFitnessGoalText(messageText)) {
+        result.fitnessGoal = messageText;
+      }
+
+      if (isMembershipPlanText(messageText)) {
+        result.plan = messageText;
+      }
+
+      const matchedName = isCustomerNameText(messageText);
+      if (matchedName) {
+        result.name = matchedName;
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Synchronizes customer demographic records with details matched from activity events.
+ * Only fills missing (null) customer fields; never overwrites existing customer data.
+ * Never creates AnswerHistory entries on read (Resolves Devin Issue 2 & 3).
+ */
+export async function syncCustomerWithActivityDetails(
+  customer: {
+    id: string;
+    name: string | null;
+    age: number | null;
+    gender: Gender | null;
+  },
+  activities: Array<{
+    description?: string | null;
+    metadata?: unknown;
+    createdAt?: Date | string;
+  }>,
+  gymId: string
+): Promise<MatchedCustomerProfile> {
+  const matched = matchActivityToCustomerDetails(activities);
+  const updateData: { name?: string; age?: number; gender?: Gender } = {};
+
+  // ONLY fill fields that are currently null on customer; NEVER overwrite existing values!
+  if (matched.name && !customer.name) {
+    updateData.name = matched.name;
+    customer.name = matched.name;
+  }
+  if (matched.age !== null && customer.age === null) {
+    updateData.age = matched.age;
+    customer.age = matched.age;
+  }
+  if (matched.gender !== null && customer.gender === null) {
+    updateData.gender = matched.gender;
+    customer.gender = matched.gender;
+  }
+
+  if (Object.keys(updateData).length > 0) {
+    await prisma.customer.update({
+      where: { id: customer.id },
+      data: updateData,
+    });
+    invalidateTenantCache(gymId);
+  }
+
+  return matched;
+}
