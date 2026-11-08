@@ -29,6 +29,10 @@ const PHONE_13 = "+919876506013"; // Test 14: Plan vs Fitness Goal field semanti
 const PHONE_14 = "+919876506014"; // Test 15 (Devin Issue 1): Cached custom_fields with answers: {} must not overwrite customer
 const PHONE_15 = "+919876506015"; // Test 16 (Devin Issue 2): Undecided membership preference ("not_sure") stays MEDIUM, not HIGH
 const PHONE_16 = "+919876506016"; // Test 17 (Devin Issue 3): Form submission with root first_name and last_name updates existing customer
+const PHONE_17 = "+919876506017"; // Test 18 (Full Lifecycle): WhatsApp pushname fallback -> Flow submission updates profile -> follow-up protection
+const PHONE_18 = "+919876506018"; // Test 19 (Idempotency): Multiple webhook sources never duplicate Customer or Lead records
+const PHONE_19 = "+919876506019"; // Test 20 (Devin Issue 1): Fresh root name not overwritten by cached subscriber.custom_fields
+const PHONE_20 = "+919876506020"; // Test 21 (Devin Issue 2): Camel-case membershipPreference saved to AnswerHistory
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -47,6 +51,10 @@ const ALL_TEST_PHONES = [
   PHONE_14,
   PHONE_15,
   PHONE_16,
+  PHONE_17,
+  PHONE_18,
+  PHONE_19,
+  PHONE_20,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -1117,8 +1125,295 @@ async function runTestSuite() {
       console.log("  ✓ Test 17 passed: Root first/last names accepted for verified submissions, but protected on ordinary messages.");
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 18: Full Real-World Lifecycle Reproduction
+    // Flow: First-touch incoming message (pushname fallback) -> Button click ("Provide Details")
+    //       -> Conversational answer messages -> User Input Flow webhook (name, age, gender, goal)
+    //       -> Follow-up incoming message (preserves updated profile)
+    // -------------------------------------------------------------------------
+    console.log("\nTest 18: Full Real-World Lifecycle from pushname fallback through questionnaire to follow-up...");
+    {
+      // 1. Customer initiates conversation: "Hi" with WhatsApp username/pushname "mohdsamisanadi"
+      const resTouch = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_17,
+            first_name: "mohdsamisanadi",
+            message: "Hi",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(resTouch.status, 200);
+
+      let customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_17 } },
+        include: { lead: { include: { enquirySessions: { include: { answers: true } } } } },
+      });
+      assert.equal(customer?.name, "mohdsamisanadi", "Initial customer name should use pushname fallback");
+      assert.equal(customer?.age, null, "Initial age must be null");
+      assert.equal(customer?.gender, null, "Initial gender must be null");
+      assert.equal(customer?.lead?.status, "NEW", "Initial lead status must be NEW");
+      assert.equal(customer?.lead?.calculatedPriority, "LOW", "Initial greeting must be LOW priority");
+      assert.equal(customer?.lead?.enquirySessions[0]?.answers.length, 0, "No answers recorded yet");
+
+      // 2. Customer clicks "Provide Details" button
+      const resBtn = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_17,
+            first_name: "mohdsamisanadi",
+            button_text: "Provide Details",
+            button_payload: "provide_details",
+          },
+          { source: "button_click" }
+        )
+      );
+      assert.equal(resBtn.status, 200);
+
+      // 3. User responds to bot questions in WhatsApp chat (arriving as INCOMING_MESSAGE webhooks)
+      await POST(makeRequest({ chat_id: PHONE_17, first_name: "mohdsamisanadi", message: "Mohammedsami" }, { source: "incoming_message" }));
+      await POST(makeRequest({ chat_id: PHONE_17, first_name: "mohdsamisanadi", message: "Male" }, { source: "incoming_message" }));
+      await POST(makeRequest({ chat_id: PHONE_17, first_name: "mohdsamisanadi", message: "19" }, { source: "incoming_message" }));
+      await POST(makeRequest({ chat_id: PHONE_17, first_name: "mohdsamisanadi", message: "Muscle mass" }, { source: "incoming_message" }));
+
+      // 4. BotSailor User Input Flow webhook fires at completion of flow
+      const resSubmit = await POST(
+        makeRequest(
+          {
+            subscriber_id: "subscriber_17_real",
+            chat_id: PHONE_17,
+            first_name: "mohdsamisanadi",
+            custom_fields: {
+              "Full Name": "Mohammedsami",
+              "Age": "19",
+              "Gender": "Male",
+              "Fitness Goal": "Muscle mass",
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(resSubmit.status, 200);
+
+      customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_17 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: { where: { isCurrent: true } } },
+              },
+            },
+          },
+        },
+      });
+
+      // Assert full profile mapped correctly
+      assert.equal(customer?.name, "Mohammedsami", "Customer.name must be updated from pushname to submitted name");
+      assert.equal(customer?.age, 19, "Customer.age must be updated to 19");
+      assert.equal(customer?.gender, "MALE", "Customer.gender must be updated to MALE");
+      assert.equal(customer?.lead?.status, "INTERESTED", "Lead status must advance to INTERESTED");
+      assert.equal(customer?.lead?.calculatedPriority, "MEDIUM", "Lead calculated priority must be MEDIUM");
+
+      const latestSession = customer?.lead?.enquirySessions[0];
+      assert(latestSession, "Enquiry session must exist");
+      const displayedGoal = extractFitnessGoal(latestSession);
+      assert.equal(displayedGoal, "Muscle mass", "extractFitnessGoal must return submitted 'Muscle mass'");
+
+      // 5. Subsequent WhatsApp incoming message arrives with WhatsApp pushname
+      const resFollowup = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_17,
+            first_name: "mohdsamisanadi",
+            message: "Thanks! Can I visit tomorrow morning?",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(resFollowup.status, 200);
+
+      const customerAfter = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_17 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: { where: { isCurrent: true } } },
+              },
+            },
+          },
+        },
+      });
+
+      // Customer demographics and lead status must be strictly protected
+      assert.equal(customerAfter?.name, "Mohammedsami", "Follow-up message must NOT overwrite submitted name");
+      assert.equal(customerAfter?.age, 19, "Follow-up message must NOT overwrite age");
+      assert.equal(customerAfter?.gender, "MALE", "Follow-up message must NOT overwrite gender");
+      assert.equal(customerAfter?.lead?.status, "INTERESTED", "Follow-up message must NOT downgrade lead status");
+      assert.equal(extractFitnessGoal(customerAfter?.lead?.enquirySessions[0]), "Muscle mass", "Fitness goal must remain intact");
+
+      console.log("  ✓ Test 18 passed: Full lifecycle verified (pushname fallback -> submitted profile -> follow-up protection).");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 19: Single Customer & Single Lead Idempotency (Requirement 12)
+    // Same WhatsApp number across multiple webhook events must never create duplicate Customer or Lead records.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 19: Single Customer & Single Lead Idempotency...");
+    {
+      // Send 5 distinct events across all 3 webhook sources
+      await POST(makeRequest({ chat_id: PHONE_18, message: "Hi" }, { source: "incoming_message" }));
+      await POST(makeRequest({ chat_id: PHONE_18, button_text: "Membership Plans" }, { source: "button_click" }));
+      await POST(makeRequest({ chat_id: PHONE_18, custom_fields: { name: "Prospect 18", fitness_goal: "Endurance" } }, { source: "customer_details" }));
+      await POST(makeRequest({ chat_id: PHONE_18, message: "Tell me more" }, { source: "incoming_message" }));
+      await POST(makeRequest({ chat_id: PHONE_18, button_text: "Free Trial" }, { source: "button_click" }));
+
+      const allCustomers = await prisma.customer.findMany({
+        where: { gymId: testGym.id, phoneE164: PHONE_18 },
+      });
+      assert.equal(allCustomers.length, 1, "Exactly ONE Customer record must exist for this phone number");
+
+      const allLeads = await prisma.lead.findMany({
+        where: { gymId: testGym.id, customerId: allCustomers[0].id },
+      });
+      assert.equal(allLeads.length, 1, "Exactly ONE Lead record must exist for this Customer");
+
+      console.log("  ✓ Test 19 passed: Zero duplicate Customer or Lead records across multiple webhook events.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 20: Devin Issue 1 - Cached subscriber custom_fields do NOT overwrite fresh submitted name
+    // When a customer-details webhook supplies root `name: "Alice New"` and cached `subscriber.custom_fields: { name: "Alice Old" }`,
+    // the customer must become "Alice New", NOT "Alice Old". Cached profile fields must not enter AnswerHistory.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 20: Devin Issue 1 - Cached subscriber custom_fields do not overwrite fresh submitted name...");
+    {
+      // 1. Existing customer exists named "Alice Smith"
+      const resInit = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_19,
+            name: "Alice Smith",
+            message: "Hello gym",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(resInit.status, 200);
+
+      let customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_19 } },
+      });
+      assert.equal(customer?.name, "Alice Smith");
+
+      // 2. Submission arrives with fresh root name "Alice New" and cached subscriber.custom_fields { name: "Alice Old", fitness_goal: "Old Goal" }
+      const resSubmit = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_19,
+            name: "Alice New",
+            subscriber: {
+              custom_fields: {
+                name: "Alice Old",
+                fitness_goal: "Old Goal",
+              },
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(resSubmit.status, 200);
+
+      const updatedCustomer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_19 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                include: { answers: true },
+              },
+            },
+          },
+        },
+      });
+
+      assert.equal(
+        updatedCustomer?.name,
+        "Alice New",
+        "Submitted root name must take precedence over cached subscriber.custom_fields"
+      );
+
+      // Verify that cached subscriber custom_fields did not become submitted answers
+      const answers = updatedCustomer?.lead?.enquirySessions[0]?.answers || [];
+      const hasOldGoal = answers.some((a) => a.value === "Old Goal");
+      assert.equal(
+        hasOldGoal,
+        false,
+        "Cached subscriber custom_fields must NEVER be inserted into AnswerHistory"
+      );
+
+      console.log("  ✓ Test 20 passed: Root submitted name takes precedence, and cached subscriber fields are isolated from AnswerHistory.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 21: Devin Issue 2 - Camel-case membership choice is saved to AnswerHistory and qualifies lead
+    // For `custom_fields: { membershipPreference: "Monthly Unlimited" }`, the lead must become HIGH priority
+    // and `membership_preference` must be saved to AnswerHistory.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 21: Devin Issue 2 - Camel-case membership choice is saved to AnswerHistory and qualifies lead...");
+    {
+      const resSubmit = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_20,
+            custom_fields: {
+              membershipPreference: "Monthly Unlimited",
+              contactNo: PHONE_20,
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(resSubmit.status, 200);
+
+      const customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_20 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                include: { answers: true },
+              },
+            },
+          },
+        },
+      });
+
+      assert(customer, "Customer must exist");
+      assert.equal(customer.lead?.calculatedPriority, "HIGH", "Selecting a concrete plan must set lead priority to HIGH");
+
+      const answers = customer.lead?.enquirySessions[0]?.answers || [];
+      const planAnswer = answers.find((a) => a.questionKey === "membership_preference");
+      assert(planAnswer, "AnswerHistory must contain 'membership_preference' entry");
+      assert.equal(
+        planAnswer.value,
+        "Monthly Unlimited",
+        "AnswerHistory 'membership_preference' value must match submitted plan"
+      );
+
+      // Verify contactNo is excluded and not saved as a questionnaire answer
+      const contactAnswer = answers.find((a) => a.questionKey === "contact_no" || a.questionKey === "contactno");
+      assert.equal(contactAnswer, undefined, "Phone alias must not be stored in AnswerHistory");
+
+      console.log("  ✓ Test 21 passed: Camel-case membership choice saved to AnswerHistory and qualified lead as HIGH.");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 17 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 21 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);
