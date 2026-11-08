@@ -241,6 +241,29 @@ function parseAge(raw: unknown): number | null {
 }
 
 /**
+ * Safely extracts a property from a container object using case-insensitive,
+ * underscore/space-agnostic key matching.
+ */
+export function getNormalizedProperty(obj: unknown, ...keys: string[]): any {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return undefined;
+  const record = obj as Record<string, any>;
+  for (const key of keys) {
+    if (record[key] !== undefined && record[key] !== null && record[key] !== "") {
+      return record[key];
+    }
+  }
+  const targetKeys = new Set(keys.map((k) => k.toLowerCase().replace(/[\s\-_]/g, "")));
+  for (const [k, v] of Object.entries(record)) {
+    if (v === undefined || v === null || v === "") continue;
+    const normalizedK = k.toLowerCase().replace(/[\s\-_]/g, "");
+    if (targetKeys.has(normalizedK)) {
+      return v;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Extracts and normalizes explicit source parameter from query parameters, headers, or body attributes.
  * PR 2 Phase 3: Supports independent identification of the three BotSailor sources.
  */
@@ -1208,30 +1231,27 @@ export function parseBotSailorPayload(
     )
   );
 
+  const customFieldsSource =
+    body.custom_fields ||
+    anyBody.subscriber?.custom_fields ||
+    anyBody.contact?.custom_fields ||
+    anyBody.custom_fields;
+
   // 3. Extract customer name
   // Differentiate fresh submission values from persistent subscriber custom_fields (Resolves Devin Review)
   let submittedName: string | null = null;
   const rawSubmittedName =
-    body.answers?.name ||
-    body.answers?.full_name ||
-    body.answers?.customer_name ||
-    body.answers?.user_name ||
-    body.input_data?.name ||
-    body.input_data?.full_name ||
-    body.input_data?.customer_name ||
-    body.input_data?.user_name ||
-    anyBody.form_data?.name ||
-    anyBody.form_data?.full_name ||
-    body.variables?.name ||
-    body.variables?.full_name ||
-    body.variables?.customer_name ||
+    getNormalizedProperty(body.answers, "name", "full_name", "customer_name", "user_name") ||
+    (getNormalizedProperty(body.answers, "first_name")
+      ? `${getNormalizedProperty(body.answers, "first_name")} ${getNormalizedProperty(body.answers, "last_name") || ""}`.trim()
+      : null) ||
+    getNormalizedProperty(body.input_data, "name", "full_name", "customer_name", "user_name") ||
+    getNormalizedProperty(anyBody.form_data, "name", "full_name", "customer_name", "user_name") ||
+    getNormalizedProperty(body.variables, "name", "full_name", "customer_name", "user_name") ||
     (isExplicitFlowSubmission
-      ? (body.custom_fields?.name ||
-         body.custom_fields?.full_name ||
-         body.custom_fields?.customer_name ||
-         body.custom_fields?.user_name ||
-         (body.custom_fields?.first_name
-           ? `${body.custom_fields.first_name} ${body.custom_fields.last_name || ""}`.trim()
+      ? (getNormalizedProperty(customFieldsSource, "name", "full_name", "customer_name", "user_name") ||
+         (getNormalizedProperty(customFieldsSource, "first_name")
+           ? `${getNormalizedProperty(customFieldsSource, "first_name")} ${getNormalizedProperty(customFieldsSource, "last_name") || ""}`.trim()
            : null))
       : null) ||
     body.name ||
@@ -1252,10 +1272,9 @@ export function parseBotSailorPayload(
   let name: string | null = submittedName;
   if (!name) {
     const rawFallbackName =
-      (typeof body.custom_fields?.name === "string" ? body.custom_fields.name : null) ||
-      (typeof body.custom_fields?.full_name === "string" ? body.custom_fields.full_name : null) ||
-      (typeof body.custom_fields?.first_name === "string"
-        ? `${body.custom_fields.first_name} ${body.custom_fields.last_name || ""}`.trim()
+      getNormalizedProperty(customFieldsSource, "name", "full_name") ||
+      (getNormalizedProperty(customFieldsSource, "first_name")
+        ? `${getNormalizedProperty(customFieldsSource, "first_name")} ${getNormalizedProperty(customFieldsSource, "last_name") || ""}`.trim()
         : null) ||
       (body.first_name ? `${body.first_name} ${body.last_name || ""}`.trim() : null) ||
       (anyBody.subscriber?.first_name
@@ -1274,48 +1293,39 @@ export function parseBotSailorPayload(
 
   // 4. Extract age & gender
   const submittedAge =
-    parseAge(body.answers?.age) ??
-    parseAge(body.input_data?.age) ??
-    parseAge(anyBody.form_data?.age) ??
-    parseAge(body.variables?.age) ??
-    (isExplicitFlowSubmission ? parseAge(body.custom_fields?.age) : null) ??
+    parseAge(getNormalizedProperty(body.answers, "age", "customer_age", "user_age")) ??
+    parseAge(getNormalizedProperty(body.input_data, "age", "customer_age", "user_age")) ??
+    parseAge(getNormalizedProperty(anyBody.form_data, "age", "customer_age", "user_age")) ??
+    parseAge(getNormalizedProperty(body.variables, "age", "customer_age", "user_age")) ??
+    (isExplicitFlowSubmission ? parseAge(getNormalizedProperty(customFieldsSource, "age", "customer_age", "user_age")) : null) ??
     parseAge(body.age);
 
   const age =
     submittedAge ??
-    parseAge(body.custom_fields?.age) ??
+    parseAge(getNormalizedProperty(customFieldsSource, "age", "customer_age", "user_age")) ??
     parseAge(anyBody.subscriber?.age);
 
   const submittedGender =
-    parseGender(body.answers?.gender) ??
-    parseGender(body.input_data?.gender) ??
-    parseGender(anyBody.form_data?.gender) ??
-    parseGender(body.variables?.gender) ??
-    (isExplicitFlowSubmission ? parseGender(body.custom_fields?.gender) : null) ??
+    parseGender(getNormalizedProperty(body.answers, "gender", "sex", "customer_gender", "user_gender")) ??
+    parseGender(getNormalizedProperty(body.input_data, "gender", "sex", "customer_gender", "user_gender")) ??
+    parseGender(getNormalizedProperty(anyBody.form_data, "gender", "sex", "customer_gender", "user_gender")) ??
+    parseGender(getNormalizedProperty(body.variables, "gender", "sex", "customer_gender", "user_gender")) ??
+    (isExplicitFlowSubmission ? parseGender(getNormalizedProperty(customFieldsSource, "gender", "sex", "customer_gender", "user_gender")) : null) ??
     parseGender(body.gender);
 
   const gender =
     submittedGender ??
-    parseGender(body.custom_fields?.gender) ??
+    parseGender(getNormalizedProperty(customFieldsSource, "gender", "sex", "customer_gender", "user_gender")) ??
     parseGender(anyBody.subscriber?.gender);
 
   // 5. Extract fitness goal (strictly fitness goals, never membership plans)
   const rawSubmittedGoal =
-    body.answers?.fitness_goal ||
-    body.answers?.primary_goal ||
-    body.answers?.goal ||
-    body.input_data?.fitness_goal ||
-    body.input_data?.primary_goal ||
-    body.input_data?.goal ||
-    anyBody.form_data?.fitness_goal ||
-    anyBody.form_data?.goal ||
-    body.variables?.fitness_goal ||
-    body.variables?.primary_goal ||
-    body.variables?.goal ||
+    getNormalizedProperty(body.answers, "fitness_goal", "primary_goal", "goal", "workout_goal", "fitnessgoal") ||
+    getNormalizedProperty(body.input_data, "fitness_goal", "primary_goal", "goal", "workout_goal", "fitnessgoal") ||
+    getNormalizedProperty(anyBody.form_data, "fitness_goal", "primary_goal", "goal", "workout_goal", "fitnessgoal") ||
+    getNormalizedProperty(body.variables, "fitness_goal", "primary_goal", "goal", "workout_goal", "fitnessgoal") ||
     (isExplicitFlowSubmission
-      ? (body.custom_fields?.fitness_goal ||
-         body.custom_fields?.primary_goal ||
-         body.custom_fields?.goal)
+      ? getNormalizedProperty(customFieldsSource, "fitness_goal", "primary_goal", "goal", "workout_goal", "fitnessgoal")
       : null) ||
     body.fitness_goal ||
     body.goal ||
@@ -1325,6 +1335,7 @@ export function parseBotSailorPayload(
     typeof rawSubmittedGoal === "string" && rawSubmittedGoal.trim() ? rawSubmittedGoal.trim() : null;
 
   const rawFallbackGoal =
+    getNormalizedProperty(customFieldsSource, "fitness_goal", "primary_goal", "goal", "workout_goal") ||
     (typeof body.custom_fields?.fitness_goal === "string" ? body.custom_fields.fitness_goal : null) ||
     (typeof body.custom_fields?.goal === "string" ? body.custom_fields.goal : null) ||
     (typeof body.custom_fields?.primary_goal === "string" ? body.custom_fields.primary_goal : null);
@@ -1334,20 +1345,12 @@ export function parseBotSailorPayload(
 
   // Extract submitted membership plan (distinct from fitness goal)
   const rawSubmittedPlan =
-    body.answers?.plan ||
-    body.answers?.membership_preference ||
-    body.answers?.membership_plan ||
-    body.answers?.membership ||
-    body.input_data?.plan ||
-    body.input_data?.membership_preference ||
-    body.input_data?.membership_plan ||
-    anyBody.form_data?.plan ||
-    body.variables?.plan ||
+    getNormalizedProperty(body.answers, "plan", "membership_preference", "membership_plan", "membership", "plan_preference") ||
+    getNormalizedProperty(body.input_data, "plan", "membership_preference", "membership_plan", "membership", "plan_preference") ||
+    getNormalizedProperty(anyBody.form_data, "plan", "membership_preference", "membership_plan", "membership", "plan_preference") ||
+    getNormalizedProperty(body.variables, "plan", "membership_preference", "membership_plan", "membership", "plan_preference") ||
     (isExplicitFlowSubmission
-      ? (body.custom_fields?.plan ||
-         body.custom_fields?.membership_preference ||
-         body.custom_fields?.membership_plan ||
-         body.custom_fields?.membership)
+      ? getNormalizedProperty(customFieldsSource, "plan", "membership_preference", "membership_plan", "membership", "plan_preference")
       : null) ||
     body.plan;
 
@@ -1410,7 +1413,7 @@ export function parseBotSailorPayload(
       body.input_data,
       anyBody.form_data,
       body.variables,
-      ...(isExplicitFlowSubmission ? [body.custom_fields] : []),
+      ...(isExplicitFlowSubmission ? [customFieldsSource] : []),
     ];
 
     for (const source of dedicatedSources) {
@@ -1420,7 +1423,7 @@ export function parseBotSailorPayload(
           if (v !== undefined && v !== null && v !== "") {
             const cleanKey = k.toLowerCase().trim().replace(/[\s\-]/g, "_").slice(0, MAX_ANSWER_KEY_LENGTH);
             if (EXCLUDED_ANSWER_KEYS.has(cleanKey)) continue;
-            if (source === body.custom_fields && !RECOGNIZED_QUESTIONNAIRE_KEYS.has(cleanKey)) continue;
+            if (source === customFieldsSource && !RECOGNIZED_QUESTIONNAIRE_KEYS.has(cleanKey)) continue;
 
             let safeVal: unknown = v;
             if (typeof v === "string") {
