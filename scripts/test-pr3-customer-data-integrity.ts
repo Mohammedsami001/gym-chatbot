@@ -31,6 +31,8 @@ const PHONE_15 = "+919876506015"; // Test 16 (Devin Issue 2): Undecided membersh
 const PHONE_16 = "+919876506016"; // Test 17 (Devin Issue 3): Form submission with root first_name and last_name updates existing customer
 const PHONE_17 = "+919876506017"; // Test 18 (Full Lifecycle): WhatsApp pushname fallback -> Flow submission updates profile -> follow-up protection
 const PHONE_18 = "+919876506018"; // Test 19 (Idempotency): Multiple webhook sources never duplicate Customer or Lead records
+const PHONE_19 = "+919876506019"; // Test 20 (Devin Issue 1): Fresh root name not overwritten by cached subscriber.custom_fields
+const PHONE_20 = "+919876506020"; // Test 21 (Devin Issue 2): Camel-case membershipPreference saved to AnswerHistory
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -51,6 +53,8 @@ const ALL_TEST_PHONES = [
   PHONE_16,
   PHONE_17,
   PHONE_18,
+  PHONE_19,
+  PHONE_20,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -1281,8 +1285,135 @@ async function runTestSuite() {
       console.log("  ✓ Test 19 passed: Zero duplicate Customer or Lead records across multiple webhook events.");
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 20: Devin Issue 1 - Cached subscriber custom_fields do NOT overwrite fresh submitted name
+    // When a customer-details webhook supplies root `name: "Alice New"` and cached `subscriber.custom_fields: { name: "Alice Old" }`,
+    // the customer must become "Alice New", NOT "Alice Old". Cached profile fields must not enter AnswerHistory.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 20: Devin Issue 1 - Cached subscriber custom_fields do not overwrite fresh submitted name...");
+    {
+      // 1. Existing customer exists named "Alice Smith"
+      const resInit = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_19,
+            name: "Alice Smith",
+            message: "Hello gym",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(resInit.status, 200);
+
+      let customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_19 } },
+      });
+      assert.equal(customer?.name, "Alice Smith");
+
+      // 2. Submission arrives with fresh root name "Alice New" and cached subscriber.custom_fields { name: "Alice Old", fitness_goal: "Old Goal" }
+      const resSubmit = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_19,
+            name: "Alice New",
+            subscriber: {
+              custom_fields: {
+                name: "Alice Old",
+                fitness_goal: "Old Goal",
+              },
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(resSubmit.status, 200);
+
+      const updatedCustomer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_19 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                include: { answers: true },
+              },
+            },
+          },
+        },
+      });
+
+      assert.equal(
+        updatedCustomer?.name,
+        "Alice New",
+        "Submitted root name must take precedence over cached subscriber.custom_fields"
+      );
+
+      // Verify that cached subscriber custom_fields did not become submitted answers
+      const answers = updatedCustomer?.lead?.enquirySessions[0]?.answers || [];
+      const hasOldGoal = answers.some((a) => a.value === "Old Goal");
+      assert.equal(
+        hasOldGoal,
+        false,
+        "Cached subscriber custom_fields must NEVER be inserted into AnswerHistory"
+      );
+
+      console.log("  ✓ Test 20 passed: Root submitted name takes precedence, and cached subscriber fields are isolated from AnswerHistory.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 21: Devin Issue 2 - Camel-case membership choice is saved to AnswerHistory and qualifies lead
+    // For `custom_fields: { membershipPreference: "Monthly Unlimited" }`, the lead must become HIGH priority
+    // and `membership_preference` must be saved to AnswerHistory.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 21: Devin Issue 2 - Camel-case membership choice is saved to AnswerHistory and qualifies lead...");
+    {
+      const resSubmit = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_20,
+            custom_fields: {
+              membershipPreference: "Monthly Unlimited",
+              contactNo: PHONE_20,
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(resSubmit.status, 200);
+
+      const customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_20 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                include: { answers: true },
+              },
+            },
+          },
+        },
+      });
+
+      assert(customer, "Customer must exist");
+      assert.equal(customer.lead?.calculatedPriority, "HIGH", "Selecting a concrete plan must set lead priority to HIGH");
+
+      const answers = customer.lead?.enquirySessions[0]?.answers || [];
+      const planAnswer = answers.find((a) => a.questionKey === "membership_preference");
+      assert(planAnswer, "AnswerHistory must contain 'membership_preference' entry");
+      assert.equal(
+        planAnswer.value,
+        "Monthly Unlimited",
+        "AnswerHistory 'membership_preference' value must match submitted plan"
+      );
+
+      // Verify contactNo is excluded and not saved as a questionnaire answer
+      const contactAnswer = answers.find((a) => a.questionKey === "contact_no" || a.questionKey === "contactno");
+      assert.equal(contactAnswer, undefined, "Phone alias must not be stored in AnswerHistory");
+
+      console.log("  ✓ Test 21 passed: Camel-case membership choice saved to AnswerHistory and qualified lead as HIGH.");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 19 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 21 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);
