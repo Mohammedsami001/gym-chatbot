@@ -26,6 +26,9 @@ const PHONE_10 = "+919876506010"; // Test 11: Legitimate incoming messages prese
 const PHONE_11 = "+919876506011"; // Test 12: Intent-specific button click qualification rules
 const PHONE_12 = "+919876506012"; // Test 13: Repeated intentional clicks on the same button are both recorded
 const PHONE_13 = "+919876506013"; // Test 14: Plan vs Fitness Goal field semantics & extraction separation
+const PHONE_14 = "+919876506014"; // Test 15 (Devin Issue 1): Cached custom_fields with answers: {} must not overwrite customer
+const PHONE_15 = "+919876506015"; // Test 16 (Devin Issue 2): Undecided membership preference ("not_sure") stays MEDIUM, not HIGH
+const PHONE_16 = "+919876506016"; // Test 17 (Devin Issue 3): Form submission with root first_name and last_name updates existing customer
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -41,6 +44,9 @@ const ALL_TEST_PHONES = [
   PHONE_11,
   PHONE_12,
   PHONE_13,
+  PHONE_14,
+  PHONE_15,
+  PHONE_16,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -910,8 +916,209 @@ async function runTestSuite() {
       console.log("  ✓ Test 14 passed: Plan and Fitness Goal categories strictly separated with correct semantics.");
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 15 (Devin Issue 1): Cached custom_fields with answers: {} must not overwrite customer
+    // -------------------------------------------------------------------------
+    console.log("\nTest 15 (Devin Issue 1): Cached custom_fields with answers: {} must not overwrite customer...");
+    {
+      // 1. Initial creation
+      await POST(makeRequest({ chat_id: PHONE_14, message: "Hi" }, { source: "incoming_message" }));
+
+      // 2. Staff updates customer in GymFlow to "Alice Smith"
+      const customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_14 } },
+      });
+      assert(customer);
+      await prisma.customer.update({
+        where: { id: customer.id },
+        data: { name: "Alice Smith" },
+      });
+
+      // 3. Webhook arrives with source=customer_details carrying cached custom_fields and answers: {}
+      const res = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_14,
+            answers: {},
+            custom_fields: {
+              name: "Alice Old",
+              fitness_goal: "Stale Goal",
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(res.status, 200);
+
+      const customerAfter = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_14 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                include: { answers: true },
+              },
+            },
+          },
+        },
+      });
+
+      // Name must remain "Alice Smith"
+      assert.equal(
+        customerAfter?.name,
+        "Alice Smith",
+        "Staff-corrected name 'Alice Smith' must NOT be overwritten by cached custom_fields 'Alice Old'"
+      );
+
+      // AnswerHistory must NOT contain stale answers from custom_fields
+      const session = customerAfter?.lead?.enquirySessions[0];
+      assert(session);
+      assert.equal(session.answers.length, 0, "No fake answers must be imported when answers: {} is supplied");
+
+      console.log("  ✓ Test 15 passed: Cached custom_fields safely quarantined when dedicated container is empty.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 16 (Devin Issue 2): Undecided membership preference ("not_sure") stays MEDIUM, not HIGH
+    // -------------------------------------------------------------------------
+    console.log("\nTest 16 (Devin Issue 2): Undecided membership preference stays MEDIUM, not HIGH...");
+    {
+      // 1. Form submitted with membership_preference: "not_sure"
+      const res1 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_15,
+            answers: {
+              membership_preference: "not_sure",
+              fitness_goal: "Strength",
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(res1.status, 200);
+      const json1 = await res1.json();
+      assert.equal(
+        json1.leadPriority,
+        "MEDIUM",
+        "Undecided membership preference ('not_sure') must NOT set HIGH priority"
+      );
+
+      let lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_15 } },
+      });
+      assert.equal(
+        lead?.calculatedPriority,
+        "MEDIUM",
+        "Calculated priority must remain MEDIUM when member is undecided"
+      );
+
+      // 2. Member later decides on a concrete plan: "Monthly Unlimited"
+      const res2 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_15,
+            answers: {
+              membership_preference: "Monthly Unlimited",
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(res2.status, 200);
+      const json2 = await res2.json();
+      assert.equal(
+        json2.leadPriority,
+        "HIGH",
+        "Concrete plan selection ('Monthly Unlimited') must upgrade priority to HIGH"
+      );
+
+      lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_15 } },
+      });
+      assert.equal(
+        lead?.calculatedPriority,
+        "HIGH",
+        "Calculated priority must be upgraded to HIGH upon concrete plan selection"
+      );
+
+      console.log("  ✓ Test 16 passed: Undecided members ('not_sure') stay MEDIUM; concrete plans escalate to HIGH.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 17 (Devin Issue 3): Form submission with root first_name and last_name updates existing customer
+    // -------------------------------------------------------------------------
+    console.log("\nTest 17 (Devin Issue 3): Form submission with root first_name and last_name updates existing customer...");
+    {
+      // 1. Initial lead created with name "Sam Old"
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_16,
+            name: "Sam Old",
+            message: "Hi",
+          },
+          { source: "incoming_message" }
+        )
+      );
+
+      let customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_16 } },
+      });
+      assert.equal(customer?.name, "Sam Old");
+
+      // 2. Customer submits form using root first_name and last_name
+      const resForm = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_16,
+            event: "form_submission",
+            first_name: "Sam",
+            last_name: "New",
+            fitness_goal: "Hypertrophy",
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(resForm.status, 200);
+
+      customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_16 } },
+      });
+      assert.equal(
+        customer?.name,
+        "Sam New",
+        "Form submission with root first/last name must update customer name to 'Sam New'"
+      );
+
+      // 3. Customer sends ordinary message with root first_name and last_name (e.g. WhatsApp profile)
+      const resMsg = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_16,
+            first_name: "Sam",
+            last_name: "Unwanted",
+            message: "When do you close?",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(resMsg.status, 200);
+
+      customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_16 } },
+      });
+      assert.equal(
+        customer?.name,
+        "Sam New",
+        "Ordinary incoming message must NOT overwrite customer name with root profile fields"
+      );
+
+      console.log("  ✓ Test 17 passed: Root first/last names accepted for verified submissions, but protected on ordinary messages.");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 14 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 17 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);

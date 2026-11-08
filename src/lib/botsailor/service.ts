@@ -131,6 +131,46 @@ export const RECOGNIZED_QUESTIONNAIRE_KEYS = new Set([
 ]);
 
 /**
+ * Distinguishes concrete plan selections from undecided answers (e.g. "not_sure", "undecided").
+ * Resolves Devin Review: Undecided members become high-priority leads.
+ */
+export function isConcreteMembershipPlan(val: unknown): boolean {
+  if (typeof val !== "string") return false;
+  const trimmed = val.trim().toLowerCase();
+  if (trimmed.length === 0) return false;
+
+  const undecidedOptions = new Set([
+    "not_sure",
+    "not sure",
+    "not_sure_yet",
+    "not sure yet",
+    "undecided",
+    "none",
+    "no_preference",
+    "no preference",
+    "just_looking",
+    "just looking",
+    "exploring",
+    "maybe",
+    "maybe_later",
+    "maybe later",
+    "skip",
+    "n/a",
+    "na",
+  ]);
+
+  if (undecidedOptions.has(trimmed)) {
+    return false;
+  }
+
+  if (/^(?:not\s*sure|undecided|no\s*preference|just\s*looking|exploring|maybe)/i.test(trimmed)) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
  * Validates the shared BotSailor webhook secret against BOTSAILOR_WEBHOOK_SECRET or gym-specific secrets.
  * Uses timingSafeEqual to protect against timing side-channel attacks.
  * Resolves Devin Issue 5 (Tenant Authorization).
@@ -1122,17 +1162,54 @@ export function parseBotSailorPayload(
       : null;
 
   // Check if dedicated answer containers (answers, input_data, form_data, variables) are present.
-  // If dedicated containers exist, custom_fields contains persistent subscriber attributes that must NOT pollute fresh answers (Resolves Devin Issue 2).
-  // If NO dedicated container exists, custom_fields holds the User Input Flow answers (PR3).
+  // If ANY dedicated container is present (even if empty, e.g. answers: {}), custom_fields contains
+  // persistent subscriber attributes and must NOT pollute fresh answers (Resolves Devin Review).
   const hasDedicatedContainer = Boolean(
-    (body.answers && typeof body.answers === "object" && Object.keys(body.answers).length > 0) ||
-    (body.input_data && typeof body.input_data === "object" && Object.keys(body.input_data).length > 0) ||
-    (anyBody.form_data && typeof anyBody.form_data === "object" && Object.keys(anyBody.form_data).length > 0) ||
-    (body.variables && typeof body.variables === "object" && Object.keys(body.variables).length > 0)
+    body.answers !== undefined ||
+    body.input_data !== undefined ||
+    anyBody.form_data !== undefined ||
+    body.variables !== undefined
+  );
+
+  // Require an explicit marker that identifies custom_fields as values submitted in this particular flow
+  // (e.g. BotSailor User Input Flow webhook action configured with ?source=customer_details or flow markers).
+  // Do NOT infer freshness merely from an absent or empty dedicated container (Resolves Devin Review).
+  const rawEvent = (body.event || body.event_type || anyBody.trigger || anyBody.event || "")
+    .toString()
+    .toLowerCase()
+    .trim();
+  const rawAction = (body.action || anyBody.action || "")
+    .toString()
+    .toLowerCase()
+    .trim();
+
+  const isExplicitFlowSubmission = Boolean(
+    eventType === "CUSTOMER_DETAILS_SUBMISSION" &&
+    !hasDedicatedContainer &&
+    (
+      sourceType === "customer_details" ||
+      searchParams?.get("source") === "customer_details" ||
+      [
+        "user_input_flow",
+        "form_submission",
+        "flow_completed",
+        "questionnaire_submission",
+        "customer_details_submission",
+        "submission",
+      ].includes(rawEvent) ||
+      [
+        "user_input_flow",
+        "form_submission",
+        "flow_completed",
+        "questionnaire_completed",
+        "completed",
+      ].includes(rawAction) ||
+      Boolean(body.flow_id || body.flow_name || anyBody.user_input_flow || anyBody.input_flow)
+    )
   );
 
   // 3. Extract customer name
-  // Differentiate fresh submission values from persistent subscriber custom_fields (Resolves Devin Issue 2)
+  // Differentiate fresh submission values from persistent subscriber custom_fields (Resolves Devin Review)
   let submittedName: string | null = null;
   const rawSubmittedName =
     body.answers?.name ||
@@ -1148,7 +1225,7 @@ export function parseBotSailorPayload(
     body.variables?.name ||
     body.variables?.full_name ||
     body.variables?.customer_name ||
-    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer
+    (isExplicitFlowSubmission
       ? (body.custom_fields?.name ||
          body.custom_fields?.full_name ||
          body.custom_fields?.customer_name ||
@@ -1159,7 +1236,11 @@ export function parseBotSailorPayload(
       : null) ||
     body.name ||
     body.full_name ||
-    body.customer_name;
+    body.customer_name ||
+    // Accept root first_name and last_name as submitted name for verified customer-details submissions (Resolves Devin Review)
+    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && body.first_name
+      ? `${body.first_name} ${body.last_name || ""}`.trim()
+      : null);
 
   if (rawSubmittedName && typeof rawSubmittedName === "string") {
     const check = validateCustomerName(rawSubmittedName);
@@ -1197,7 +1278,7 @@ export function parseBotSailorPayload(
     parseAge(body.input_data?.age) ??
     parseAge(anyBody.form_data?.age) ??
     parseAge(body.variables?.age) ??
-    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer ? parseAge(body.custom_fields?.age) : null) ??
+    (isExplicitFlowSubmission ? parseAge(body.custom_fields?.age) : null) ??
     parseAge(body.age);
 
   const age =
@@ -1210,7 +1291,7 @@ export function parseBotSailorPayload(
     parseGender(body.input_data?.gender) ??
     parseGender(anyBody.form_data?.gender) ??
     parseGender(body.variables?.gender) ??
-    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer ? parseGender(body.custom_fields?.gender) : null) ??
+    (isExplicitFlowSubmission ? parseGender(body.custom_fields?.gender) : null) ??
     parseGender(body.gender);
 
   const gender =
@@ -1231,7 +1312,7 @@ export function parseBotSailorPayload(
     body.variables?.fitness_goal ||
     body.variables?.primary_goal ||
     body.variables?.goal ||
-    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer
+    (isExplicitFlowSubmission
       ? (body.custom_fields?.fitness_goal ||
          body.custom_fields?.primary_goal ||
          body.custom_fields?.goal)
@@ -1262,7 +1343,7 @@ export function parseBotSailorPayload(
     body.input_data?.membership_plan ||
     anyBody.form_data?.plan ||
     body.variables?.plan ||
-    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && !hasDedicatedContainer
+    (isExplicitFlowSubmission
       ? (body.custom_fields?.plan ||
          body.custom_fields?.membership_preference ||
          body.custom_fields?.membership_plan ||
@@ -1323,13 +1404,13 @@ export function parseBotSailorPayload(
       answers["fitness_goal"] = submittedFitnessGoal;
     }
 
-    // Merge dedicatedSources (answers, input_data, form_data, variables, and custom_fields if no dedicated container present)
+    // Merge dedicatedSources (answers, input_data, form_data, variables, and custom_fields if verified flow submission)
     const dedicatedSources = [
       body.answers,
       body.input_data,
       anyBody.form_data,
       body.variables,
-      ...(!hasDedicatedContainer ? [body.custom_fields] : []),
+      ...(isExplicitFlowSubmission ? [body.custom_fields] : []),
     ];
 
     for (const source of dedicatedSources) {
@@ -1874,11 +1955,15 @@ export async function ingestBotSailorSubmission(
 
         const isTrialBooking = Boolean(trialBooking);
 
-        // Membership plan selection: specific plan selected or submitted
+        const candidatePlan =
+          (typeof answers["membership_preference"] === "string" ? answers["membership_preference"] : null) ||
+          (typeof answers["plan"] === "string" ? answers["plan"] : null) ||
+          parsed.submittedPlan;
+
+        // Membership plan selection: concrete plan selected or submitted (excluding "not_sure" or undecided answers)
+        // Resolves Devin Review: Undecided members become high-priority leads.
         const isMembershipPlanSelected = Boolean(
-          parsed.submittedPlan ||
-          (answers["membership_preference"] && typeof answers["membership_preference"] === "string" && (answers["membership_preference"] as string).trim().length > 0) ||
-          (answers["plan"] && typeof answers["plan"] === "string" && (answers["plan"] as string).trim().length > 0) ||
+          (candidatePlan && isConcreteMembershipPlan(candidatePlan)) ||
           /(?:select_plan|join_plan|plan_monthly|plan_annual|plan_quarterly)/i.test(combinedButtonContext)
         );
 
