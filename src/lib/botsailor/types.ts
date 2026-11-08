@@ -150,6 +150,7 @@ export interface NormalizedBotSailorEvent {
   submittedAge?: number | null;
   submittedGender?: "MALE" | "FEMALE" | "OTHER" | "PREFER_NOT_TO_SAY" | null;
   submittedFitnessGoal?: string | null;
+  submittedPlan?: string | null;
   trialBooking?: {
     requestedFor: Date;
     slot?: string;

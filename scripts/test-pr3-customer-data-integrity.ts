@@ -18,11 +18,14 @@ const PHONE_2 = "+919876506002"; // Test 2 & 3: First touch WhatsApp pushname ->
 const PHONE_3 = "+919876506003"; // Test 4: Preserving existing demographic attributes when omitted
 const PHONE_4 = "+919876506004"; // Test 5: Changing answers updates AnswerHistory revisions
 const PHONE_5 = "+919876506005"; // Test 6: Button click escalates lead NEW -> INTERESTED
-const PHONE_6 = "+919876506006"; // Test 7: Questionnaire submission escalates lead to INTERESTED with HIGH priority
+const PHONE_6 = "+919876506006"; // Test 7: Automatic priority calculation (LOW -> MEDIUM -> HIGH)
 const PHONE_7 = "+919876506007"; // Test 8: Protection of CONVERTED status and staff priorityOverride
 const PHONE_8 = "+919876506008"; // Test 9: Button click followed by WhatsApp #Button Reply# echo
 const PHONE_9 = "+919876506009"; // Test 10: Standalone #Button Reply# echo (reverse order)
 const PHONE_10 = "+919876506010"; // Test 11: Legitimate incoming messages preserved
+const PHONE_11 = "+919876506011"; // Test 12: Intent-specific button click qualification rules
+const PHONE_12 = "+919876506012"; // Test 13: Repeated intentional clicks on the same button are both recorded
+const PHONE_13 = "+919876506013"; // Test 14: Plan vs Fitness Goal field semantics & extraction separation
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -35,6 +38,9 @@ const ALL_TEST_PHONES = [
   PHONE_8,
   PHONE_9,
   PHONE_10,
+  PHONE_11,
+  PHONE_12,
+  PHONE_13,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -58,8 +64,9 @@ function makeRequest(body: Record<string, any>, queryParams: Record<string, stri
 async function cleanupTestData(gymId: string) {
   const customers = await prisma.customer.findMany({
     where: { gymId, phoneE164: { in: ALL_TEST_PHONES } },
-    select: { id: true },
+    select: { id: true, phoneE164: true },
   });
+
   const customerIds = customers.map((c) => c.id);
 
   if (customerIds.length > 0) {
@@ -75,8 +82,22 @@ async function cleanupTestData(gymId: string) {
     });
     const sessionIds = sessions.map((s) => s.id);
 
+    if (sessionIds.length > 0) {
+      await prisma.answerHistory.deleteMany({
+        where: { sessionId: { in: sessionIds } },
+      });
+      await prisma.recommendationSnapshot.deleteMany({
+        where: { sessionId: { in: sessionIds } },
+      });
+    }
+
+    await prisma.trialRequest.deleteMany({
+      where: { OR: [{ customerId: { in: customerIds } }, { leadId: { in: leadIds } }] },
+    });
+
     await prisma.activityEvent.deleteMany({
       where: {
+        gymId,
         OR: [
           { customerId: { in: customerIds } },
           { leadId: { in: leadIds } },
@@ -84,16 +105,8 @@ async function cleanupTestData(gymId: string) {
       },
     });
 
-    await prisma.answerHistory.deleteMany({
-      where: { sessionId: { in: sessionIds } },
-    });
-
-    await prisma.trialRequest.deleteMany({
-      where: { customerId: { in: customerIds } },
-    });
-
     await prisma.enquirySession.deleteMany({
-      where: { id: { in: sessionIds } },
+      where: { customerId: { in: customerIds } },
     });
 
     await prisma.lead.deleteMany({
@@ -106,48 +119,36 @@ async function cleanupTestData(gymId: string) {
   }
 }
 
-async function runTests() {
+async function runTestSuite() {
   console.log("===============================================================================");
-  console.log("🧪 PR 3: Customer Data Integrity & Webhook Processing Verification Suite");
-  console.log("===============================================================================");
+  console.log("PR 3: CUSTOMER DATA INTEGRITY & BOTSAILOR DEMOGRAPHICS VERIFICATION SUITE");
+  console.log("===============================================================================\n");
 
   const testGym = await prisma.gym.findFirst({
-    where: { status: "ACTIVE" },
-    select: { id: true, slug: true, name: true },
+    where: { slug: "fitnessclub-test-gym", status: "ACTIVE" },
   });
   assert(testGym, "Active gym must exist in database to run integration tests.");
-  console.log(`Using designated test gym: ${testGym.name} (${testGym.slug}) [${testGym.id}]`);
 
-  // Initial cleanup of synthetic test records
   await cleanupTestData(testGym.id);
 
   try {
     // -------------------------------------------------------------------------
     // TEST 1: Full submission mapping from real BotSailor User Input Flow payload
+    // Real test submitted: Name: Mohammedsami, Gender: Male, Age: 19, Fitness goal: Muscle mass
+    // Agreed rules: Submitting Muscle mass, age, gender, or name alone sets MEDIUM priority.
     // -------------------------------------------------------------------------
-    console.log("\nTest 1: Full submission mapping from real BotSailor User Input Flow payload...");
+    console.log("Test 1: Full submission mapping from real BotSailor User Input Flow payload...");
     {
-      // Step 1: Initial greeting creates customer with pushname and lead as NEW
-      const reqFirstTouch = makeRequest(
-        {
-          chat_id: PHONE_1,
-          first_name: "mohdsamisanadi",
-          message: "Hi",
-        },
-        { source: "incoming_message" }
-      );
-      await POST(reqFirstTouch);
-
-      // Step 2: Customer submits User Input Flow
       const req = makeRequest(
         {
+          subscriber_id: "samisanadi_sub_01",
+          first_name: "mohdsamisanadi",
           chat_id: PHONE_1,
-          first_name: "mohdsamisanadi", // WhatsApp pushname
           custom_fields: {
             name: "Mohammedsami",
             gender: "Male",
-            age: 19,
-            plan: "Muscle mass",
+            age: "19",
+            fitness_goal: "Muscle mass",
             date: "2026-11-08",
           },
         },
@@ -160,7 +161,7 @@ async function runTests() {
       assert.equal(json.eventType, "CUSTOMER_DETAILS_SUBMISSION");
       assert.equal(json.customerName, "Mohammedsami");
       assert.equal(json.leadStatus, "INTERESTED");
-      assert.equal(json.leadPriority, "HIGH");
+      assert.equal(json.leadPriority, "MEDIUM", "Personal details submission must assign MEDIUM calculated priority");
 
       // Verify Customer record in database
       const customer = await prisma.customer.findUnique({
@@ -184,7 +185,7 @@ async function runTests() {
       // Verify Lead
       assert(customer.lead, "Lead must exist");
       assert.equal(customer.lead.status, "INTERESTED", "Lead status must be escalated to INTERESTED");
-      assert.equal(customer.lead.calculatedPriority, "HIGH", "Calculated priority must be HIGH with fitness goal");
+      assert.equal(customer.lead.calculatedPriority, "MEDIUM", "Calculated priority must be MEDIUM with personal details submitted");
 
       // Verify AnswerHistory and extractFitnessGoal
       const session = customer.lead.enquirySessions[0];
@@ -196,11 +197,12 @@ async function runTests() {
       assert(goalAnswer, "AnswerHistory must contain fitness_goal");
       assert.equal(goalAnswer.value, "Muscle mass");
 
-      console.log("  ✓ Test 1 passed: Full Customer profile mapped (name, age, gender), fitness_goal saved, lead INTERESTED/HIGH.");
+      console.log("  ✓ Test 1 passed: Full Customer profile mapped (name, age, gender), fitness_goal saved, lead INTERESTED/MEDIUM.");
     }
 
     // -------------------------------------------------------------------------
     // TEST 2: First-touch incoming message sets initial name from WhatsApp profile without false answers
+    // Agreed rules: Greeting only sets LOW priority.
     // -------------------------------------------------------------------------
     console.log("\nTest 2: First-touch incoming message sets initial name from WhatsApp profile without false answers...");
     {
@@ -219,7 +221,7 @@ async function runTests() {
       assert.equal(json.eventType, "INCOMING_MESSAGE");
       assert.equal(json.customerName, "mohdsamisanadi");
       assert.equal(json.leadStatus, "NEW");
-      assert.equal(json.leadPriority, "MEDIUM");
+      assert.equal(json.leadPriority, "LOW", "Greeting only on first touch must set LOW priority");
 
       const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_2 } },
@@ -239,25 +241,26 @@ async function runTests() {
       assert.equal(customer.age, null, "Age must remain null on greeting");
       assert.equal(customer.gender, null, "Gender must remain null on greeting");
       assert.equal(customer.lead?.status, "NEW", "Lead status must be NEW on first touch");
+      assert.equal(customer.lead?.calculatedPriority, "LOW", "Calculated priority must be LOW on greeting");
 
       const session = customer.lead?.enquirySessions[0];
       assert(session);
       assert.equal(session.answers.length, 0, "No answers must be recorded for casual greeting");
       assert.equal(extractFitnessGoal(session), "Not provided", "extractFitnessGoal must report 'Not provided'");
 
-      console.log("  ✓ Test 2 passed: First touch creates NEW lead with fallback name, 0 answers, age/gender null.");
+      console.log("  ✓ Test 2 passed: First touch creates NEW lead with fallback name, LOW priority, 0 answers, age/gender null.");
     }
 
     // -------------------------------------------------------------------------
-    // TEST 3: Existing customer with stale pushname updates name to real submitted name upon submission
+    // TEST 3: Existing customer with stale pushname updates to real submitted name upon submission
     // -------------------------------------------------------------------------
     console.log("\nTest 3: Existing customer with stale pushname updates to real submitted name upon submission...");
     {
-      // Customer from Test 2 now submits User Input Flow
+      // Customer now submits real form details via BotSailor User Input Flow
       const reqSubmit = makeRequest(
         {
           chat_id: PHONE_2,
-          first_name: "mohdsamisanadi", // Top-level remains WhatsApp pushname
+          first_name: "mohdsamisanadi", // BotSailor continues passing pushname at root
           custom_fields: {
             name: "Mohammedsami",
             gender: "Male",
@@ -273,20 +276,21 @@ async function runTests() {
       assert.equal(jsonSubmit.action, "updated");
       assert.equal(jsonSubmit.customerName, "Mohammedsami");
       assert.equal(jsonSubmit.leadStatus, "INTERESTED");
+      assert.equal(jsonSubmit.leadPriority, "MEDIUM");
 
       const customerAfterSubmit = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_2 } },
       });
-      assert.equal(customerAfterSubmit?.name, "Mohammedsami", "Customer.name must be updated from pushname to submitted real name");
+      assert.equal(customerAfterSubmit?.name, "Mohammedsami", "Customer.name must be updated from pushname to submitted name");
       assert.equal(customerAfterSubmit?.age, 19);
       assert.equal(customerAfterSubmit?.gender, "MALE");
 
-      // Follow-up casual message with pushname must NOT overwrite real name
+      // Customer sends a subsequent casual message ("Thanks!") with pushname
       const reqFollowUp = makeRequest(
         {
           chat_id: PHONE_2,
           first_name: "mohdsamisanadi",
-          message: "Thank you for the info!",
+          message: "Thanks!",
         },
         { source: "incoming_message" }
       );
@@ -298,9 +302,9 @@ async function runTests() {
         include: { lead: true },
       });
       assert.equal(customerAfterFollowUp?.name, "Mohammedsami", "Follow-up message must NOT overwrite real name with pushname");
-      assert.equal(customerAfterFollowUp?.lead?.status, "INTERESTED", "Follow-up message must NOT downgrade INTERESTED to NEW");
+      assert.equal(customerAfterFollowUp?.lead?.status, "INTERESTED", "Follow-up message must NOT downgrade INTERESTED status");
 
-      console.log("  ✓ Test 3 passed: Submitted real name replaces pushname, and subsequent incoming message protects it.");
+      console.log("  ✓ Test 3 passed: Real name overrides pushname and subsequent incoming message preserves valid name & status.");
     }
 
     // -------------------------------------------------------------------------
@@ -308,24 +312,29 @@ async function runTests() {
     // -------------------------------------------------------------------------
     console.log("\nTest 4: Existing valid demographic fields are preserved when omitted in subsequent submission...");
     {
-      // Create customer with age 25 and gender MALE
-      const reqInitial = makeRequest(
-        {
-          chat_id: PHONE_3,
-          name: "Original Name",
-          age: 25,
-          gender: "Male",
-        },
-        { source: "customer_details" }
+      // Initial submission with full demographics
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_3,
+            custom_fields: {
+              name: "Original Name",
+              age: 25,
+              gender: "Male",
+              fitness_goal: "Weight loss",
+            },
+          },
+          { source: "customer_details" }
+        )
       );
-      await POST(reqInitial);
 
-      // Customer submits new form with only fitness goal (omitting age and gender)
+      // Subsequent partial submission with only a new fitness goal and empty/omitted name
       const reqPartial = makeRequest(
         {
           chat_id: PHONE_3,
           custom_fields: {
-            plan: "Strength Training",
+            name: "   ", // whitespace name must be rejected and ignored
+            fitness_goal: "Bodybuilding",
           },
         },
         { source: "customer_details" }
@@ -340,7 +349,7 @@ async function runTests() {
       assert.equal(customerAfter?.age, 25, "Age must be preserved when omitted in subsequent submission");
       assert.equal(customerAfter?.gender, "MALE", "Gender must be preserved when omitted in subsequent submission");
 
-      console.log("  ✓ Test 4 passed: Existing demographic attributes strictly preserved when omitted in subsequent submission.");
+      console.log("  ✓ Test 4 passed: Valid demographics strictly protected from blank/omitted fields.");
     }
 
     // -------------------------------------------------------------------------
@@ -348,29 +357,27 @@ async function runTests() {
     // -------------------------------------------------------------------------
     console.log("\nTest 5: Changing answers updates AnswerHistory revisions...");
     {
-      // First submission: Muscle mass
-      const req1 = makeRequest(
-        {
-          chat_id: PHONE_4,
-          custom_fields: {
-            fitness_goal: "Muscle mass",
+      // First submission
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_4,
+            custom_fields: { fitness_goal: "Muscle mass" },
           },
-        },
-        { source: "customer_details" }
+          { source: "customer_details" }
+        )
       );
-      await POST(req1);
 
-      // Second submission: Fat loss
-      const req2 = makeRequest(
-        {
-          chat_id: PHONE_4,
-          custom_fields: {
-            fitness_goal: "Fat loss",
+      // Second submission updating fitness goal
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_4,
+            custom_fields: { fitness_goal: "Fat loss" },
           },
-        },
-        { source: "customer_details" }
+          { source: "customer_details" }
+        )
       );
-      await POST(req2);
 
       const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_4 } },
@@ -378,11 +385,7 @@ async function runTests() {
           lead: {
             include: {
               enquirySessions: {
-                include: {
-                  answers: {
-                    orderBy: { revision: "asc" },
-                  },
-                },
+                include: { answers: { orderBy: { revision: "asc" } } },
               },
             },
           },
@@ -402,17 +405,16 @@ async function runTests() {
       assert.equal(goalAnswers[1].value, "Fat loss");
       assert.equal(goalAnswers[1].isCurrent, true, "Revision 2 must be marked isCurrent: true");
 
-      // Verify dashboard helper extracts current goal
       const currentGoal = extractFitnessGoal(session);
       assert.equal(currentGoal, "Fat loss", "extractFitnessGoal must return current revision answer");
 
-      console.log("  ✓ Test 5 passed: AnswerHistory tracks revisions cleanly; historical revision preserved, current updated.");
+      console.log("  ✓ Test 5 passed: AnswerHistory revisions tracked and extractFitnessGoal honors isCurrent: true.");
     }
 
     // -------------------------------------------------------------------------
-    // TEST 6: Button click escalates lead NEW -> INTERESTED
+    // TEST 6: Button click escalates lead NEW -> INTERESTED on Membership Plans exploration
     // -------------------------------------------------------------------------
-    console.log("\nTest 6: Button click escalates lead NEW -> INTERESTED...");
+    console.log("\nTest 6: Button click escalates lead NEW -> INTERESTED on Membership Plans exploration...");
     {
       // Step 1: Initial greeting
       const req1 = makeRequest(
@@ -428,6 +430,7 @@ async function runTests() {
         where: { customer: { phoneE164: PHONE_5 } },
       });
       assert.equal(lead?.status, "NEW");
+      assert.equal(lead?.calculatedPriority, "LOW");
 
       // Step 2: Customer clicks "View Plans" button
       const reqBtn = makeRequest(
@@ -444,7 +447,8 @@ async function runTests() {
       lead = await prisma.lead.findFirst({
         where: { customer: { phoneE164: PHONE_5 } },
       });
-      assert.equal(lead?.status, "INTERESTED", "Button click must escalate NEW lead to INTERESTED");
+      assert.equal(lead?.status, "INTERESTED", "Membership Plans button click must escalate NEW lead to INTERESTED");
+      assert.equal(lead?.calculatedPriority, "MEDIUM", "Membership Plans exploration must set MEDIUM priority");
 
       // Step 3: Plain incoming follow-up message must NOT downgrade
       const reqFollowUp = makeRequest(
@@ -460,25 +464,30 @@ async function runTests() {
         where: { customer: { phoneE164: PHONE_5 } },
       });
       assert.equal(lead?.status, "INTERESTED", "Incoming message must preserve INTERESTED status");
+      assert.equal(lead?.calculatedPriority, "MEDIUM", "Incoming greeting must not downgrade MEDIUM priority");
 
       console.log("  ✓ Test 6 passed: Button click escalates NEW -> INTERESTED, and follow-up message never downgrades.");
     }
 
     // -------------------------------------------------------------------------
-    // TEST 7: Questionnaire submission escalates lead to INTERESTED with HIGH priority
+    // TEST 7: Automatic priority calculation (LOW -> MEDIUM -> HIGH) and downgrade prevention
+    // Agreed rules:
+    // - LOW: Greeting only or general gym information.
+    // - MEDIUM: Membership exploration, questionnaire started, or personal details submitted.
+    // - HIGH: Membership plan selected or trial request submitted.
     // -------------------------------------------------------------------------
-    console.log("\nTest 7: Questionnaire submission escalates lead to INTERESTED with HIGH priority...");
+    console.log("\nTest 7: Automatic priority calculation (LOW -> MEDIUM -> HIGH) and downgrade prevention...");
     {
-      // First touch
+      // Step 1: Greeting only sets LOW priority
       await POST(makeRequest({ chat_id: PHONE_6, message: "Hi" }, { source: "incoming_message" }));
 
       let lead = await prisma.lead.findFirst({
         where: { customer: { phoneE164: PHONE_6 } },
       });
       assert.equal(lead?.status, "NEW");
-      assert.equal(lead?.calculatedPriority, "MEDIUM");
+      assert.equal(lead?.calculatedPriority, "LOW", "Greeting only must set LOW calculated priority");
 
-      // Submit details with fitness goal
+      // Step 2: Submit personal details with fitness goal -> upgrades to MEDIUM (NOT HIGH)
       await POST(
         makeRequest(
           {
@@ -495,9 +504,35 @@ async function runTests() {
         where: { customer: { phoneE164: PHONE_6 } },
       });
       assert.equal(lead?.status, "INTERESTED", "Questionnaire submission must escalate to INTERESTED");
-      assert.equal(lead?.calculatedPriority, "HIGH", "Calculated priority must be upgraded to HIGH when fitness goal provided");
+      assert.equal(lead?.calculatedPriority, "MEDIUM", "Fitness goal submission alone must set MEDIUM priority, not HIGH");
 
-      console.log("  ✓ Test 7 passed: Lead status advanced to INTERESTED with calculatedPriority HIGH.");
+      // Step 3: Select a specific membership plan -> upgrades to HIGH
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_6,
+            custom_fields: {
+              plan: "1 Year Unlimited Pass",
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+
+      lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_6 } },
+      });
+      assert.equal(lead?.calculatedPriority, "HIGH", "Selecting a membership plan must upgrade calculated priority to HIGH");
+
+      // Step 4: Subsequent casual message must NOT downgrade from HIGH
+      await POST(makeRequest({ chat_id: PHONE_6, message: "See you tomorrow!" }, { source: "incoming_message" }));
+
+      lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_6 } },
+      });
+      assert.equal(lead?.calculatedPriority, "HIGH", "Casual message must never downgrade HIGH calculated priority");
+
+      console.log("  ✓ Test 7 passed: Strict priority hierarchy (LOW -> MEDIUM -> HIGH) and automatic downgrade protection verified.");
     }
 
     // -------------------------------------------------------------------------
@@ -675,18 +710,218 @@ async function runTests() {
       console.log("  ✓ Test 11 passed: Legitimate conversational messages are preserved and logged as message events.");
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 12: Intent-specific button click qualification rules (PR3 Issue 2)
+    // - Questionnaire started / Provide Details -> track engagement; do not automatically qualify solely because of button click
+    // - Skip Details -> do not qualify automatically
+    // - Free Trial exploration -> INTERESTED
+    // - Trial submission -> TRIAL_BOOKED only when a valid trial request is submitted
+    // -------------------------------------------------------------------------
+    console.log("\nTest 12: Intent-specific button click qualification rules (Provide Details, Skip Details, Free Trial)...");
+    {
+      // Customer starts with a greeting
+      await POST(makeRequest({ chat_id: PHONE_11, message: "Hi" }, { source: "incoming_message" }));
+
+      let lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_11 } },
+      });
+      assert.equal(lead?.status, "NEW");
+      assert.equal(lead?.calculatedPriority, "LOW");
+
+      // Action 1: "Provide Details" button click
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_11,
+            button_text: "Provide Details",
+            button_payload: "provide_details",
+          },
+          { source: "button_click" }
+        )
+      );
+
+      lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_11 } },
+      });
+      // Questionnaire started tracks engagement progress in EnquirySession but does NOT qualify as INTERESTED
+      assert.equal(lead?.status, "NEW", "Provide Details button click must leave status as NEW");
+      assert.equal(lead?.calculatedPriority, "MEDIUM", "Questionnaire started must raise calculated priority to MEDIUM");
+
+      // Action 2: "Skip Details" button click
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_11,
+            button_text: "Skip Details",
+            button_payload: "skip_details",
+          },
+          { source: "button_click" }
+        )
+      );
+
+      lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_11 } },
+      });
+      assert.equal(lead?.status, "NEW", "Skip Details must not qualify lead");
+
+      // Action 3: "Free Trial" exploration button click
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_11,
+            button_text: "Free Trial",
+            button_payload: "opt_free_trial",
+          },
+          { source: "button_click" }
+        )
+      );
+
+      lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_11 } },
+      });
+      assert.equal(lead?.status, "INTERESTED", "Free Trial exploration must qualify lead as INTERESTED");
+      assert.equal(lead?.calculatedPriority, "MEDIUM");
+
+      // Action 4: Actual trial submission with appointment date
+      await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_11,
+            trial_date: "2026-11-20",
+            trial_slot: "morning",
+          },
+          { source: "customer_details" }
+        )
+      );
+
+      lead = await prisma.lead.findFirst({
+        where: { customer: { phoneE164: PHONE_11 } },
+      });
+      assert.equal(lead?.status, "TRIAL_BOOKED", "Trial submission with valid date must transition lead to TRIAL_BOOKED");
+      assert.equal(lead?.calculatedPriority, "HIGH", "Valid trial submission must assign HIGH calculated priority");
+
+      console.log("  ✓ Test 12 passed: Intent-specific qualification verified (Provide Details -> NEW, Skip -> NEW, Trial exploration -> INTERESTED, Trial submit -> TRIAL_BOOKED).");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 13: Repeated intentional button clicks are both recorded (PR3 Issue 3)
+    // Two deliberate clicks on the same button must NOT be suppressed by deduplication.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 13: Repeated intentional button clicks on the same button are both recorded...");
+    {
+      // First intentional button click
+      const res1 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_12,
+            button_text: "Provide Details",
+            button_payload: "provide_details",
+          },
+          { source: "button_click" }
+        )
+      );
+      assert.equal(res1.status, 200);
+      const json1 = await res1.json();
+      assert.equal(json1.status, "success");
+
+      // Second intentional button click (customer taps the same button again)
+      const res2 = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_12,
+            button_text: "Provide Details",
+            button_payload: "provide_details",
+          },
+          { source: "button_click" }
+        )
+      );
+      assert.equal(res2.status, 200);
+      const json2 = await res2.json();
+      assert.equal(json2.status, "success", "Second intentional button click must NOT be discarded");
+
+      // Verify database activities: both genuine button clicks must be recorded
+      const activities = await prisma.activityEvent.findMany({
+        where: {
+          customer: { phoneE164: PHONE_12 },
+          type: "BOTSAILOR_BUTTON_CLICKED",
+        },
+      });
+
+      assert.equal(activities.length, 2, "Both intentional button clicks must be recorded as separate activity events");
+
+      console.log("  ✓ Test 13 passed: Repeated intentional button clicks both recorded without false deduplication.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 14: Plan vs Fitness Goal field semantics & extraction separation (PR3 Issue 4)
+    // Verifies:
+    // - plan: "12 Month Unlimited" is NOT mapped to fitness_goal
+    // - fitness_goal: "Muscle mass" is correctly mapped to fitness_goal
+    // - extractFitnessGoal returns "Muscle mass" and does not confuse membership plan
+    // -------------------------------------------------------------------------
+    console.log("\nTest 14: Plan vs Fitness Goal field semantics & extraction separation...");
+    {
+      const req = makeRequest(
+        {
+          chat_id: PHONE_13,
+          custom_fields: {
+            plan: "12 Month Unlimited Pass",
+            fitness_goal: "Muscle mass",
+          },
+        },
+        { source: "customer_details" }
+      );
+      const res = await POST(req);
+      assert.equal(res.status, 200);
+
+      const customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_13 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                include: { answers: { where: { isCurrent: true } } },
+              },
+            },
+          },
+        },
+      });
+
+      assert(customer?.lead);
+      const session = customer.lead.enquirySessions[0];
+      assert(session);
+
+      // Verify extractFitnessGoal extracts "Muscle mass", NOT "12 Month Unlimited Pass"
+      const extractedGoal = extractFitnessGoal(session);
+      assert.equal(extractedGoal, "Muscle mass", "extractFitnessGoal must return 'Muscle mass', not membership plan");
+
+      // Verify AnswerHistory fields
+      const planAnswer = session.answers.find((a) => a.questionKey === "plan" || a.questionKey === "membership_preference");
+      assert(planAnswer, "AnswerHistory must contain plan answer");
+      assert.equal(planAnswer.value, "12 Month Unlimited Pass");
+
+      const goalAnswer = session.answers.find((a) => a.questionKey === "fitness_goal");
+      assert(goalAnswer, "AnswerHistory must contain fitness_goal answer");
+      assert.equal(goalAnswer.value, "Muscle mass");
+
+      // Because a specific membership plan was selected, calculated priority is HIGH
+      assert.equal(customer.lead.calculatedPriority, "HIGH", "Selecting a membership plan must set calculated priority to HIGH");
+
+      console.log("  ✓ Test 14 passed: Plan and Fitness Goal categories strictly separated with correct semantics.");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 11 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 14 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
+  } catch (err) {
+    console.error("\n❌ PR 3 TEST SUITE FAILED:", err);
+    throw err;
   } finally {
-    // Teardown synthetic test records
     await cleanupTestData(testGym.id);
-    await prisma.$disconnect();
   }
 }
 
-runTests().catch((err) => {
-  console.error("\n❌ PR 3 TEST SUITE FAILED:", err);
+runTestSuite().catch((err) => {
+  console.error("Test runner encountered error:", err);
   process.exit(1);
 });
-

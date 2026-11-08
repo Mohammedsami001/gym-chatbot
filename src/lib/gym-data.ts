@@ -321,20 +321,15 @@ export function extractFitnessGoal(session?: {
   const currentAnswers = session.answers.filter((a) => a.isCurrent !== false);
   const candidatePool = currentAnswers.length > 0 ? currentAnswers : session.answers;
 
-  const goalAnswer =
-    candidatePool.find((a) => {
-      const key = a.questionKey.toLowerCase();
-      return (
-        key === "goal" ||
-        key === "fitness_goal" ||
-        key === "fitnessgoal" ||
-        key.includes("goal")
-      );
-    }) ||
-    candidatePool.find((a) => {
-      const key = a.questionKey.toLowerCase();
-      return key === "plan";
-    });
+  const goalAnswer = candidatePool.find((a) => {
+    const key = a.questionKey.toLowerCase();
+    return (
+      key === "goal" ||
+      key === "fitness_goal" ||
+      key === "fitnessgoal" ||
+      key.includes("goal")
+    );
+  });
 
   if (!goalAnswer || goalAnswer.value === null || goalAnswer.value === undefined) {
     return "Not provided";
