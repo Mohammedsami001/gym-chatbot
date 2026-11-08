@@ -311,13 +311,17 @@ export const getSidebarMetricsForGym = cache(
 );
 
 export function extractFitnessGoal(session?: {
-  answers?: Array<{ questionKey: string; value: unknown }>;
+  answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
 } | null): string {
   if (!session || !session.answers || session.answers.length === 0) {
     return "Not provided";
   }
 
-  const goalAnswer = session.answers.find((a) => {
+  // Prefer current answers (filter out superseded historical revisions)
+  const currentAnswers = session.answers.filter((a) => a.isCurrent !== false);
+  const candidatePool = currentAnswers.length > 0 ? currentAnswers : session.answers;
+
+  const goalAnswer = candidatePool.find((a) => {
     const key = a.questionKey.toLowerCase();
     return (
       key === "goal" ||
