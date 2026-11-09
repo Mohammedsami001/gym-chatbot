@@ -36,6 +36,7 @@ const PHONE_20 = "+919876506020"; // Test 21 (Devin Issue 2): Camel-case members
 const PHONE_21 = "+919876506021"; // Test 22: Live conversational messages match customer details and fitness goal
 const PHONE_22 = "+919876506022"; // Test 23 (Devin Review): Corrected form submission takes precedence over older message on lead read
 const PHONE_23 = "+919876506023"; // Test 24 (Devin Review): Fitness discussion message (e.g. Pilates) never replaces verified customer name
+const PHONE_24 = "+919876506024"; // Test 25: Fitness goal slang (e.g. Bodyy) matches goal and never replaces customer name
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -61,6 +62,7 @@ const ALL_TEST_PHONES = [
   PHONE_21,
   PHONE_22,
   PHONE_23,
+  PHONE_24,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -1734,8 +1736,72 @@ async function runTestSuite() {
       console.log("  ✓ Test 24 passed: Verified customer name 'Asha' preserved against fitness message 'Pilates'.");
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 25: Fitness goal slang / typos (e.g. "Bodyy") matches goal and never replaces customer name
+    // When a customer inputs Name: "Farah", Gender: "Female", Age: "36", Goal: "Bodyy",
+    // Customer.name must be "Farah" (NOT "Bodyy") and fitness goal must be "Bodybuilding".
+    // -------------------------------------------------------------------------
+    console.log("\nTest 25: Fitness goal slang (e.g. Bodyy) matches goal and never replaces customer name...");
+    {
+      // 1. Initial touch
+      await POST(makeRequest({ chat_id: PHONE_24, first_name: "Farah", message: "Hi" }, { source: "incoming_message" }));
+
+      // 2. Button click "Provide Details"
+      await POST(makeRequest({ chat_id: PHONE_24, button_text: "Provide Details", button_payload: "provide_details" }, { source: "button_click" }));
+
+      // 3. Name answer: "Farah"
+      await POST(makeRequest({ chat_id: PHONE_24, message: "Farah" }, { source: "incoming_message" }));
+
+      // 4. Gender answer: "Female"
+      await POST(makeRequest({ chat_id: PHONE_24, message: "Female" }, { source: "incoming_message" }));
+
+      // 5. Age answer: "36"
+      await POST(makeRequest({ chat_id: PHONE_24, message: "36" }, { source: "incoming_message" }));
+
+      // 6. Fitness goal answer: "Bodyy"
+      await POST(makeRequest({ chat_id: PHONE_24, message: "Bodyy" }, { source: "incoming_message" }));
+
+      // Verify Customer record in database
+      const customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_24 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: true },
+              },
+              activities: {
+                orderBy: { createdAt: "desc" },
+              },
+            },
+          },
+        },
+      });
+
+      assert(customer, "Customer must exist");
+      assert.equal(customer.name, "Farah", "Customer.name must remain 'Farah' and NOT be overwritten by 'Bodyy'");
+      assert.equal(customer.gender, "FEMALE", "Customer.gender must be 'FEMALE'");
+      assert.equal(customer.age, 36, "Customer.age must be 36");
+
+      const session = customer.lead?.enquirySessions[0];
+      assert(session, "Session must exist");
+
+      const goal = extractFitnessGoal(session, customer.lead?.activities);
+      assert.equal(goal, "Bodybuilding", "Fitness goal must resolve to 'Bodybuilding', not 'Not provided'");
+
+      const { matchActivityToCustomerDetails } = await import("../src/lib/botsailor/activity-matcher");
+      const matched = matchActivityToCustomerDetails(customer.lead!.activities);
+      assert.equal(matched.name, "Farah", "matched.name must be 'Farah'");
+      assert.equal(matched.fitnessGoal, "Bodybuilding", "matched.fitnessGoal must be 'Bodybuilding'");
+      assert.equal(matched.gender, "FEMALE", "matched.gender must be 'FEMALE'");
+      assert.equal(matched.age, 36, "matched.age must be 36");
+
+      console.log("  ✓ Test 25 passed: Goal 'Bodyy' normalized to 'Bodybuilding', customer name 'Farah' preserved without corruption.");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 24 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 25 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);

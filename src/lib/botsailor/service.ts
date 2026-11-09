@@ -9,6 +9,7 @@ import { invalidateGymCache } from "@/lib/gym-data";
 import {
   parseAgeFromText,
   isFitnessGoalText,
+  normalizeFitnessGoal,
   isMembershipPlanText,
   isCustomerNameText,
   matchActivityToCustomerDetails,
@@ -2029,7 +2030,7 @@ export async function ingestBotSailorSubmission(
 
         const incomingGoal =
           parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedFitnessGoal
-            ? (isFitnessGoalText(messageText) ? messageText!.trim() : null)
+            ? (isFitnessGoalText(messageText) ? normalizeFitnessGoal(messageText!) : null)
             : null;
 
         const incomingName =
@@ -2710,8 +2711,8 @@ export async function ingestBotSailorSubmission(
         };
       },
       {
-        maxWait: 10000,
-        timeout: 20000,
+        maxWait: 15000,
+        timeout: 35000,
       });
     } catch (err: any) {
       lastError = err;
