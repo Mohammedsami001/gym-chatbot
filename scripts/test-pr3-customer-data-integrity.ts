@@ -37,6 +37,8 @@ const PHONE_21 = "+919876506021"; // Test 22: Live conversational messages match
 const PHONE_22 = "+919876506022"; // Test 23 (Devin Review): Corrected form submission takes precedence over older message on lead read
 const PHONE_23 = "+919876506023"; // Test 24 (Devin Review): Fitness discussion message (e.g. Pilates) never replaces verified customer name
 const PHONE_24 = "+919876506024"; // Test 25: Fitness goal slang (e.g. Bodyy) matches goal and never replaces customer name
+const PHONE_25 = "+919876506025"; // Test 26 (Devin Issue 1): Imported fallback demographics do not block genuine conversational answers
+const PHONE_26 = "+919876506026"; // Test 27 (Devin Issue 2): Conversational fitness goals remain revisable during an active session
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -63,6 +65,8 @@ const ALL_TEST_PHONES = [
   PHONE_22,
   PHONE_23,
   PHONE_24,
+  PHONE_25,
+  PHONE_26,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -1739,9 +1743,9 @@ async function runTestSuite() {
     // -------------------------------------------------------------------------
     // TEST 25: Fitness goal slang / typos (e.g. "Bodyy") matches goal and never replaces customer name
     // When a customer inputs Name: "Farah", Gender: "Female", Age: "36", Goal: "Bodyy",
-    // Customer.name must be "Farah" (NOT "Bodyy") and fitness goal must be "Bodybuilding".
+    // Customer.name must be "Farah" (NOT "Bodyy") and fitness goal must be preserved as "Bodyy" (not synthetic "Bodybuilding").
     // -------------------------------------------------------------------------
-    console.log("\nTest 25: Fitness goal slang (e.g. Bodyy) matches goal and never replaces customer name...");
+    console.log("\nTest 25: Fitness goal slang (e.g. Bodyy) matches goal, preserves user wording, and never replaces customer name...");
     {
       // 1. Initial touch
       await POST(makeRequest({ chat_id: PHONE_24, first_name: "Farah", message: "Hi" }, { source: "incoming_message" }));
@@ -1788,20 +1792,179 @@ async function runTestSuite() {
       assert(session, "Session must exist");
 
       const goal = extractFitnessGoal(session, customer.lead?.activities);
-      assert.equal(goal, "Bodybuilding", "Fitness goal must resolve to 'Bodybuilding', not 'Not provided'");
+      assert.equal(goal, "Bodyy", "Fitness goal must resolve to user's exact input 'Bodyy', not 'Not provided' or 'Bodybuilding'");
 
       const { matchActivityToCustomerDetails } = await import("../src/lib/botsailor/activity-matcher");
       const matched = matchActivityToCustomerDetails(customer.lead!.activities);
       assert.equal(matched.name, "Farah", "matched.name must be 'Farah'");
-      assert.equal(matched.fitnessGoal, "Bodybuilding", "matched.fitnessGoal must be 'Bodybuilding'");
+      assert.equal(matched.fitnessGoal, "Bodyy", "matched.fitnessGoal must be user's exact input 'Bodyy'");
       assert.equal(matched.gender, "FEMALE", "matched.gender must be 'FEMALE'");
       assert.equal(matched.age, 36, "matched.age must be 36");
 
-      console.log("  ✓ Test 25 passed: Goal 'Bodyy' normalized to 'Bodybuilding', customer name 'Farah' preserved without corruption.");
+      console.log("  ✓ Test 25 passed: Goal 'Bodyy' preserved verbatim without synthetic substitution, customer name 'Farah' preserved.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 26: Devin Review Issue 1 - Imported fallback demographics from subscriber custom_fields
+    // do NOT block genuine conversational answers.
+    // When a customer is created with subscriber.custom_fields { age: 25, gender: "male" }
+    // and then texts "30" as their age and "Female" as their gender,
+    // Customer.age must update to 30, Customer.gender to "FEMALE", and both must be stored in AnswerHistory.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 26: Devin Issue 1 - Imported fallback demographics do not block genuine conversational answers...");
+    {
+      // 1. First touch: greeting with subscriber profile attributes
+      await POST(
+        makeRequest({
+          chat_id: PHONE_25,
+          first_name: "FallbackUser",
+          message: "Hi",
+          subscriber: {
+            custom_fields: {
+              age: 25,
+              gender: "male",
+            },
+          },
+        }, { source: "incoming_message" })
+      );
+
+      let customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_25 } },
+      });
+      assert(customer, "Customer must be created");
+      assert.equal(customer.age, 25, "Customer initially has imported fallback age 25");
+
+      // 2. Start questionnaire / provide details
+      await POST(
+        makeRequest({
+          chat_id: PHONE_25,
+          button_text: "Provide Details",
+          button_payload: "provide_details",
+        }, { source: "button_click" })
+      );
+
+      // 3. Customer answers age conversationally: "30"
+      await POST(
+        makeRequest({
+          chat_id: PHONE_25,
+          message: "30",
+        }, { source: "incoming_message" })
+      );
+
+      // 4. Customer answers gender conversationally: "Female"
+      await POST(
+        makeRequest({
+          chat_id: PHONE_25,
+          message: "Female",
+        }, { source: "incoming_message" })
+      );
+
+      const customerWithLead = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_25 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: true },
+              },
+            },
+          },
+        },
+      });
+
+      assert(customerWithLead, "Customer must exist");
+      assert.equal(customerWithLead.age, 30, "Customer.age must be updated from fallback 25 to real answer 30");
+      assert.equal(customerWithLead.gender, "FEMALE", "Customer.gender must be updated from fallback MALE to real answer FEMALE");
+
+      const session = customerWithLead.lead?.enquirySessions[0];
+      assert(session, "Session must exist");
+
+      const ageAnswer = session.answers.find((a: any) => a.questionKey === "age");
+      assert(ageAnswer, "AnswerHistory must record age answer");
+      assert.equal(ageAnswer.value, 30, "AnswerHistory age value must be 30");
+
+      const genderAnswer = session.answers.find((a: any) => a.questionKey === "gender");
+      assert(genderAnswer, "AnswerHistory must record gender answer");
+      assert.equal(genderAnswer.value, "female", "AnswerHistory gender value must be 'female'");
+
+      console.log("  ✓ Test 26 passed: Genuine conversational age (30) and gender (Female) successfully updated profile and saved to AnswerHistory, overriding imported fallbacks.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 27: Devin Review Issue 2 - Conversational fitness goals remain revisable during an active session.
+    // When a customer texts "Pilates", then changes their mind and texts "Cardio" in an active session,
+    // AnswerHistory must record "Cardio" as the current revision, and extractFitnessGoal must return "Cardio".
+    // -------------------------------------------------------------------------
+    console.log("\nTest 27: Devin Issue 2 - Conversational fitness goals remain revisable in active session...");
+    {
+      // 1. Initial touch & questionnaire start
+      await POST(makeRequest({ chat_id: PHONE_26, first_name: "GoalUser", message: "Hi" }, { source: "incoming_message" }));
+      await POST(makeRequest({ chat_id: PHONE_26, button_text: "Provide Details", button_payload: "provide_details" }, { source: "button_click" }));
+
+      // 2. Customer texts initial fitness goal: "Pilates"
+      await POST(makeRequest({ chat_id: PHONE_26, message: "Pilates" }, { source: "incoming_message" }));
+
+      let customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_26 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: true },
+              },
+              activities: { orderBy: { createdAt: "desc" } },
+            },
+          },
+        },
+      });
+
+      let session = customer?.lead?.enquirySessions[0];
+      assert(session, "Session must exist");
+      let goal = extractFitnessGoal(session, customer?.lead?.activities);
+      assert.equal(goal, "Pilates", "Initial fitness goal must be 'Pilates'");
+
+      // 3. Customer changes mind and texts: "Cardio"
+      await POST(makeRequest({ chat_id: PHONE_26, message: "Cardio" }, { source: "incoming_message" }));
+
+      customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_26 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: true },
+              },
+              activities: { orderBy: { createdAt: "desc" } },
+            },
+          },
+        },
+      });
+
+      session = customer?.lead?.enquirySessions[0];
+      assert(session, "Session must exist");
+
+      const goalAnswers = session.answers.filter((a: any) => a.questionKey === "fitness_goal");
+      assert.equal(goalAnswers.length, 2, "Must contain exactly 2 revisions for fitness_goal in the active session");
+
+      const currentGoalAnswer = goalAnswers.find((a: any) => a.isCurrent);
+      assert(currentGoalAnswer, "Must have a current goal answer");
+      assert.equal(currentGoalAnswer.value, "Cardio", "Current goal revision must be 'Cardio'");
+
+      const supersededAnswer = goalAnswers.find((a: any) => !a.isCurrent);
+      assert(supersededAnswer, "Must have a superseded goal answer");
+      assert.equal(supersededAnswer.value, "Pilates", "Superseded goal revision must be 'Pilates'");
+
+      goal = extractFitnessGoal(session, customer?.lead?.activities);
+      assert.equal(goal, "Cardio", "extractFitnessGoal must return revised goal 'Cardio'");
+
+      console.log("  ✓ Test 27 passed: Fitness goal revision ('Pilates' -> 'Cardio') correctly persisted with AnswerHistory revision tracking in active session.");
     }
 
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 25 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 27 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);

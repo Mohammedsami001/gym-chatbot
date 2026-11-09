@@ -52,36 +52,11 @@ export function isFitnessGoalText(raw: unknown): boolean {
 }
 
 /**
- * Normalizes user-submitted fitness goal text (e.g. "Bodyy" -> "Bodybuilding").
+ * Preserves user-submitted fitness goal text (trimming whitespace)
+ * without replacing the user's input with synthetic goal names (e.g. preserves "bodyy").
  */
 export function normalizeFitnessGoal(raw: string): string {
-  const trimmed = raw.trim();
-  const lower = trimmed.toLowerCase();
-  if (/^body(?:y|ies)?$/i.test(lower) || /^body\s*building$/i.test(lower) || /^bodybuilding$/i.test(lower) || /^body\s*builder$/i.test(lower)) {
-    return "Bodybuilding";
-  }
-  if (/^muscle/i.test(lower) || lower === "mass" || lower === "bulking" || lower === "bulk" || lower === "weight gain" || lower === "gain weight") {
-    return "Muscle mass";
-  }
-  if (/^weight\s*loss/i.test(lower) || lower === "weightloss" || lower === "lose weight") {
-    return "Weight loss";
-  }
-  if (/^fat\s*loss/i.test(lower) || lower === "fatloss" || lower === "lose fat" || lower === "belly fat") {
-    return "Fat loss";
-  }
-  if (/^strength/i.test(lower) || lower === "powerlifting") {
-    return "Strength training";
-  }
-  if (/^toning/i.test(lower) || /^body\s*toning/i.test(lower) || lower === "tone up" || lower === "tone") {
-    return "Body toning";
-  }
-  if (/^cardio/i.test(lower) || lower === "endurance" || lower === "stamina" || lower === "crossfit" || lower === "hiit") {
-    return "Cardio & Endurance";
-  }
-  if (/^general\s*fitness/i.test(lower) || lower === "fitness" || lower === "stay fit" || lower === "get fit" || lower === "staying fit") {
-    return "General fitness";
-  }
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return raw.trim();
 }
 
 /**
