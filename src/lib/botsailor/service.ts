@@ -2018,18 +2018,33 @@ export async function ingestBotSailorSubmission(
 
         const hasVerifiedCustomerName = Boolean(existingNameAnswer);
 
+        // Check if customer already has a verified fitness goal in AnswerHistory
+        const existingGoalAnswer = existingCustomer
+          ? await tx.answerHistory.findFirst({
+              where: {
+                session: { customerId: existingCustomer.id },
+                questionKey: { in: ["fitness_goal", "primary_goal", "goal"] },
+                isCurrent: true,
+              },
+            })
+          : null;
+
+        const hasVerifiedGoal = Boolean(existingGoalAnswer);
+        const hasVerifiedGender = Boolean(existingCustomer?.gender);
+        const hasVerifiedAge = Boolean(existingCustomer?.age);
+
         const incomingGender =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedGender
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedGender && !hasVerifiedGender
             ? parseGender(messageText)
             : null;
 
         const incomingAge =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedAge
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedAge && !hasVerifiedAge
             ? parseAgeFromText(messageText)
             : null;
 
         const incomingGoal =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedFitnessGoal
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedFitnessGoal && !hasVerifiedGoal
             ? (isFitnessGoalText(messageText) ? normalizeFitnessGoal(messageText!) : null)
             : null;
 
@@ -2082,8 +2097,8 @@ export async function ingestBotSailorSubmission(
             if (parsed.submittedGender) updateData.gender = parsed.submittedGender;
           } else {
             if (incomingName && !hasVerifiedCustomerName) updateData.name = incomingName;
-            if (incomingAge) updateData.age = incomingAge;
-            if (incomingGender) updateData.gender = incomingGender;
+            if (incomingAge && !hasVerifiedAge) updateData.age = incomingAge;
+            if (incomingGender && !hasVerifiedGender) updateData.gender = incomingGender;
           }
 
           if (existingCustomer.name === null && parsed.name && !updateData.name) {
