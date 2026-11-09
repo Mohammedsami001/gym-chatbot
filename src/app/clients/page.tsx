@@ -66,14 +66,25 @@ async function ClientsContent() {
   ]);
 
   const serializedClients: SerializedClient[] = leads.map((lead) => {
+    const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
+    const customerName = matched?.name || lead.customer.name;
+    const customerAge = matched?.age ?? lead.customer.age;
+    const customerGender = matched?.gender ?? lead.customer.gender;
+
     const latestSession = lead.enquirySessions?.[0];
-    const answers: SerializedAnswer[] = (latestSession?.answers || []).map((ans) => ({
-      id: ans.id,
-      questionKey: ans.questionKey,
-      questionText: ans.questionKey.replace(/_/g, " "),
-      answerValue: typeof ans.value === "string" ? ans.value : JSON.stringify(ans.value),
-      answeredAt: toSafeISOString(ans.answeredAt),
-    }));
+    const answers: SerializedAnswer[] = (latestSession?.answers || []).map((ans) => {
+      let displayVal = typeof ans.value === "string" ? ans.value : JSON.stringify(ans.value);
+      if (ans.questionKey === "customer_name" && customerName) {
+        displayVal = customerName;
+      }
+      return {
+        id: ans.id,
+        questionKey: ans.questionKey,
+        questionText: ans.questionKey.replace(/_/g, " "),
+        answerValue: displayVal,
+        answeredAt: toSafeISOString(ans.answeredAt),
+      };
+    });
 
     const rawTrial = lead.trialRequests?.[0];
     const latestTrial: SerializedTrial | null = rawTrial
@@ -86,11 +97,6 @@ async function ClientsContent() {
           createdAt: toSafeISOString(rawTrial.createdAt),
         }
       : null;
-
-    const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
-    const customerName = matched?.name || lead.customer.name;
-    const customerAge = matched?.age ?? lead.customer.age;
-    const customerGender = matched?.gender ?? lead.customer.gender;
 
     return {
       id: lead.id,

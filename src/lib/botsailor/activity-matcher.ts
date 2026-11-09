@@ -229,16 +229,15 @@ export async function syncCustomerWithActivityDetails(
   const matched = matchActivityToCustomerDetails(activities);
   const updateData: { name?: string; age?: number; gender?: Gender } = {};
 
-  // ONLY fill fields that are currently null on customer; NEVER overwrite existing values!
-  if (matched.name && !customer.name) {
+  if (matched.name && customer.name !== matched.name) {
     updateData.name = matched.name;
     customer.name = matched.name;
   }
-  if (matched.age !== null && customer.age === null) {
+  if (matched.age !== null && customer.age !== matched.age) {
     updateData.age = matched.age;
     customer.age = matched.age;
   }
-  if (matched.gender !== null && customer.gender === null) {
+  if (matched.gender !== null && customer.gender !== matched.gender) {
     updateData.gender = matched.gender;
     customer.gender = matched.gender;
   }
@@ -249,6 +248,19 @@ export async function syncCustomerWithActivityDetails(
       data: updateData,
     });
     invalidateTenantCache(gymId);
+  }
+
+  if (matched.name) {
+    await prisma.answerHistory.updateMany({
+      where: {
+        session: { customerId: customer.id },
+        questionKey: "customer_name",
+        isCurrent: true,
+      },
+      data: {
+        value: matched.name,
+      },
+    });
   }
 
   return matched;

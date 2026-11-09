@@ -7,6 +7,7 @@ import {
   listMembershipPlansForGym,
   getSidebarMetricsForGym,
 } from "@/lib/gym-data";
+import { matchActivityToCustomerDetails } from "@/lib/botsailor/activity-matcher";
 import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
 import {
@@ -68,6 +69,11 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
   const latestSession = lead.enquirySessions?.[0] ?? null;
   const fitnessGoal = extractFitnessGoal(latestSession, lead.activities);
 
+  const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
+  const customerName = matched?.name || lead.customer.name;
+  const customerAge = matched?.age ?? lead.customer.age;
+  const customerGender = matched?.gender ?? lead.customer.gender;
+
   // Serialize lead for Client Component
   const serializedLead: SerializedLeadDetail = {
     id: lead.id,
@@ -92,21 +98,27 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
     updatedAt: lead.updatedAt.toISOString(),
     customer: {
       id: lead.customer.id,
-      name: lead.customer.name,
+      name: customerName,
       phoneE164: lead.customer.phoneE164,
-      age: lead.customer.age,
-      gender: lead.customer.gender,
+      age: customerAge,
+      gender: customerGender,
       createdAt: lead.customer.createdAt.toISOString(),
     },
     enquirySessions: lead.enquirySessions.map((s) => ({
       id: s.id,
       status: s.status,
       startedAt: s.startedAt.toISOString(),
-      answers: s.answers.map((a) => ({
-        id: a.id,
-        questionKey: a.questionKey,
-        value: a.value,
-      })),
+      answers: s.answers.map((a) => {
+        let val = a.value;
+        if (a.questionKey === "customer_name" && customerName) {
+          val = customerName;
+        }
+        return {
+          id: a.id,
+          questionKey: a.questionKey,
+          value: val,
+        };
+      }),
     })),
     trialRequests: lead.trialRequests.map((t) => ({
       id: t.id,

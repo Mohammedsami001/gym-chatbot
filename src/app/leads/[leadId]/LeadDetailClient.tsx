@@ -403,7 +403,11 @@ export function LeadDetailClient({
             </div>
             <div className="flex justify-between py-2">
               <span className="text-zinc-500">Gender</span>
-              <span className="font-medium text-zinc-950">{lead.customer.gender || "Not specified"}</span>
+              <span className="font-medium text-zinc-950">
+                {lead.customer.gender
+                  ? lead.customer.gender.charAt(0).toUpperCase() + lead.customer.gender.slice(1).toLowerCase().replace(/_/g, " ")
+                  : "Not specified"}
+              </span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-zinc-500">First Contact</span>
