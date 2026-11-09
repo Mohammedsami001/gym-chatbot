@@ -1739,9 +1739,9 @@ async function runTestSuite() {
     // -------------------------------------------------------------------------
     // TEST 25: Fitness goal slang / typos (e.g. "Bodyy") matches goal and never replaces customer name
     // When a customer inputs Name: "Farah", Gender: "Female", Age: "36", Goal: "Bodyy",
-    // Customer.name must be "Farah" (NOT "Bodyy") and fitness goal must be "Bodybuilding".
+    // Customer.name must be "Farah" (NOT "Bodyy") and fitness goal must be preserved as "Bodyy" (not synthetic "Bodybuilding").
     // -------------------------------------------------------------------------
-    console.log("\nTest 25: Fitness goal slang (e.g. Bodyy) matches goal and never replaces customer name...");
+    console.log("\nTest 25: Fitness goal slang (e.g. Bodyy) matches goal, preserves user wording, and never replaces customer name...");
     {
       // 1. Initial touch
       await POST(makeRequest({ chat_id: PHONE_24, first_name: "Farah", message: "Hi" }, { source: "incoming_message" }));
@@ -1788,16 +1788,16 @@ async function runTestSuite() {
       assert(session, "Session must exist");
 
       const goal = extractFitnessGoal(session, customer.lead?.activities);
-      assert.equal(goal, "Bodybuilding", "Fitness goal must resolve to 'Bodybuilding', not 'Not provided'");
+      assert.equal(goal, "Bodyy", "Fitness goal must resolve to user's exact input 'Bodyy', not 'Not provided' or 'Bodybuilding'");
 
       const { matchActivityToCustomerDetails } = await import("../src/lib/botsailor/activity-matcher");
       const matched = matchActivityToCustomerDetails(customer.lead!.activities);
       assert.equal(matched.name, "Farah", "matched.name must be 'Farah'");
-      assert.equal(matched.fitnessGoal, "Bodybuilding", "matched.fitnessGoal must be 'Bodybuilding'");
+      assert.equal(matched.fitnessGoal, "Bodyy", "matched.fitnessGoal must be user's exact input 'Bodyy'");
       assert.equal(matched.gender, "FEMALE", "matched.gender must be 'FEMALE'");
       assert.equal(matched.age, 36, "matched.age must be 36");
 
-      console.log("  ✓ Test 25 passed: Goal 'Bodyy' normalized to 'Bodybuilding', customer name 'Farah' preserved without corruption.");
+      console.log("  ✓ Test 25 passed: Goal 'Bodyy' preserved verbatim without synthetic substitution, customer name 'Farah' preserved.");
     }
 
     console.log("\n===============================================================================");
