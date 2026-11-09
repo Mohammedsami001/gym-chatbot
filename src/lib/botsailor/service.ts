@@ -2018,33 +2018,77 @@ export async function ingestBotSailorSubmission(
 
         const hasVerifiedCustomerName = Boolean(existingNameAnswer);
 
-        // Check if customer already has a verified fitness goal in AnswerHistory
-        const existingGoalAnswer = existingCustomer
+        // Check if customer has an explicitly verified goal, age, or gender from a completed
+        // questionnaire session or explicit form submission (Resolves Devin Review).
+        // This distinguishes explicitly verified form submissions from revisable conversational answers
+        // in an active session, and prevents imported fallback demographics from blocking customer answers.
+        const verifiedFormSessionFilter = existingCustomer
+          ? {
+              session: {
+                customerId: existingCustomer.id,
+                OR: [
+                  { status: "COMPLETED" as const },
+                  {
+                    activities: {
+                      some: {
+                        type: {
+                          in: [
+                            "BOTSAILOR_QUESTIONNAIRE_SUBMISSION",
+                            "BOTSAILOR_QUESTIONNAIRE_COMPLETED",
+                          ],
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+              isCurrent: true,
+            }
+          : null;
+
+        const verifiedFormGoal = verifiedFormSessionFilter
           ? await tx.answerHistory.findFirst({
               where: {
-                session: { customerId: existingCustomer.id },
+                ...verifiedFormSessionFilter,
                 questionKey: { in: ["fitness_goal", "primary_goal", "goal"] },
-                isCurrent: true,
               },
             })
           : null;
 
-        const hasVerifiedGoal = Boolean(existingGoalAnswer);
-        const hasVerifiedGender = Boolean(existingCustomer?.gender);
-        const hasVerifiedAge = Boolean(existingCustomer?.age);
+        const verifiedFormAge = verifiedFormSessionFilter
+          ? await tx.answerHistory.findFirst({
+              where: {
+                ...verifiedFormSessionFilter,
+                questionKey: "age",
+              },
+            })
+          : null;
+
+        const verifiedFormGender = verifiedFormSessionFilter
+          ? await tx.answerHistory.findFirst({
+              where: {
+                ...verifiedFormSessionFilter,
+                questionKey: "gender",
+              },
+            })
+          : null;
+
+        const hasVerifiedFormGoal = Boolean(verifiedFormGoal);
+        const hasVerifiedFormAge = Boolean(verifiedFormAge);
+        const hasVerifiedFormGender = Boolean(verifiedFormGender);
 
         const incomingGender =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedGender && !hasVerifiedGender
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedGender && !hasVerifiedFormGender
             ? parseGender(messageText)
             : null;
 
         const incomingAge =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedAge && !hasVerifiedAge
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedAge && !hasVerifiedFormAge
             ? parseAgeFromText(messageText)
             : null;
 
         const incomingGoal =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedFitnessGoal && !hasVerifiedGoal
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedFitnessGoal && !hasVerifiedFormGoal
             ? (isFitnessGoalText(messageText) ? normalizeFitnessGoal(messageText!) : null)
             : null;
 
@@ -2097,8 +2141,8 @@ export async function ingestBotSailorSubmission(
             if (parsed.submittedGender) updateData.gender = parsed.submittedGender;
           } else {
             if (incomingName && !hasVerifiedCustomerName) updateData.name = incomingName;
-            if (incomingAge && !hasVerifiedAge) updateData.age = incomingAge;
-            if (incomingGender && !hasVerifiedGender) updateData.gender = incomingGender;
+            if (incomingAge && !hasVerifiedFormAge) updateData.age = incomingAge;
+            if (incomingGender && !hasVerifiedFormGender) updateData.gender = incomingGender;
           }
 
           if (existingCustomer.name === null && parsed.name && !updateData.name) {
