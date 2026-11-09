@@ -2033,7 +2033,7 @@ export async function ingestBotSailorSubmission(
             : null;
 
         const incomingName =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedName
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedName && !hasVerifiedCustomerName
             ? isCustomerNameText(messageText)
             : null;
 
@@ -2080,7 +2080,7 @@ export async function ingestBotSailorSubmission(
             if (parsed.submittedAge) updateData.age = parsed.submittedAge;
             if (parsed.submittedGender) updateData.gender = parsed.submittedGender;
           } else {
-            if (incomingName) updateData.name = incomingName;
+            if (incomingName && !hasVerifiedCustomerName) updateData.name = incomingName;
             if (incomingAge) updateData.age = incomingAge;
             if (incomingGender) updateData.gender = incomingGender;
           }
@@ -2435,7 +2435,7 @@ export async function ingestBotSailorSubmission(
           // Persist valid incoming answers
           const entriesToPersist: Array<[string, unknown]> = [];
 
-          if (incomingName) {
+          if (incomingName && !hasVerifiedCustomerName) {
             entriesToPersist.push(["customer_name", incomingName]);
           }
           if (incomingAge) {

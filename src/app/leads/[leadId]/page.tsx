@@ -7,7 +7,7 @@ import {
   listMembershipPlansForGym,
   getSidebarMetricsForGym,
 } from "@/lib/gym-data";
-import { matchActivityToCustomerDetails } from "@/lib/botsailor/activity-matcher";
+import { matchActivityToCustomerDetails, parseGender } from "@/lib/botsailor/activity-matcher";
 import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
 import {
@@ -70,9 +70,29 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
   const fitnessGoal = extractFitnessGoal(latestSession, lead.activities);
 
   const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
-  const customerName = matched?.name || lead.customer.name;
-  const customerAge = matched?.age ?? lead.customer.age;
-  const customerGender = matched?.gender ?? lead.customer.gender;
+
+  const verifiedNameAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "customer_name" && a.isCurrent !== false
+  );
+  const verifiedAgeAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "age" && a.isCurrent !== false
+  );
+  const verifiedGenderAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "gender" && a.isCurrent !== false
+  );
+
+  const verifiedName = typeof verifiedNameAns?.value === "string" ? verifiedNameAns.value.trim() : null;
+  const verifiedAge =
+    typeof verifiedAgeAns?.value === "number"
+      ? verifiedAgeAns.value
+      : typeof verifiedAgeAns?.value === "string"
+      ? parseInt(verifiedAgeAns.value, 10)
+      : null;
+  const verifiedGender = verifiedGenderAns?.value ? parseGender(verifiedGenderAns.value) : null;
+
+  const customerName = verifiedName || lead.customer.name || matched?.name || null;
+  const customerAge = verifiedAge && !isNaN(verifiedAge) ? verifiedAge : (lead.customer.age ?? matched?.age ?? null);
+  const customerGender = verifiedGender || lead.customer.gender || matched?.gender || null;
 
   // Serialize lead for Client Component
   const serializedLead: SerializedLeadDetail = {
@@ -108,17 +128,11 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
       id: s.id,
       status: s.status,
       startedAt: s.startedAt.toISOString(),
-      answers: s.answers.map((a) => {
-        let val = a.value;
-        if (a.questionKey === "customer_name" && customerName) {
-          val = customerName;
-        }
-        return {
-          id: a.id,
-          questionKey: a.questionKey,
-          value: val,
-        };
-      }),
+      answers: s.answers.map((a) => ({
+        id: a.id,
+        questionKey: a.questionKey,
+        value: a.value,
+      })),
     })),
     trialRequests: lead.trialRequests.map((t) => ({
       id: t.id,

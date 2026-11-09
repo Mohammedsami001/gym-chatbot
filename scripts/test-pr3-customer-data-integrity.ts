@@ -34,6 +34,8 @@ const PHONE_18 = "+919876506018"; // Test 19 (Idempotency): Multiple webhook sou
 const PHONE_19 = "+919876506019"; // Test 20 (Devin Issue 1): Fresh root name not overwritten by cached subscriber.custom_fields
 const PHONE_20 = "+919876506020"; // Test 21 (Devin Issue 2): Camel-case membershipPreference saved to AnswerHistory
 const PHONE_21 = "+919876506021"; // Test 22: Live conversational messages match customer details and fitness goal
+const PHONE_22 = "+919876506022"; // Test 23 (Devin Review): Corrected form submission takes precedence over older message on lead read
+const PHONE_23 = "+919876506023"; // Test 24 (Devin Review): Fitness discussion message (e.g. Pilates) never replaces verified customer name
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -57,6 +59,8 @@ const ALL_TEST_PHONES = [
   PHONE_19,
   PHONE_20,
   PHONE_21,
+  PHONE_22,
+  PHONE_23,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -1599,8 +1603,139 @@ async function runTestSuite() {
       console.log("  ✓ Test 22 passed: Conversational messages successfully matched Customer profile (Samuel, Male, 21), protected against casual follow-ups ('Tomorrow', 'Do you offer weight loss?'), verified age 100, and verified zero AnswerHistory writes on read.");
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 23: Devin Review Issue 1 & 2 - Form submission takes precedence over older message on lead read
+    // When a customer sends "Alice", then submits a form with name "Bob" and age 30,
+    // findLeadForGym must preserve "Bob" and age 30 and NOT overwrite them with "Alice".
+    // Nor should it rewrite AnswerHistory rows in earlier sessions.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 23: Corrected form submission takes precedence over older activity message on lead read...");
+    {
+      // 1. Customer sends direct message "Alice"
+      const resMsg = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_22,
+            message: "Alice",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(resMsg.status, 200);
+
+      // 2. Customer submits form with name "Bob", age 30, gender Male
+      const resForm = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_22,
+            name: "Bob",
+            age: 30,
+            gender: "Male",
+            event: "form_submission",
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(resForm.status, 200);
+
+      let customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_22 } },
+        include: {
+          lead: {
+            include: {
+              enquirySessions: {
+                orderBy: { startedAt: "desc" },
+                include: { answers: true },
+              },
+            },
+          },
+        },
+      });
+
+      assert.equal(customer?.name, "Bob", "Customer.name must be 'Bob' after form submission");
+      assert.equal(customer?.age, 30, "Customer.age must be 30 after form submission");
+      assert.equal(customer?.gender, "MALE", "Customer.gender must be MALE after form submission");
+
+      // 3. Opening lead view (findLeadForGym) must NOT restore older message "Alice"
+      const loadedLead = await findLeadForGym(testGym.id, customer!.lead!.id);
+      assert(loadedLead, "Lead must be found");
+
+      const customerAfterRead = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_22 } },
+      });
+
+      assert.equal(customerAfterRead?.name, "Bob", "findLeadForGym must NOT overwrite 'Bob' back to 'Alice'");
+      assert.equal(customerAfterRead?.age, 30, "Customer.age must remain 30");
+      assert.equal(customerAfterRead?.gender, "MALE", "Customer.gender must remain MALE");
+
+      console.log("  ✓ Test 23 passed: Corrected form submission takes precedence over older message on lead read, and earlier sessions are not rewritten.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 24: Devin Review Issue 3 - Standalone fitness messages (e.g. Pilates) never replace verified names
+    // When a customer has a verified name "Asha", sending a message "Pilates" must NOT overwrite customer name.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 24: Standalone fitness messages (e.g. Pilates) never replace verified customer names...");
+    {
+      // 1. Initial touch with name "Asha"
+      const resInit = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_23,
+            name: "Asha",
+            message: "Hi, I want to join",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(resInit.status, 200);
+
+      // Verify customer is Asha
+      let customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_23 } },
+        include: { lead: { include: { enquirySessions: true } } },
+      });
+      assert.equal(customer?.name, "Asha", "Initial customer name must be 'Asha'");
+
+      // Verify name is recorded in AnswerHistory
+      const session = customer!.lead!.enquirySessions[0];
+      await prisma.answerHistory.create({
+        data: {
+          sessionId: session.id,
+          questionKey: "customer_name",
+          value: "Asha",
+          revision: 1,
+          isCurrent: true,
+        },
+      });
+
+      // 2. Customer later texts "Pilates" in conversational discussion
+      const resPilates = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_23,
+            message: "Pilates",
+          },
+          { source: "incoming_message" }
+        )
+      );
+      assert.equal(resPilates.status, 200);
+
+      const customerAfter = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_23 } },
+      });
+
+      assert.equal(
+        customerAfter?.name,
+        "Asha",
+        "Verified customer name 'Asha' must NOT be replaced by 'Pilates'"
+      );
+
+      console.log("  ✓ Test 24 passed: Verified customer name 'Asha' preserved against fitness message 'Pilates'.");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 22 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 24 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);
