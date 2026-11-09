@@ -208,9 +208,11 @@ export function matchActivityToCustomerDetails(
 }
 
 /**
- * Synchronizes customer demographic records with details matched from activity events.
- * Only fills missing (null) customer fields; never overwrites existing customer data.
- * Never creates AnswerHistory entries on read (Resolves Devin Issue 2 & 3).
+ * Synchronizes customer demographic records with details matched from activity events
+ * and verified questionnaire answers.
+ * Resolves profile values against latest verified questionnaire answers first so older
+ * activity messages never overwrite newer submitted form responses.
+ * Never creates or rewrites AnswerHistory entries across sessions on read.
  */
 export async function syncCustomerWithActivityDetails(
   customer: {
@@ -224,21 +226,64 @@ export async function syncCustomerWithActivityDetails(
     metadata?: unknown;
     createdAt?: Date | string;
   }>,
-  gymId: string
+  gymId: string,
+  latestSession?: {
+    answers?: Array<{
+      questionKey: string;
+      value: unknown;
+      isCurrent?: boolean;
+      answeredAt?: Date | string;
+    }>;
+  } | null
 ): Promise<MatchedCustomerProfile> {
   const matched = matchActivityToCustomerDetails(activities);
   const updateData: { name?: string; age?: number; gender?: Gender } = {};
 
-  // ONLY fill fields that are currently null on customer; NEVER overwrite existing values!
-  if (matched.name && !customer.name) {
+  const verifiedNameAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "customer_name" && a.isCurrent !== false
+  );
+  const verifiedAgeAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "age" && a.isCurrent !== false
+  );
+  const verifiedGenderAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "gender" && a.isCurrent !== false
+  );
+
+  // 1. Resolve Name: Verified questionnaire answer takes precedence; else fallback to matched.name only if customer.name is unset
+  if (verifiedNameAns && typeof verifiedNameAns.value === "string" && verifiedNameAns.value.trim()) {
+    const verifiedName = verifiedNameAns.value.trim();
+    if (customer.name !== verifiedName) {
+      updateData.name = verifiedName;
+      customer.name = verifiedName;
+    }
+  } else if (matched.name && !customer.name) {
     updateData.name = matched.name;
     customer.name = matched.name;
   }
-  if (matched.age !== null && customer.age === null) {
+
+  // 2. Resolve Age: Verified questionnaire answer takes precedence; else fallback to matched.age only if customer.age is null
+  if (verifiedAgeAns && verifiedAgeAns.value !== undefined && verifiedAgeAns.value !== null) {
+    const parsedAge =
+      typeof verifiedAgeAns.value === "number"
+        ? verifiedAgeAns.value
+        : parseInt(String(verifiedAgeAns.value), 10);
+    if (!isNaN(parsedAge) && parsedAge >= 14 && parsedAge <= 100 && customer.age !== parsedAge) {
+      updateData.age = parsedAge;
+      customer.age = parsedAge;
+    }
+  } else if (matched.age !== null && customer.age === null) {
     updateData.age = matched.age;
     customer.age = matched.age;
   }
-  if (matched.gender !== null && customer.gender === null) {
+
+  // 3. Resolve Gender: Verified questionnaire answer takes precedence; else fallback to matched.gender only if customer.gender is null
+  if (verifiedGenderAns && verifiedGenderAns.value) {
+    const parsedGenderVal = parseGender(verifiedGenderAns.value);
+    if (parsedGenderVal && customer.gender !== parsedGenderVal) {
+      updateData.gender = parsedGenderVal;
+      customer.gender = parsedGenderVal;
+    }
+  } else if (matched.gender !== null && customer.gender === null) {
     updateData.gender = matched.gender;
     customer.gender = matched.gender;
   }

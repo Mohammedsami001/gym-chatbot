@@ -1304,9 +1304,9 @@ export function parseBotSailorPayload(
            ? `${getNormalizedProperty(freshCustomFields, "first_name")} ${getNormalizedProperty(freshCustomFields, "last_name") || ""}`.trim()
            : null))
       : null) ||
-    // Accept root first_name and last_name as submitted name for verified customer-details submissions if no dedicated/custom name was supplied
-    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && body.first_name
-      ? `${body.first_name} ${body.last_name || ""}`.trim()
+    // Accept root first_name and last_name as submitted name for verified customer-details submissions if both first and last name are explicitly supplied
+    (eventType === "CUSTOMER_DETAILS_SUBMISSION" && body.first_name && body.last_name
+      ? `${body.first_name} ${body.last_name}`.trim()
       : null);
 
   if (rawSubmittedName && typeof rawSubmittedName === "string") {
@@ -2018,12 +2018,12 @@ export async function ingestBotSailorSubmission(
         const hasVerifiedCustomerName = Boolean(existingNameAnswer);
 
         const incomingGender =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedGender && !existingCustomer?.gender
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedGender
             ? parseGender(messageText)
             : null;
 
         const incomingAge =
-          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedAge && existingCustomer?.age === null
+          parsed.eventType !== "CUSTOMER_DETAILS_SUBMISSION" && !parsed.submittedAge
             ? parseAgeFromText(messageText)
             : null;
 
@@ -2081,8 +2081,8 @@ export async function ingestBotSailorSubmission(
             if (parsed.submittedGender) updateData.gender = parsed.submittedGender;
           } else {
             if (incomingName && !hasVerifiedCustomerName) updateData.name = incomingName;
-            if (incomingAge && existingCustomer.age === null) updateData.age = incomingAge;
-            if (incomingGender && existingCustomer.gender === null) updateData.gender = incomingGender;
+            if (incomingAge) updateData.age = incomingAge;
+            if (incomingGender) updateData.gender = incomingGender;
           }
 
           if (existingCustomer.name === null && parsed.name && !updateData.name) {
@@ -2432,26 +2432,21 @@ export async function ingestBotSailorSubmission(
           }
         } else if (session.status === "ACTIVE") {
           // Conversational WhatsApp message during an active session:
-          // ONLY persist valid answers that were not previously answered
+          // Persist valid incoming answers
           const entriesToPersist: Array<[string, unknown]> = [];
 
           if (incomingName && !hasVerifiedCustomerName) {
             entriesToPersist.push(["customer_name", incomingName]);
           }
-          if (incomingAge && existingCustomer?.age === null) {
+          if (incomingAge) {
             entriesToPersist.push(["age", incomingAge]);
           }
-          if (incomingGender && existingCustomer?.gender === null) {
+          if (incomingGender) {
             entriesToPersist.push(["gender", incomingGender.toLowerCase()]);
           }
           if (incomingGoal) {
-            const hasExistingGoal = session.answers?.some(
-              (a: any) => a.isCurrent !== false && (a.questionKey === "fitness_goal" || a.questionKey === "primary_goal")
-            );
-            if (!hasExistingGoal) {
-              entriesToPersist.push(["fitness_goal", incomingGoal]);
-              entriesToPersist.push(["primary_goal", incomingGoal]);
-            }
+            entriesToPersist.push(["fitness_goal", incomingGoal]);
+            entriesToPersist.push(["primary_goal", incomingGoal]);
           }
 
           for (const [key, val] of entriesToPersist) {

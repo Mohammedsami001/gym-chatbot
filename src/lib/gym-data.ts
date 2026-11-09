@@ -404,10 +404,12 @@ export async function findLeadForGym(gymId: string, leadId: string) {
 
   // Match the activity timeline with customer details and update them accordingly
   if (lead.customer && lead.activities && lead.activities.length > 0) {
+    const latestSession = lead.enquirySessions?.[0] ?? null;
     await syncCustomerWithActivityDetails(
       lead.customer,
       lead.activities,
-      gymId
+      gymId,
+      latestSession
     );
   }
 

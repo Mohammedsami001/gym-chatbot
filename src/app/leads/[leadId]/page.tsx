@@ -7,6 +7,7 @@ import {
   listMembershipPlansForGym,
   getSidebarMetricsForGym,
 } from "@/lib/gym-data";
+import { matchActivityToCustomerDetails, parseGender } from "@/lib/botsailor/activity-matcher";
 import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
 import {
@@ -68,6 +69,31 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
   const latestSession = lead.enquirySessions?.[0] ?? null;
   const fitnessGoal = extractFitnessGoal(latestSession, lead.activities);
 
+  const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
+
+  const verifiedNameAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "customer_name" && a.isCurrent !== false
+  );
+  const verifiedAgeAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "age" && a.isCurrent !== false
+  );
+  const verifiedGenderAns = latestSession?.answers?.find(
+    (a) => a.questionKey === "gender" && a.isCurrent !== false
+  );
+
+  const verifiedName = typeof verifiedNameAns?.value === "string" ? verifiedNameAns.value.trim() : null;
+  const verifiedAge =
+    typeof verifiedAgeAns?.value === "number"
+      ? verifiedAgeAns.value
+      : typeof verifiedAgeAns?.value === "string"
+      ? parseInt(verifiedAgeAns.value, 10)
+      : null;
+  const verifiedGender = verifiedGenderAns?.value ? parseGender(verifiedGenderAns.value) : null;
+
+  const customerName = verifiedName || lead.customer.name || matched?.name || null;
+  const customerAge = verifiedAge && !isNaN(verifiedAge) ? verifiedAge : (lead.customer.age ?? matched?.age ?? null);
+  const customerGender = verifiedGender || lead.customer.gender || matched?.gender || null;
+
   // Serialize lead for Client Component
   const serializedLead: SerializedLeadDetail = {
     id: lead.id,
@@ -92,10 +118,10 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
     updatedAt: lead.updatedAt.toISOString(),
     customer: {
       id: lead.customer.id,
-      name: lead.customer.name,
+      name: customerName,
       phoneE164: lead.customer.phoneE164,
-      age: lead.customer.age,
-      gender: lead.customer.gender,
+      age: customerAge,
+      gender: customerGender,
       createdAt: lead.customer.createdAt.toISOString(),
     },
     enquirySessions: lead.enquirySessions.map((s) => ({

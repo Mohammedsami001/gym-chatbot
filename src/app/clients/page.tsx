@@ -66,6 +66,11 @@ async function ClientsContent() {
   ]);
 
   const serializedClients: SerializedClient[] = leads.map((lead) => {
+    const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
+    const customerName = matched?.name || lead.customer.name;
+    const customerAge = matched?.age ?? lead.customer.age;
+    const customerGender = matched?.gender ?? lead.customer.gender;
+
     const latestSession = lead.enquirySessions?.[0];
     const answers: SerializedAnswer[] = (latestSession?.answers || []).map((ans) => ({
       id: ans.id,
@@ -86,11 +91,6 @@ async function ClientsContent() {
           createdAt: toSafeISOString(rawTrial.createdAt),
         }
       : null;
-
-    const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
-    const customerName = matched?.name || lead.customer.name;
-    const customerAge = matched?.age ?? lead.customer.age;
-    const customerGender = matched?.gender ?? lead.customer.gender;
 
     return {
       id: lead.id,
