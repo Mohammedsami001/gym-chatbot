@@ -47,8 +47,41 @@ export function isFitnessGoalText(raw: unknown): boolean {
   if (/^(?:do\s+you|can\s+i|can\s+you|is\s+there|how\s+much|what\s+is|tell\s+me|i\s+want\s+to\s+know|are\s+there)\b/i.test(trimmed)) {
     return false;
   }
-  const goalRegex = /^(?:bodybuilding|muscle(?:\s*mass|\s*gain|\s*building)?|weight\s*loss|fat\s*loss|lose\s*weight|weight\s*gain|bulking?|strength(?:\s*gain|\s*training)?|powerlifting|general\s*fitness|stay\s*fit|cardio|endurance|crossfit|toning|body\s*toning|flexibility|stamina|calisthenics|mobility)$/i;
+  const goalRegex = /^(?:body(?:y|ies)?|body\s*building|bodybuilding|body\s*builder|bodybuilder|muscle(?:\s*mass|\s*gain|\s*building)?|weight\s*loss|weightloss|fat\s*loss|fatloss|lose\s*weight|lose\s*fat|weight\s*gain|gain\s*weight|bulking?|strength(?:\s*gain|\s*training)?|powerlifting|fitness|general\s*fitness|stay\s*fit|get\s*fit|staying\s*fit|cardio|endurance|crossfit|hiit|toning|body\s*toning|tone(?:\s*up)?|flexibility|stamina|calisthenics|mobility|shred(?:ding|ded)?|lean(?:\s*body|\s*muscle)?|get\s*lean|physique|abs|six\s*pack|sixpack|flat\s*stomach|belly\s*fat|body\s*transformation|transformation|health|wellness|pilates)$/i;
   return goalRegex.test(trimmed);
+}
+
+/**
+ * Normalizes user-submitted fitness goal text (e.g. "Bodyy" -> "Bodybuilding").
+ */
+export function normalizeFitnessGoal(raw: string): string {
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (/^body(?:y|ies)?$/i.test(lower) || /^body\s*building$/i.test(lower) || /^bodybuilding$/i.test(lower) || /^body\s*builder$/i.test(lower)) {
+    return "Bodybuilding";
+  }
+  if (/^muscle/i.test(lower) || lower === "mass" || lower === "bulking" || lower === "bulk" || lower === "weight gain" || lower === "gain weight") {
+    return "Muscle mass";
+  }
+  if (/^weight\s*loss/i.test(lower) || lower === "weightloss" || lower === "lose weight") {
+    return "Weight loss";
+  }
+  if (/^fat\s*loss/i.test(lower) || lower === "fatloss" || lower === "lose fat" || lower === "belly fat") {
+    return "Fat loss";
+  }
+  if (/^strength/i.test(lower) || lower === "powerlifting") {
+    return "Strength training";
+  }
+  if (/^toning/i.test(lower) || /^body\s*toning/i.test(lower) || lower === "tone up" || lower === "tone") {
+    return "Body toning";
+  }
+  if (/^cardio/i.test(lower) || lower === "endurance" || lower === "stamina" || lower === "crossfit" || lower === "hiit") {
+    return "Cardio & Endurance";
+  }
+  if (/^general\s*fitness/i.test(lower) || lower === "fitness" || lower === "stay fit" || lower === "get fit" || lower === "staying fit") {
+    return "General fitness";
+  }
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
 /**
@@ -90,6 +123,13 @@ const COMMON_CONVERSATIONAL_WORDS = new Set([
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
   "visit", "reach", "call", "appointment", "see", "meet", "coming", "come",
   "do", "can", "will", "would", "could", "should", "shall", "is", "are", "am",
+  // Fitness, goal, and body terminology that must NEVER be treated as customer names
+  "body", "bodyy", "bodies", "building", "builder", "muscle", "muscles", "mass",
+  "gain", "gains", "loss", "lose", "losing", "fat", "weight", "weights",
+  "bulk", "bulking", "shred", "shredding", "tone", "toning", "abs", "physique",
+  "cardio", "strength", "powerlifting", "endurance", "stamina", "calisthenics",
+  "flexibility", "mobility", "crossfit", "hiit", "pilates", "aerobics",
+  "exercise", "exercises", "diet", "diets", "shape", "shaping", "transformation",
 ]);
 
 /**
@@ -190,7 +230,7 @@ export function matchActivityToCustomerDetails(
       }
 
       if (isFitnessGoalText(messageText)) {
-        result.fitnessGoal = messageText;
+        result.fitnessGoal = normalizeFitnessGoal(messageText);
       }
 
       if (isMembershipPlanText(messageText)) {
@@ -198,7 +238,7 @@ export function matchActivityToCustomerDetails(
       }
 
       const matchedName = isCustomerNameText(messageText);
-      if (matchedName) {
+      if (matchedName && !result.name) {
         result.name = matchedName;
       }
     }
@@ -238,6 +278,13 @@ export async function syncCustomerWithActivityDetails(
 ): Promise<MatchedCustomerProfile> {
   const matched = matchActivityToCustomerDetails(activities);
   const updateData: { name?: string; age?: number; gender?: Gender } = {};
+
+  // If customer.name was corrupted by a fitness goal (e.g. "Bodyy" or "Bodybuilding"), repair it
+  if (customer.name && isFitnessGoalText(customer.name)) {
+    const validName = matched.name && !isFitnessGoalText(matched.name) ? matched.name : null;
+    updateData.name = validName ?? undefined;
+    customer.name = validName;
+  }
 
   const verifiedNameAns = latestSession?.answers?.find(
     (a) => a.questionKey === "customer_name" && a.isCurrent !== false

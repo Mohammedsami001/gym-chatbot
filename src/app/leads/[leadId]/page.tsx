@@ -7,7 +7,7 @@ import {
   listMembershipPlansForGym,
   getSidebarMetricsForGym,
 } from "@/lib/gym-data";
-import { matchActivityToCustomerDetails, parseGender } from "@/lib/botsailor/activity-matcher";
+import { matchActivityToCustomerDetails, parseGender, isFitnessGoalText } from "@/lib/botsailor/activity-matcher";
 import { requirePageAuth } from "@/lib/auth";
 import { DashboardShell } from "@/components/dashboard";
 import {
@@ -90,7 +90,15 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
       : null;
   const verifiedGender = verifiedGenderAns?.value ? parseGender(verifiedGenderAns.value) : null;
 
-  const customerName = verifiedName || lead.customer.name || matched?.name || null;
+  let customerName = verifiedName || lead.customer.name || matched?.name || null;
+  if (customerName && isFitnessGoalText(customerName)) {
+    customerName =
+      verifiedName && !isFitnessGoalText(verifiedName)
+        ? verifiedName
+        : matched?.name && !isFitnessGoalText(matched.name)
+        ? matched.name
+        : null;
+  }
   const customerAge = verifiedAge && !isNaN(verifiedAge) ? verifiedAge : (lead.customer.age ?? matched?.age ?? null);
   const customerGender = verifiedGender || lead.customer.gender || matched?.gender || null;
 

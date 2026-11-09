@@ -7,7 +7,7 @@ import {
   listMembershipPlansForGym,
   extractFitnessGoal,
 } from "@/lib/gym-data";
-import { matchActivityToCustomerDetails } from "@/lib/botsailor/activity-matcher";
+import { matchActivityToCustomerDetails, isFitnessGoalText } from "@/lib/botsailor/activity-matcher";
 import {
   ClientsTable,
   type SerializedClient,
@@ -67,7 +67,10 @@ async function ClientsContent() {
 
   const serializedClients: SerializedClient[] = leads.map((lead) => {
     const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
-    const customerName = matched?.name || lead.customer.name;
+    let customerName = matched?.name || lead.customer.name;
+    if (customerName && isFitnessGoalText(customerName)) {
+      customerName = matched?.name && !isFitnessGoalText(matched.name) ? matched.name : null;
+    }
     const customerAge = matched?.age ?? lead.customer.age;
     const customerGender = matched?.gender ?? lead.customer.gender;
 
