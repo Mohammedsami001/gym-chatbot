@@ -1703,11 +1703,12 @@ export function parseBotSailorPayload(
     (typeof body.custom_fields?.preferred_slot === "string" ? body.custom_fields.preferred_slot : null) ||
     (typeof body.custom_fields?.preferred_time === "string" ? body.custom_fields.preferred_time : null);
 
-  // Require explicit trial indicator. A general questionnaire answer like preferred_time alone does NOT trigger a trial!
+  // Require explicit trial indicator. A general questionnaire answer like date and preferred_time alone does NOT trigger a trial! (Resolves Devin Review)
   const isExplicitTrialRequested = Boolean(
     explicitTrialDate ||
     body.trial_slot ||
     body.custom_fields?.trial_slot ||
+    (freshCustomFields && getNormalizedProperty(freshCustomFields, "trial_slot", "trialslot")) ||
     body.book_trial === true ||
     body.trial_booked === true ||
     freshCustomFields?.book_trial === true ||
@@ -1715,8 +1716,7 @@ export function parseBotSailorPayload(
     (typeof freshCustomFields?.trial === "string" && ["yes", "true", "booked"].includes(freshCustomFields.trial.toLowerCase())) ||
     body.custom_fields?.book_trial === true ||
     body.custom_fields?.trial_booked === true ||
-    (typeof body.custom_fields?.trial === "string" && ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase())) ||
-    (rawTrialSlot && (explicitTrialDate || fallbackDate))
+    (typeof body.custom_fields?.trial === "string" && ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase()))
   );
 
   const rawTrialDate = explicitTrialDate || (isExplicitTrialRequested ? fallbackDate : null);
@@ -2202,23 +2202,43 @@ export async function ingestBotSailorSubmission(
         const incomingDate = parseDateFromText(messageText);
         const incomingSlot = parseSlotFromText(messageText);
 
-        // Check for conversational trial booking when an incoming date message arrives
-        // or when a CUSTOMER_DETAILS_SUBMISSION follows a conversational trial flow
-        if (!effectiveTrialBooking && existingCustomer) {
+        // Check for conversational trial booking ONLY when:
+        // 1. The current incoming message provides an explicit date (incomingDate)
+        // 2. The active conversation contains an unconsumed trial intent (e.g. "Book free trial" button click)
+        //    that occurred strictly AFTER any previously persisted trial booking (Resolves Devin Review).
+        if (!effectiveTrialBooking && incomingDate && existingCustomer) {
           const recentActivities = await tx.activityEvent.findMany({
             where: {
               customerId: existingCustomer.id,
-              createdAt: { gte: new Date(Date.now() - 30 * 60 * 1000) },
+              createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
             },
             orderBy: { createdAt: "desc" },
-            take: 10,
+            take: 15,
           });
-          const matchedRecent = matchActivityToCustomerDetails(recentActivities);
-          const effectiveDate = incomingDate || matchedRecent.trialDate || null;
-          const effectiveSlot = incomingSlot || matchedRecent.trialSlot || null;
 
-          if (effectiveDate && (matchedRecent.trialRequested || effectiveSlot || isTrialIntentText(messageText))) {
-            const requestedFor = resolveTrialDateTime(effectiveDate, effectiveSlot);
+          // Find the most recent trial booking event (if any). Any intent before this is already consumed.
+          const lastBookingIndex = recentActivities.findIndex(
+            (a) => a.type === "BOTSAILOR_TRIAL_REQUESTED" || (a.metadata && (a.metadata as any).trialBooked === true)
+          );
+
+          // Only inspect unconsumed activities that occurred strictly AFTER the last completed booking
+          const unconsumedActivities = lastBookingIndex === -1
+            ? recentActivities
+            : recentActivities.slice(0, lastBookingIndex);
+
+          const matchedUnconsumed = matchActivityToCustomerDetails(unconsumedActivities);
+
+          // Require explicit trial intent in the unconsumed flow (e.g. "Book free trial" button clicked)
+          // or in the current interaction
+          const hasUnconsumedTrialIntent =
+            matchedUnconsumed.trialInterest ||
+            isTrialIntentText(messageText) ||
+            isTrialIntentText(parsed.buttonTitle) ||
+            isTrialIntentText(parsed.buttonPayload);
+
+          if (hasUnconsumedTrialIntent) {
+            const effectiveSlot = incomingSlot || matchedUnconsumed.trialSlot || null;
+            const requestedFor = resolveTrialDateTime(incomingDate, effectiveSlot);
             effectiveTrialBooking = {
               requestedFor,
               slot: effectiveSlot || undefined,

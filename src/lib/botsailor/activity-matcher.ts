@@ -308,6 +308,7 @@ export interface MatchedCustomerProfile {
   trialDate: string | null;
   trialSlot: string | null;
   trialRequested: boolean;
+  trialInterest: boolean;
 }
 
 /**
@@ -332,6 +333,7 @@ export function matchActivityToCustomerDetails(
     trialDate: null,
     trialSlot: null,
     trialRequested: false,
+    trialInterest: false,
   };
 
   if (!activities || activities.length === 0) return result;
@@ -350,26 +352,26 @@ export function matchActivityToCustomerDetails(
         : null;
 
     if (act.type === "BOTSAILOR_TRIAL_REQUESTED" || meta?.trialBooked === true) {
-      result.trialRequested = true;
+      result.trialInterest = true;
     }
 
     const buttonTitle = typeof meta?.buttonTitle === "string" ? meta.buttonTitle : null;
     const buttonPayload = typeof meta?.buttonPayload === "string" ? meta.buttonPayload : null;
 
     if (buttonTitle) {
-      if (isTrialIntentText(buttonTitle)) result.trialRequested = true;
+      if (isTrialIntentText(buttonTitle)) result.trialInterest = true;
       const slot = parseSlotFromText(buttonTitle);
       if (slot) result.trialSlot = slot;
     }
     if (buttonPayload) {
-      if (isTrialIntentText(buttonPayload)) result.trialRequested = true;
+      if (isTrialIntentText(buttonPayload)) result.trialInterest = true;
       const slot = parseSlotFromText(buttonPayload);
       if (slot) result.trialSlot = slot;
     }
 
     if (act.description) {
       if (isTrialIntentText(act.description)) {
-        result.trialRequested = true;
+        result.trialInterest = true;
       }
       const descSlot = parseSlotFromText(act.description);
       if (descSlot) {
@@ -390,7 +392,7 @@ export function matchActivityToCustomerDetails(
 
     if (messageText) {
       if (isTrialIntentText(messageText)) {
-        result.trialRequested = true;
+        result.trialInterest = true;
       }
 
       const slot = parseSlotFromText(messageText);
@@ -436,8 +438,8 @@ export function matchActivityToCustomerDetails(
     }
   }
 
-  // If a trial date is present and user had trial intent or chose a slot, confirm trialRequested
-  if (result.trialDate && (result.trialRequested || result.trialSlot)) {
+  // A trial booking is only materialized if an explicit date was selected within the trial flow (Resolves Devin Review)
+  if (result.trialDate && (result.trialInterest || result.trialSlot)) {
     result.trialRequested = true;
   }
 
@@ -483,6 +485,7 @@ export async function syncCustomerWithActivityDetails(
     id: string;
     status: string;
     calculatedPriority?: string;
+    closedAt?: Date | string | null;
     trialRequests?: Array<{
       id: string;
       status: string;
@@ -557,58 +560,74 @@ export async function syncCustomerWithActivityDetails(
     invalidateTenantCache(gymId);
   }
 
-  // 4. Synchronize Free Trial Request if matched from activities
-  if (matched.trialRequested || (matched.trialDate && matched.trialSlot)) {
-    const targetLeadId = leadContext?.id || customer.lead?.id;
-    let effectiveLeadId = targetLeadId;
+  // 4. Synchronize Free Trial Request only if an explicit date was selected and lead is not closed (Resolves Devin Review)
+  if (matched.trialRequested && matched.trialDate) {
+    const isLeadClosed =
+      leadContext?.status === "LOST" ||
+      leadContext?.status === "CONVERTED" ||
+      Boolean(leadContext?.closedAt);
 
-    if (!effectiveLeadId) {
-      const dbLead = await prisma.lead.findFirst({
-        where: { customerId: customer.id, gymId },
-        select: { id: true, status: true },
-      });
-      effectiveLeadId = dbLead?.id;
-    }
+    // If staff closed the lead, never reopen or rewrite status
+    if (!isLeadClosed) {
+      const targetLeadId = leadContext?.id || customer.lead?.id;
+      let effectiveLeadId = targetLeadId;
 
-    if (effectiveLeadId) {
-      const existingTrial = await prisma.trialRequest.findFirst({
-        where: {
-          gymId,
-          customerId: customer.id,
-          leadId: effectiveLeadId,
-        },
-        orderBy: { createdAt: "desc" },
-      });
+      if (!effectiveLeadId) {
+        const dbLead = await prisma.lead.findFirst({
+          where: { customerId: customer.id, gymId },
+          select: { id: true, status: true, closedAt: true },
+        });
+        if (dbLead?.status === "LOST" || dbLead?.status === "CONVERTED" || dbLead?.closedAt) {
+          return matched;
+        }
+        effectiveLeadId = dbLead?.id;
+      }
 
-      if (!existingTrial) {
-        const requestedFor = resolveTrialDateTime(matched.trialDate, matched.trialSlot);
-        const notes = matched.trialSlot ? `Slot: ${matched.trialSlot}` : "Booked via WhatsApp";
-        await prisma.trialRequest.create({
-          data: {
+      if (effectiveLeadId) {
+        const existingTrial = await prisma.trialRequest.findFirst({
+          where: {
             gymId,
             customerId: customer.id,
             leadId: effectiveLeadId,
-            enquirySessionId: latestSession?.id,
-            requestedFor,
-            notes,
-            status: "PENDING",
           },
+          orderBy: { createdAt: "desc" },
         });
-        invalidateTenantCache(gymId);
-      }
 
-      // Ensure Lead status reflects TRIAL_BOOKED and HIGH priority (if not terminal)
-      const currentLeadStatus = leadContext?.status;
-      if (currentLeadStatus !== "CONVERTED" && currentLeadStatus !== "TRIAL_BOOKED") {
-        await prisma.lead.update({
-          where: { id: effectiveLeadId },
-          data: {
-            status: "TRIAL_BOOKED",
-            calculatedPriority: "HIGH",
-            updatedAt: new Date(),
-          },
-        });
-        invalidateTenantCache(gymId);
+        if (!existingTrial) {
+          const requestedFor = resolveTrialDateTime(matched.trialDate, matched.trialSlot);
+          const notes = matched.trialSlot ? `Slot: ${matched.trialSlot}` : "Booked via WhatsApp";
+          await prisma.trialRequest.create({
+            data: {
+              gymId,
+              customerId: customer.id,
+              leadId: effectiveLeadId,
+              enquirySessionId: latestSession?.id,
+              requestedFor,
+              notes,
+              status: "PENDING",
+            },
+          });
+          invalidateTenantCache(gymId);
+
+          // Update active lead status to TRIAL_BOOKED
+          const currentLeadStatus = leadContext?.status;
+          if (
+            currentLeadStatus !== "CONVERTED" &&
+            currentLeadStatus !== "LOST" &&
+            currentLeadStatus !== "TRIAL_BOOKED" &&
+            !leadContext?.closedAt
+          ) {
+            await prisma.lead.update({
+              where: { id: effectiveLeadId },
+              data: {
+                status: "TRIAL_BOOKED",
+                calculatedPriority: "HIGH",
+                updatedAt: new Date(),
+              },
+            });
+            invalidateTenantCache(gymId);
+          }
+        }
       }
     }
   }

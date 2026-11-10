@@ -413,14 +413,14 @@ export async function findLeadForGym(gymId: string, leadId: string) {
       lead
     );
 
-    // If a trial was booked in activities and lead had 0 trialRequests, reload trialRequests
-    if (matched.trialRequested && (!lead.trialRequests || lead.trialRequests.length === 0)) {
-      const refreshedTrials = await prisma.trialRequest.findMany({
-        where: { leadId: lead.id },
-        orderBy: { createdAt: "desc" },
-      });
-      lead.trialRequests = refreshedTrials;
-      if (lead.status !== "CONVERTED") {
+    // If a trial was booked in activities and lead had 0 trialRequests, reload trialRequests (Resolves Devin Review)
+    if (matched.trialRequested && matched.trialDate && (!lead.trialRequests || lead.trialRequests.length === 0)) {
+      if (lead.status !== "CONVERTED" && lead.status !== "LOST" && !lead.closedAt) {
+        const refreshedTrials = await prisma.trialRequest.findMany({
+          where: { leadId: lead.id },
+          orderBy: { createdAt: "desc" },
+        });
+        lead.trialRequests = refreshedTrials;
         lead.status = "TRIAL_BOOKED";
         lead.calculatedPriority = "HIGH";
       }

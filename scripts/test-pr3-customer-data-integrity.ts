@@ -41,6 +41,10 @@ const PHONE_25 = "+919876506025"; // Test 26 (Devin Issue 1): Imported fallback 
 const PHONE_26 = "+919876506026"; // Test 27 (Devin Issue 2): Conversational fitness goals remain revisable during an active session
 const PHONE_27 = "+919876506027"; // Test 28: Conversational free trial booking ("Book free trial" -> "Afternoon" -> "2026-11-11") creates TrialRequest, TRIAL_BOOKED, HIGH priority, and clean description
 const PHONE_28 = "+919876506028"; // Test 29: Activity timeline synchronization on findLeadForGym for leads with conversational trial booking
+const PHONE_29 = "+919876506029"; // Test 30 (Devin Issue 1): Trial interest button without date does not materialize booking tomorrow
+const PHONE_30 = "+919876506030"; // Test 31 (Devin Issue 2): Closed leads (LOST/CONVERTED) never reopened on detail view
+const PHONE_31 = "+919876506031"; // Test 32 (Devin Issue 3): Follow-up date does not overwrite pending trial appointment
+const PHONE_32 = "+919876506032"; // Test 33 (Devin Issue 4): General form with date and preferred_time does not create trial booking
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -71,6 +75,10 @@ const ALL_TEST_PHONES = [
   PHONE_26,
   PHONE_27,
   PHONE_28,
+  PHONE_29,
+  PHONE_30,
+  PHONE_31,
+  PHONE_32,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -2118,8 +2126,158 @@ async function runTestSuite() {
       console.log("  ✓ Test 29 passed: findLeadForGym synchronized unpersisted trial from activity timeline to TrialRequest and TRIAL_BOOKED.");
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 30 (Devin Issue 1): Trial interest button without date does not materialize booking tomorrow
+    // When a customer clicks "Book free trial" but does not select a date,
+    // findLeadForGym must leave the lead as INTERESTED awaiting a date and NOT default to a booking tomorrow.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 30 (Devin Issue 1): Trial interest button without date does not materialize booking tomorrow...");
+    {
+      await POST(makeRequest({ chat_id: PHONE_29, first_name: "InterestOnly", message: "Hi" }, { source: "incoming_message" }));
+      await POST(makeRequest({ chat_id: PHONE_29, button_text: "Book free trial", button_payload: "book_free_trial" }, { source: "button_click" }));
+
+      const customer = await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_29 } },
+        include: { lead: true },
+      });
+      assert(customer?.lead, "Lead must exist");
+      assert.equal(customer.lead.status, "INTERESTED", "Button click escalates to INTERESTED");
+
+      // Load lead detail view via findLeadForGym
+      const loadedLead = await findLeadForGym(testGym.id, customer.lead.id);
+      assert(loadedLead, "Lead must be found");
+      assert.equal(loadedLead.status, "INTERESTED", "Lead status must stay INTERESTED without date");
+      assert.equal(loadedLead.trialRequests.length, 0, "No TrialRequest must be created without an explicit date");
+
+      console.log("  ✓ Test 30 passed: Trial interest button without date does not materialize an unrequested booking tomorrow.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 31 (Devin Issue 2): Closed leads (LOST/CONVERTED) never reopened on detail view
+    // After staff marks a trial lead LOST with closedAt, opening lead detail view
+    // must strictly preserve LOST status and closedAt timestamp.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 31 (Devin Issue 2): Closed leads never reopened on detail view...");
+    {
+      const customer = await prisma.customer.create({
+        data: {
+          gymId: testGym.id,
+          phoneE164: PHONE_30,
+          name: "LostLeadUser",
+        },
+      });
+
+      const closedTimestamp = new Date(Date.now() - 3600_000);
+      const lead = await prisma.lead.create({
+        data: {
+          gymId: testGym.id,
+          customerId: customer.id,
+          status: "LOST",
+          calculatedPriority: "LOW",
+          closedAt: closedTimestamp,
+        },
+      });
+
+      // Add historical trial request activity
+      await prisma.activityEvent.create({
+        data: {
+          gymId: testGym.id,
+          customerId: customer.id,
+          leadId: lead.id,
+          type: "BOTSAILOR_TRIAL_REQUESTED",
+          description: "Trial booking requested via BotSailor WhatsApp chatbot",
+          metadata: { trialBooked: true, trialDate: "2026-11-10", trialSlot: "Morning" },
+          createdAt: new Date(Date.now() - 7200_000),
+        },
+      });
+
+      // Open lead detail view
+      const loadedLead = await findLeadForGym(testGym.id, lead.id);
+      assert(loadedLead, "Lead must be found");
+      assert.equal(loadedLead.status, "LOST", "Closed lead status must remain strictly LOST");
+      assert.ok(loadedLead.closedAt, "closedAt timestamp must remain preserved");
+
+      console.log("  ✓ Test 31 passed: Closed leads (LOST) strictly preserved against timeline re-synchronization.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 32 (Devin Issue 3): Follow-up date does not overwrite pending trial appointment
+    // A customer books Nov 11 at 14:00. Ten minutes later, customer sends "2026-12-01".
+    // The pending trial must stay on Nov 11 at 14:00 without being overwritten.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 32 (Devin Issue 3): Follow-up date does not overwrite pending trial appointment...");
+    {
+      // 1. Initial trial booking
+      await POST(makeRequest({ chat_id: PHONE_31, first_name: "TrialBookingUser", message: "Hi" }, { source: "incoming_message" }));
+      await POST(makeRequest({ chat_id: PHONE_31, button_text: "Book free trial", button_payload: "book_free_trial" }, { source: "button_click" }));
+      await POST(makeRequest({ chat_id: PHONE_31, button_text: "Afternoon", button_payload: "afternoon_slot" }, { source: "button_click" }));
+      const bookRes = await POST(makeRequest({ chat_id: PHONE_31, message: "2026-11-11" }, { source: "incoming_message" }));
+      assert.equal(bookRes.status, 200);
+      const bookJson = await bookRes.json();
+      assert.equal(bookJson.trialBooked, true);
+
+      // Verify trial appointment in DB
+      let trial = await prisma.trialRequest.findFirst({
+        where: { customer: { phoneE164: PHONE_31 } },
+      });
+      assert(trial, "Trial must exist");
+      assert.equal(trial.requestedFor.getDate(), 11);
+      assert.equal(trial.requestedFor.getHours(), 14);
+
+      // 2. Later, customer sends an unrelated date: "2026-12-01"
+      const followUpRes = await POST(makeRequest({ chat_id: PHONE_31, message: "2026-12-01" }, { source: "incoming_message" }));
+      assert.equal(followUpRes.status, 200);
+      const followUpJson = await followUpRes.json();
+      assert.equal(followUpJson.trialBooked, false, "Unrelated follow-up date must not trigger another trial booking");
+
+      // Verify trial appointment was NOT overwritten
+      trial = await prisma.trialRequest.findFirst({
+        where: { customer: { phoneE164: PHONE_31 } },
+      });
+      assert(trial, "Trial must still exist");
+      assert.equal(trial.requestedFor.getDate(), 11, "Appointment date must remain Nov 11");
+      assert.equal(trial.requestedFor.getHours(), 14, "Appointment hour must remain 14:00");
+
+      console.log("  ✓ Test 32 passed: Follow-up date did not overwrite pending trial appointment.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 33 (Devin Issue 4): General form with date and preferred_time does not create trial booking
+    // A questionnaire with date and preferred_time alone does not indicate free trial intent.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 33 (Devin Issue 4): General form with date and preferred_time does not create trial booking...");
+    {
+      const res = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_32,
+            first_name: "GeneralFormUser",
+            event: "customer_details_submission",
+            answers: {
+              date: "2026-11-15",
+              preferred_time: "Afternoon",
+            },
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(res.status, 200);
+      const json = await res.json();
+      assert.equal(json.trialBooked, false, "General questionnaire must not trigger trial booking");
+      assert.equal(json.leadStatus, "INTERESTED");
+      assert.equal(json.leadPriority, "MEDIUM");
+
+      // Verify zero TrialRequest in DB
+      const trial = await prisma.trialRequest.findFirst({
+        where: { customer: { phoneE164: PHONE_32 } },
+      });
+      assert.equal(trial, null, "Zero TrialRequest must be created for general form");
+
+      console.log("  ✓ Test 33 passed: General questionnaire with date and preferred_time did not create a trial booking.");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 29 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 33 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);
