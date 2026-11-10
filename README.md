@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# GymFlow — WhatsApp CRM & Lead Qualification Platform
 
-## Getting Started
+GymFlow is a multi-tenant SaaS dashboard and automated WhatsApp intake platform for gyms. It captures prospective member enquiries over WhatsApp (via BotSailor webhooks or Meta WhatsApp Cloud API), tracks revisioned questionnaire answers, calculates lead priority, recommends membership plans, and manages free-trial bookings.
 
-First, run the development server:
+## Tech Stack
+- **Application**: Next.js 16.4 (App Router, Turbopack, Cache Components), React 19, TypeScript 5
+- **Styling & UI**: Tailwind CSS v4, Radix UI, Lucide icons
+- **Database**: Neon PostgreSQL + Prisma ORM 7 (`@prisma/adapter-pg`)
+- **Integrations**: BotSailor Outbound Webhooks (`/api/webhook/botsailor`), Meta WhatsApp Cloud API v22.0 (`/api/webhook/whatsapp`)
+- **Hosting**: Vercel
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Local Setup
+1. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+2. **Configure environment variables**:
+   Copy `.env.example` to `.env` and populate your local/development values (see [`docs/operations/environment-variables.md`](./docs/operations/environment-variables.md)).
+3. **Generate Prisma client & verify schema**:
+   ```bash
+   npx prisma generate --config=prisma7.config.ts
+   npx prisma validate --config=prisma7.config.ts
+   ```
+4. **Apply migrations (dev/test DB only)**:
+   ```bash
+   npx prisma migrate deploy --config=prisma7.config.ts
+   ```
+5. **Provision or seed local data**:
+   - Demo seed (local dev only): `npx tsx prisma/seed.ts`
+   - Provision individual gym login: `npx tsx scripts/provision-gym-login.ts --slug <slug> --email <email> --password <password>`
+6. **Run development server**:
+   ```bash
+   npm run dev
+   ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Key Commands
+- `npm run health` — Fast workspace check (architecture, DB safety, `tsc`, `eslint`, Prisma validate, offline unit tests)
+- `npm run pr-check` — Full 11-gate PR readiness gate (`format:check`, `test:arch`, `code-health`, `docs-check`, `test:db-safety`, `typecheck`, `lint`, `prisma validate`, `test:unit`, `npm audit --omit=dev`, `npm run build`)
+- `npm run code-health` & `npm run docs-check` — Continuous entropy, dead-code, link, and `.env.example` consistency checks
+- `npm run build` — Generate Prisma client and create production build (`prisma generate && next build`)
+- `npx prisma validate --config=prisma7.config.ts` — Validate schema
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Database Safety
+- Automated tests must run against an isolated database (`TEST_DATABASE_URL`) or explicit local opt-in (`ALLOW_DEV_DB_TESTING=true` with synthetic phones `+91987650xxxx`).
+- Never point test or seed scripts at production `DATABASE_URL`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Documentation & Agent Harness
+Start with [`AGENTS.md`](./AGENTS.md) for the engineering navigation guide, [`agent-progress.md`](./agent-progress.md) for current project state, and [`docs/`](./docs/architecture/system-overview.md) for full architecture, security, integration, and operations documentation.

@@ -11,7 +11,7 @@ import {
   markTrialNoShowInDb,
 } from "@/lib/trial-mutations";
 
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionAuth } from "@/runtime/auth";
 
 export async function markTrialContactedAction(trialId: string) {
   try {

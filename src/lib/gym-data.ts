@@ -1,4 +1,3 @@
-import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import {
   getOrSetTenantCache,
@@ -6,7 +5,6 @@ import {
 } from "@/lib/cache/tenant-cache";
 import {
   matchActivityToCustomerDetails,
-  syncCustomerWithActivityDetails,
 } from "@/lib/botsailor/activity-matcher";
 
 /**
@@ -25,7 +23,7 @@ export function invalidateGymCache(gymId: string) {
   invalidateTenantCache(gymId);
 }
 
-export const getGymBySlug = cache(async (slug: string) => {
+export async function getGymBySlug(slug: string) {
   return prisma.gym.findUnique({
     where: { slug },
     select: {
@@ -35,9 +33,9 @@ export const getGymBySlug = cache(async (slug: string) => {
       status: true,
     },
   });
-});
+}
 
-export const listLeadsForGym = cache(async (gymId: string) => {
+export async function listLeadsForGym(gymId: string) {
   return getOrSetTenantCache(
     gymId,
     "leads-list",
@@ -69,7 +67,7 @@ export const listLeadsForGym = cache(async (gymId: string) => {
     },
     { ttlMs: 30_000, tags: ["gym-leads"] }
   );
-});
+}
 
 export interface LeadMetrics {
   totalLeads: number;
@@ -80,7 +78,7 @@ export interface LeadMetrics {
   conversionRate: number;
 }
 
-export const getLeadMetricsForGym = cache(async (gymId: string): Promise<LeadMetrics> => {
+export async function getLeadMetricsForGym(gymId: string): Promise<LeadMetrics> {
   return getOrSetTenantCache(
     gymId,
     "lead-metrics",
@@ -133,7 +131,7 @@ export const getLeadMetricsForGym = cache(async (gymId: string): Promise<LeadMet
     },
     { ttlMs: 30_000, tags: ["gym-leads"] }
   );
-});
+}
 
 export interface RecentEnquiryLead {
   id: string;
@@ -166,8 +164,9 @@ export interface DashboardOverviewBundle {
  * High-performance bundled query for the Dashboard Overview.
  * Replaces 9 separate roundtrip queries with a single cached bundle.
  */
-export const getDashboardOverviewData = cache(
-  async (gymId: string): Promise<DashboardOverviewBundle> => {
+export async function getDashboardOverviewData(
+  gymId: string
+): Promise<DashboardOverviewBundle> {
     return getOrSetTenantCache(
       gymId,
       "overview-bundle",
@@ -269,8 +268,7 @@ export const getDashboardOverviewData = cache(
       },
       { ttlMs: 30_000, tags: ["gym-leads", "gym-overview"] }
     );
-  }
-);
+}
 
 export interface SidebarMetrics {
   activeLeadsCount: number;
@@ -278,45 +276,43 @@ export interface SidebarMetrics {
   isWhatsAppConnected: boolean;
 }
 
-export const getSidebarMetricsForGym = cache(
-  async (gymId: string): Promise<SidebarMetrics> => {
-    return getOrSetTenantCache(
-      gymId,
-      "sidebar",
-      async () => {
-        const [activeLeadsCount, pendingTrialsCount, activeIntegration] =
-          await Promise.all([
-            prisma.lead.count({
-              where: {
-                gymId,
-                status: { in: ["NEW", "INTERESTED", "TRIAL_BOOKED"] },
-              },
-            }),
-            prisma.trialRequest.count({
-              where: {
-                gymId,
-                status: "PENDING",
-              },
-            }),
-            prisma.whatsAppIntegration.findFirst({
-              where: {
-                gymId,
-                isActive: true,
-              },
-              select: { id: true },
-            }),
-          ]);
+export async function getSidebarMetricsForGym(gymId: string): Promise<SidebarMetrics> {
+  return getOrSetTenantCache(
+    gymId,
+    "sidebar",
+    async () => {
+      const [activeLeadsCount, pendingTrialsCount, activeIntegration] =
+        await Promise.all([
+          prisma.lead.count({
+            where: {
+              gymId,
+              status: { in: ["NEW", "INTERESTED", "TRIAL_BOOKED"] },
+            },
+          }),
+          prisma.trialRequest.count({
+            where: {
+              gymId,
+              status: "PENDING",
+            },
+          }),
+          prisma.whatsAppIntegration.findFirst({
+            where: {
+              gymId,
+              isActive: true,
+            },
+            select: { id: true },
+          }),
+        ]);
 
-        return {
-          activeLeadsCount,
-          pendingTrialsCount,
-          isWhatsAppConnected: !!activeIntegration,
-        };
-      },
-      { ttlMs: 30_000, tags: ["gym-sidebar"] }
-    );
-  }
-);
+      return {
+        activeLeadsCount,
+        pendingTrialsCount,
+        isWhatsAppConnected: !!activeIntegration,
+      };
+    },
+    { ttlMs: 30_000, tags: ["gym-sidebar"] }
+  );
+}
 
 export function extractFitnessGoal(
   session?: {
@@ -400,37 +396,10 @@ export async function findLeadForGym(gymId: string, leadId: string) {
     },
   });
 
-  if (!lead) return null;
-
-  // Match the activity timeline with customer details and update them accordingly
-  if (lead.customer && lead.activities && lead.activities.length > 0) {
-    const latestSession = lead.enquirySessions?.[0] ?? null;
-    const matched = await syncCustomerWithActivityDetails(
-      lead.customer,
-      lead.activities,
-      gymId,
-      latestSession,
-      lead
-    );
-
-    // If a trial was booked in activities and lead had 0 trialRequests, reload trialRequests (Resolves Devin Review)
-    if (matched.trialRequested && matched.trialDate && (!lead.trialRequests || lead.trialRequests.length === 0)) {
-      if (lead.status !== "CONVERTED" && lead.status !== "LOST" && !lead.closedAt) {
-        const refreshedTrials = await prisma.trialRequest.findMany({
-          where: { leadId: lead.id },
-          orderBy: { createdAt: "desc" },
-        });
-        lead.trialRequests = refreshedTrials;
-        lead.status = "TRIAL_BOOKED";
-        lead.calculatedPriority = "HIGH";
-      }
-    }
-  }
-
   return lead;
 }
 
-export const listMembershipPlansForGym = cache(async (gymId: string) => {
+export async function listMembershipPlansForGym(gymId: string) {
   return getOrSetTenantCache(
     gymId,
     "active-plans",
@@ -445,9 +414,9 @@ export const listMembershipPlansForGym = cache(async (gymId: string) => {
     },
     { ttlMs: 60_000, tags: ["gym-plans"] }
   );
-});
+}
 
-export const listAllMembershipPlansForGym = cache(async (gymId: string) => {
+export async function listAllMembershipPlansForGym(gymId: string) {
   return getOrSetTenantCache(
     gymId,
     "all-plans",
@@ -463,7 +432,7 @@ export const listAllMembershipPlansForGym = cache(async (gymId: string) => {
     },
     { ttlMs: 60_000, tags: ["gym-plans"] }
   );
-});
+}
 
 export async function findMembershipPlanForGym(gymId: string, planId: string) {
   return prisma.membershipPlan.findFirst({
@@ -474,7 +443,7 @@ export async function findMembershipPlanForGym(gymId: string, planId: string) {
   });
 }
 
-export const getMembershipPlanMetricsForGym = cache(async (gymId: string) => {
+export async function getMembershipPlanMetricsForGym(gymId: string) {
   return getOrSetTenantCache(
     gymId,
     "plan-metrics",
@@ -501,7 +470,7 @@ export const getMembershipPlanMetricsForGym = cache(async (gymId: string) => {
     },
     { ttlMs: 60_000, tags: ["gym-plans"] }
   );
-});
+}
 
 export interface ParsedPlanFeatures {
   facilities: string[];
@@ -541,7 +510,7 @@ export function parsePlanFeatures(rawBenefits: unknown): ParsedPlanFeatures {
   return { facilities: [], benefits: [], allFeatures: [] };
 }
 
-export const listTrialRequestsForGym = cache(async (gymId: string) => {
+export async function listTrialRequestsForGym(gymId: string) {
   return getOrSetTenantCache(
     gymId,
     "trials-list",
@@ -560,7 +529,7 @@ export const listTrialRequestsForGym = cache(async (gymId: string) => {
     },
     { ttlMs: 30_000, tags: ["gym-trials"] }
   );
-});
+}
 
 export async function findTrialRequestForGym(gymId: string, trialId: string) {
   return prisma.trialRequest.findFirst({
@@ -578,7 +547,7 @@ export async function findTrialRequestForGym(gymId: string, trialId: string) {
   });
 }
 
-export const getTrialMetricsForGym = cache(async (gymId: string) => {
+export async function getTrialMetricsForGym(gymId: string) {
   return getOrSetTenantCache(
     gymId,
     "trial-metrics",
@@ -600,7 +569,7 @@ export const getTrialMetricsForGym = cache(async (gymId: string) => {
     },
     { ttlMs: 30_000, tags: ["gym-trials"] }
   );
-});
+}
 
 export interface GymSettingsBundle {
   whatsAppIntegration: {
@@ -622,54 +591,52 @@ export interface GymSettingsBundle {
  * High-performance bundled query for Gym Settings.
  * Caches relatively stable gym configuration with a 60s TTL.
  */
-export const getGymSettingsData = cache(
-  async (gymId: string): Promise<GymSettingsBundle> => {
-    return getOrSetTenantCache(
-      gymId,
-      "settings-bundle",
-      async () => {
-        const [whatsAppIntegration, publishedQuestionnaire, plansCount] =
-          await Promise.all([
-            prisma.whatsAppIntegration.findFirst({
-              where: { gymId },
-              select: {
-                id: true,
-                phoneNumberId: true,
-                displayPhoneNumber: true,
-                businessAccountId: true,
-                isActive: true,
-              },
-            }),
-            prisma.questionnaireVersion.findFirst({
-              where: { gymId, status: "PUBLISHED" },
-              orderBy: { version: "desc" },
-            }),
-            prisma.membershipPlan.count({
-              where: { gymId },
-            }),
-          ]);
+export async function getGymSettingsData(gymId: string): Promise<GymSettingsBundle> {
+  return getOrSetTenantCache(
+    gymId,
+    "settings-bundle",
+    async () => {
+      const [whatsAppIntegration, publishedQuestionnaire, plansCount] =
+        await Promise.all([
+          prisma.whatsAppIntegration.findFirst({
+            where: { gymId },
+            select: {
+              id: true,
+              phoneNumberId: true,
+              displayPhoneNumber: true,
+              businessAccountId: true,
+              isActive: true,
+            },
+          }),
+          prisma.questionnaireVersion.findFirst({
+            where: { gymId, status: "PUBLISHED" },
+            orderBy: { version: "desc" },
+          }),
+          prisma.membershipPlan.count({
+            where: { gymId },
+          }),
+        ]);
 
-        return {
-          whatsAppIntegration,
-          publishedQuestionnaire: publishedQuestionnaire
-            ? {
-                version: publishedQuestionnaire.version,
-                questionsCount: Array.isArray(
-                  (publishedQuestionnaire.config as { questions?: unknown[] })?.questions
-                )
-                  ? (
-                      publishedQuestionnaire.config as {
-                        questions: unknown[];
-                      }
-                    ).questions.length
-                  : 5,
-                status: publishedQuestionnaire.status,
-              }
-            : null,
-          plansCount,
-        };
-      },
-      { ttlMs: 60_000, tags: ["gym-settings"] }
-    );
-  }
-);
+      return {
+        whatsAppIntegration,
+        publishedQuestionnaire: publishedQuestionnaire
+          ? {
+              version: publishedQuestionnaire.version,
+              questionsCount: Array.isArray(
+                (publishedQuestionnaire.config as { questions?: unknown[] })?.questions
+              )
+                ? (
+                    publishedQuestionnaire.config as {
+                      questions: unknown[];
+                    }
+                  ).questions.length
+                : 5,
+              status: publishedQuestionnaire.status,
+            }
+          : null,
+        plansCount,
+      };
+    },
+    { ttlMs: 60_000, tags: ["gym-settings"] }
+  );
+}

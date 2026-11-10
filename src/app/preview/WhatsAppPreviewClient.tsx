@@ -15,7 +15,7 @@ import {
   getSimulatorStateAction,
   resetSimulatorConversationAction,
   type SimulatorStateResult,
-} from "@/app/simulator/actions";
+} from "./actions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";

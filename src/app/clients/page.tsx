@@ -1,13 +1,14 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { requirePageAuth } from "@/lib/auth";
+import { requirePageAuth } from "@/runtime/auth";
 import { DashboardShell } from "@/components/dashboard";
 import {
   listLeadsForGym,
   listMembershipPlansForGym,
   extractFitnessGoal,
-} from "@/lib/gym-data";
-import { matchActivityToCustomerDetails, isFitnessGoalText } from "@/lib/botsailor/activity-matcher";
+} from "@/runtime/gym-queries";
+import { resolveCustomerProfileDisplay } from "@/service/leads/profile-resolver";
+import { formatDate, formatDateTime, toSafeISOString } from "@/lib/ui-formatters";
 import {
   ClientsTable,
   type SerializedClient,
@@ -16,45 +17,6 @@ import {
   type SerializedAnswer,
 } from "./ClientsTable";
 import { Skeleton } from "@/components/ui/skeleton";
-
-function toSafeISOString(val: unknown): string {
-  if (!val) return new Date().toISOString();
-  try {
-    const d = val instanceof Date ? val : new Date(val as string | number);
-    return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
-  } catch {
-    return new Date().toISOString();
-  }
-}
-
-function formatDate(date: Date | string) {
-  try {
-    const d = typeof date === "string" ? new Date(date) : date;
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }).format(d);
-  } catch {
-    return String(date);
-  }
-}
-
-function formatDateTime(date: Date | string) {
-  try {
-    const d = typeof date === "string" ? new Date(date) : date;
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      hour12: true,
-    }).format(d);
-  } catch {
-    return String(date);
-  }
-}
 
 async function ClientsContent() {
   await connection();
@@ -66,15 +28,15 @@ async function ClientsContent() {
   ]);
 
   const serializedClients: SerializedClient[] = leads.map((lead) => {
-    const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
-    let customerName = matched?.name || lead.customer.name;
-    if (customerName && isFitnessGoalText(customerName)) {
-      customerName = matched?.name && !isFitnessGoalText(matched.name) ? matched.name : null;
-    }
-    const customerAge = matched?.age ?? lead.customer.age;
-    const customerGender = matched?.gender ?? lead.customer.gender;
-
     const latestSession = lead.enquirySessions?.[0];
+    const resolvedProfile = resolveCustomerProfileDisplay({
+      customer: lead.customer,
+      latestSession,
+      activities: lead.activities,
+    });
+    const customerName = resolvedProfile.name;
+    const customerAge = resolvedProfile.age;
+    const customerGender = resolvedProfile.gender;
     const answers: SerializedAnswer[] = (latestSession?.answers || []).map((ans) => ({
       id: ans.id,
       questionKey: ans.questionKey,
@@ -100,7 +62,8 @@ async function ClientsContent() {
       status: lead.status as SerializedClient["status"],
       calculatedPriority: lead.calculatedPriority as SerializedClient["calculatedPriority"],
       priorityOverride: lead.priorityOverride as SerializedClient["priorityOverride"],
-      effectivePriority: (lead.priorityOverride || lead.calculatedPriority) as SerializedClient["effectivePriority"],
+      effectivePriority: (lead.priorityOverride ||
+        lead.calculatedPriority) as SerializedClient["effectivePriority"],
       createdAt: toSafeISOString(lead.createdAt),
       formattedCreatedAt: formatDate(lead.createdAt),
       updatedAt: toSafeISOString(lead.updatedAt),
@@ -127,18 +90,15 @@ async function ClientsContent() {
   }));
 
   return (
-    <DashboardShell
-      gym={gym}
-      userEmail={account?.email}
-    >
+    <DashboardShell gym={gym} userEmail={account?.email}>
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-zinc-950 sm:text-2xl">
             Clients & Enquiries
           </h1>
           <p className="mt-1 text-xs text-zinc-500 max-w-2xl">
-            View customer details, submitted questionnaire answers, appointment requests,
-            and lead pipeline statuses collected via your WhatsApp chatbot.
+            View customer details, submitted questionnaire answers, appointment requests, and lead
+            pipeline statuses collected via your WhatsApp chatbot.
           </p>
         </div>
 
@@ -177,4 +137,3 @@ export default function ClientsPage() {
     </Suspense>
   );
 }
-

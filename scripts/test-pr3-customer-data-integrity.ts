@@ -5,10 +5,12 @@ import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-s
 
 // Verify test database safety before connecting or executing test operations
 ensureSafeTestDatabase();
+process.env.BOTSAILOR_GYM_SLUG ||= "fitnessclub-test-gym";
 
 import { prisma } from "../src/lib/prisma";
 import { POST } from "../src/app/api/webhook/botsailor/route";
 import { extractFitnessGoal, findLeadForGym } from "../src/lib/gym-data";
+import { syncCustomerWithActivityDetails } from "../src/lib/botsailor/activity-matcher";
 
 const TEST_SECRET = process.env.BOTSAILOR_WEBHOOK_SECRET || "botsailor_gymflow_secret_key_2026";
 
@@ -84,7 +86,7 @@ const ALL_TEST_PHONES = [
 // Strictly enforce synthetic prefixes before executing cleanup
 validateSyntheticTestPhones(ALL_TEST_PHONES);
 
-function makeRequest(body: Record<string, any>, queryParams: Record<string, string> = {}) {
+function makeRequest(body: Record<string, unknown>, queryParams: Record<string, string> = {}) {
   const url = new URL("http://localhost:3000/api/webhook/botsailor");
   for (const [k, v] of Object.entries(queryParams)) {
     url.searchParams.set(k, v);
@@ -581,7 +583,7 @@ async function runTestSuite() {
       // Create lead
       await POST(makeRequest({ chat_id: PHONE_7, message: "Hi" }, { source: "incoming_message" }));
 
-      let lead = await prisma.lead.findFirst({
+      const lead = await prisma.lead.findFirst({
         where: { customer: { phoneE164: PHONE_7 } },
       });
       assert(lead);
@@ -1329,7 +1331,7 @@ async function runTestSuite() {
       );
       assert.equal(resInit.status, 200);
 
-      let customer = await prisma.customer.findUnique({
+      const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_19 } },
       });
       assert.equal(customer?.name, "Alice Smith");
@@ -1656,7 +1658,7 @@ async function runTestSuite() {
       );
       assert.equal(resForm.status, 200);
 
-      let customer = await prisma.customer.findUnique({
+      const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_22 } },
         include: {
           lead: {
@@ -1709,7 +1711,7 @@ async function runTestSuite() {
       assert.equal(resInit.status, 200);
 
       // Verify customer is Asha
-      let customer = await prisma.customer.findUnique({
+      const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_23 } },
         include: { lead: { include: { enquirySessions: true } } },
       });
@@ -1840,7 +1842,7 @@ async function runTestSuite() {
         }, { source: "incoming_message" })
       );
 
-      let customer = await prisma.customer.findUnique({
+      const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_25 } },
       });
       assert(customer, "Customer must be created");
@@ -1892,11 +1894,11 @@ async function runTestSuite() {
       const session = customerWithLead.lead?.enquirySessions[0];
       assert(session, "Session must exist");
 
-      const ageAnswer = session.answers.find((a: any) => a.questionKey === "age");
+      const ageAnswer = session.answers.find((a) => a.questionKey === "age");
       assert(ageAnswer, "AnswerHistory must record age answer");
       assert.equal(ageAnswer.value, 30, "AnswerHistory age value must be 30");
 
-      const genderAnswer = session.answers.find((a: any) => a.questionKey === "gender");
+      const genderAnswer = session.answers.find((a) => a.questionKey === "gender");
       assert(genderAnswer, "AnswerHistory must record gender answer");
       assert.equal(genderAnswer.value, "female", "AnswerHistory gender value must be 'female'");
 
@@ -1958,14 +1960,14 @@ async function runTestSuite() {
       session = customer?.lead?.enquirySessions[0];
       assert(session, "Session must exist");
 
-      const goalAnswers = session.answers.filter((a: any) => a.questionKey === "fitness_goal");
+      const goalAnswers = session.answers.filter((a) => a.questionKey === "fitness_goal");
       assert.equal(goalAnswers.length, 2, "Must contain exactly 2 revisions for fitness_goal in the active session");
 
-      const currentGoalAnswer = goalAnswers.find((a: any) => a.isCurrent);
+      const currentGoalAnswer = goalAnswers.find((a) => a.isCurrent);
       assert(currentGoalAnswer, "Must have a current goal answer");
       assert.equal(currentGoalAnswer.value, "Cardio", "Current goal revision must be 'Cardio'");
 
-      const supersededAnswer = goalAnswers.find((a: any) => !a.isCurrent);
+      const supersededAnswer = goalAnswers.find((a) => !a.isCurrent);
       assert(supersededAnswer, "Must have a superseded goal answer");
       assert.equal(supersededAnswer.value, "Pilates", "Superseded goal revision must be 'Pilates'");
 
@@ -2113,17 +2115,31 @@ async function runTestSuite() {
       });
       assert.equal(initialTrials.length, 0, "Initially 0 trial requests");
 
-      // 3. Open lead details via findLeadForGym
+      // 3. Read lead details via findLeadForGym -> must remain 100% read-only on GET
+      const initialLoadedLead = await findLeadForGym(testGym.id, lead.id);
+      assert(initialLoadedLead, "Lead must be found");
+      assert.equal(initialLoadedLead.status, "INTERESTED", "findLeadForGym must NOT mutate lead status on read");
+      assert.equal(initialLoadedLead.trialRequests.length, 0, "findLeadForGym must NOT create DB TrialRequest rows on read");
+
+      // 4. Execute explicit backfill reconciliation via syncCustomerWithActivityDetails
+      await syncCustomerWithActivityDetails(
+        initialLoadedLead.customer,
+        initialLoadedLead.activities,
+        testGym.id,
+        initialLoadedLead.enquirySessions?.[0] ?? null,
+        initialLoadedLead
+      );
+
       const loadedLead = await findLeadForGym(testGym.id, lead.id);
       assert(loadedLead, "Lead must be found");
-      assert.equal(loadedLead.status, "TRIAL_BOOKED", "Lead status must be synchronized to TRIAL_BOOKED");
-      assert.equal(loadedLead.calculatedPriority, "HIGH", "Lead priority must be synchronized to HIGH");
+      assert.equal(loadedLead.status, "TRIAL_BOOKED", "Lead status must be synchronized to TRIAL_BOOKED after backfill");
+      assert.equal(loadedLead.calculatedPriority, "HIGH", "Lead priority must be synchronized to HIGH after backfill");
       assert.equal(loadedLead.trialRequests.length, 1, "Lead trialRequests must be populated with 1 trial");
       assert.equal(loadedLead.trialRequests[0].status, "PENDING");
       assert.equal(loadedLead.trialRequests[0].requestedFor.getDate(), 11);
       assert.equal(loadedLead.trialRequests[0].requestedFor.getHours(), 14);
 
-      console.log("  ✓ Test 29 passed: findLeadForGym synchronized unpersisted trial from activity timeline to TrialRequest and TRIAL_BOOKED.");
+      console.log("  ✓ Test 29 passed: findLeadForGym remained read-only, and explicit backfill synchronized unpersisted trial to TrialRequest and TRIAL_BOOKED.");
     }
 
     // -------------------------------------------------------------------------

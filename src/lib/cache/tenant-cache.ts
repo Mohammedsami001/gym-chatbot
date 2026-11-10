@@ -1,4 +1,4 @@
-import { revalidateTag } from "next/cache";
+import { notifyTagInvalidation } from "@/service/providers";
 
 interface CacheEntry<T> {
   value: T;
@@ -165,12 +165,8 @@ export function invalidateTenantCache(gymId: string, specificTag?: string): void
   store.stats.invalidations += purgedCount;
   store.stats.size = store.entries.size;
 
-  // Inform Next.js App Router cache if within request context
-  try {
-    revalidateTag(`gym-${gymId}`, "max");
-  } catch {
-    // Outside request context
-  }
+  // Notify registered runtime tag invalidators (e.g. Next.js revalidateTag)
+  notifyTagInvalidation(`gym-${gymId}`);
 }
 
 /**

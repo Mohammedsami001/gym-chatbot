@@ -2,7 +2,7 @@ import type {
   LeadStatus,
   Priority,
   EnquirySessionStatus,
-} from "@/generated/prisma/client";
+} from "@/types";
 import type {
   QuestionnaireConfig,
 } from "@/lib/chatbot-schema";

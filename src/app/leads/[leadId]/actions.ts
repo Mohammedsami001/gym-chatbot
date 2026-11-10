@@ -11,7 +11,7 @@ import {
 } from "@/lib/lead-mutations";
 import type { LeadStatus, Priority } from "@/generated/prisma/client";
 
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionAuth } from "@/runtime/auth";
 
 /**
  * Server Action: Update lead status
@@ -47,7 +47,10 @@ export async function updateLeadStatusAction(
     console.error("Failed to update lead status:", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "An unexpected error occurred while updating the lead status.",
+      error:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while updating the lead status.",
     };
   }
 }
@@ -55,10 +58,7 @@ export async function updateLeadStatusAction(
 /**
  * Server Action: Update or reset priority override
  */
-export async function updatePriorityOverrideAction(
-  leadId: string,
-  priority: Priority | null
-) {
+export async function updatePriorityOverrideAction(leadId: string, priority: Priority | null) {
   try {
     const { gym } = await requireActionAuth();
     const result = await updatePriorityOverrideInDb({
@@ -84,7 +84,10 @@ export async function updatePriorityOverrideAction(
     console.error("Failed to update priority override:", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "An unexpected error occurred while updating the priority override.",
+      error:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while updating the priority override.",
     };
   }
 }
@@ -125,7 +128,10 @@ export async function recordLeadConversionAction(
     console.error("Failed to record lead conversion:", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "An unexpected error occurred while recording the conversion.",
+      error:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while recording the conversion.",
     };
   }
 }
@@ -158,7 +164,10 @@ export async function reopenLeadAction(leadId: string) {
     console.error("Failed to reopen lead:", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "An unexpected error occurred while reopening the lead.",
+      error:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while reopening the lead.",
     };
   }
 }
@@ -191,7 +200,10 @@ export async function deleteLeadAction(leadId: string) {
     console.error("Failed to delete client:", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "An unexpected error occurred while deleting the client.",
+      error:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while deleting the client.",
     };
   }
 }

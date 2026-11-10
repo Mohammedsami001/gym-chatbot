@@ -7,7 +7,7 @@ import {
   toggleMembershipPlanStatusInDb,
   type SerializedPlan,
 } from "@/lib/plan-mutations";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionAuth } from "@/runtime/auth";
 import { invalidateGymCache } from "@/lib/gym-data";
 
 export interface PlanActionResult {

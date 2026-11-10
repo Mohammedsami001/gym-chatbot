@@ -1,11 +1,10 @@
 import { connection } from "next/server";
 import Link from "next/link";
 import { Suspense } from "react";
-import { requirePageAuth } from "@/lib/auth";
+import { requirePageAuth } from "@/runtime/auth";
 import { DashboardShell } from "@/components/dashboard";
-import {
-  getDashboardOverviewData,
-} from "@/lib/gym-data";
+import { getDashboardOverviewData } from "@/runtime/gym-queries";
+import { formatDate } from "@/lib/ui-formatters";
 import {
   Users,
   Activity,
@@ -26,19 +25,6 @@ import {
 } from "@/components/ui/table";
 import { getPriorityBadgeStyle } from "@/lib/priority";
 import { getLeadStatusLabel } from "@/lib/lead-status";
-
-function formatDate(date: Date | string) {
-  try {
-    const d = typeof date === "string" ? new Date(date) : date;
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }).format(d);
-  } catch {
-    return String(date);
-  }
-}
 
 function KpiCard({
   label,

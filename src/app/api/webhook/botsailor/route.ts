@@ -1,5 +1,7 @@
+import "@/runtime/cache";
 import { NextRequest, NextResponse } from "next/server";
 import {
+  BotSailorIngestionError,
   validateBotSailorSecret,
   parseBotSailorPayload,
   ingestBotSailorSubmission,
@@ -7,6 +9,45 @@ import {
   extractExplicitSource,
   extractDiagnosticKeys,
 } from "@/lib/botsailor/service";
+import type { BotSailorInboundPayload, BotSailorSource } from "@/lib/botsailor/types";
+import {
+  MAX_WEBHOOK_BODY_BYTES,
+  readBoundedUtf8Body,
+} from "@/runtime/http/read-bounded-body";
+
+interface ErrorWithIngestionMeta {
+  sourceType?: BotSailorSource;
+  diagnosticKeys?: {
+    topLevel?: string[];
+    nested?: Record<string, string[]>;
+  };
+  statusCode?: number;
+}
+
+function getIngestionErrorMeta(err: unknown): ErrorWithIngestionMeta {
+  if (err instanceof BotSailorIngestionError) {
+    return {
+      sourceType: err.sourceType,
+      diagnosticKeys: err.diagnosticKeys,
+      statusCode: err.statusCode,
+    };
+  }
+  if (err && typeof err === "object") {
+    const candidate = err as Record<string, unknown>;
+    return {
+      sourceType:
+        typeof candidate.sourceType === "string"
+          ? (candidate.sourceType as BotSailorSource)
+          : undefined,
+      diagnosticKeys:
+        candidate.diagnosticKeys && typeof candidate.diagnosticKeys === "object"
+          ? (candidate.diagnosticKeys as ErrorWithIngestionMeta["diagnosticKeys"])
+          : undefined,
+      statusCode: typeof candidate.statusCode === "number" ? candidate.statusCode : undefined,
+    };
+  }
+  return {};
+}
 
 /**
  * Extracts authentication secret from request headers or query parameters.
@@ -19,8 +60,7 @@ import {
 function extractProvidedSecret(request: NextRequest, searchParams: URLSearchParams): string | null {
   // 1. Check custom headers (preferred)
   const headerSecret =
-    request.headers.get("x-botsailor-secret") ||
-    request.headers.get("x-webhook-secret");
+    request.headers.get("x-botsailor-secret") || request.headers.get("x-webhook-secret");
   if (headerSecret) return headerSecret;
 
   // 2. Check Authorization: Bearer <token>
@@ -59,7 +99,8 @@ export async function GET() {
  */
 export async function POST(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const requestedGym = searchParams.get("gym") || searchParams.get("gym_slug") || searchParams.get("gym_id");
+  const requestedGym =
+    searchParams.get("gym") || searchParams.get("gym_slug") || searchParams.get("gym_id");
 
   // 1. Security Check: Validate secret from headers or query params
   const providedSecret = extractProvidedSecret(request, searchParams);
@@ -75,14 +116,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 2. Parse request JSON body safely
+  // 2. Enforce streaming UTF-8 byte ceiling and parse request JSON body safely
+  const bodyRead = await readBoundedUtf8Body(request, MAX_WEBHOOK_BODY_BYTES);
+  if (!bodyRead.ok) {
+    return NextResponse.json(
+      { success: false, error: bodyRead.error },
+      { status: bodyRead.status }
+    );
+  }
+
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    rawBody = JSON.parse(bodyRead.rawText);
   } catch {
-    await recordBotSailorFailedActivity({
-      errorSummary: "Malformed or non-JSON body received from BotSailor.",
-    });
+    try {
+      await recordBotSailorFailedActivity({
+        errorSummary: "Malformed or non-JSON body received from BotSailor.",
+      });
+    } catch (logErr) {
+      console.error("[BotSailor Webhook] Failed to record malformed JSON activity:", logErr);
+    }
 
     return NextResponse.json(
       {
@@ -103,17 +156,24 @@ export async function POST(request: NextRequest) {
     // 5. Return fast, structured JSON response
     return NextResponse.json(result, { status: 200 });
   } catch (err: unknown) {
-    const anyBody = rawBody && typeof rawBody === "object" ? (rawBody as Record<string, any>) : {};
+    const anyBody: Record<string, unknown> =
+      rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)
+        ? (rawBody as Record<string, unknown>)
+        : {};
     const errorMessage = err instanceof Error ? err.message : "Internal processing error.";
+    const errMeta = getIngestionErrorMeta(err);
 
     // PR 2.1 Requirement 3: Safe diagnostics without customer answers, secrets, or PII
     const sourceType =
-      (err as any)?.sourceType ||
-      extractExplicitSource(anyBody as any, anyBody, searchParams, request.headers) ||
+      errMeta.sourceType ||
+      extractExplicitSource(
+        anyBody as BotSailorInboundPayload,
+        anyBody,
+        searchParams,
+        request.headers
+      ) ||
       "unknown";
-    const diagnosticKeys =
-      (err as any)?.diagnosticKeys ||
-      extractDiagnosticKeys(anyBody);
+    const diagnosticKeys = errMeta.diagnosticKeys || extractDiagnosticKeys(anyBody);
 
     const topKeysStr =
       diagnosticKeys.topLevel && diagnosticKeys.topLevel.length > 0
@@ -136,10 +196,10 @@ export async function POST(request: NextRequest) {
     const isForbidden =
       errorMessage.includes("Forbidden") ||
       errorMessage.includes("not authorized to submit") ||
-      (err as any)?.statusCode === 403;
+      errMeta.statusCode === 403;
 
     const isClientError =
-      (err as any)?.statusCode === 400 ||
+      errMeta.statusCode === 400 ||
       errorMessage.includes("Missing required field") ||
       errorMessage.includes("Invalid international phone") ||
       errorMessage.includes("Invalid request body") ||
@@ -148,11 +208,15 @@ export async function POST(request: NextRequest) {
 
     const status = isForbidden ? 403 : isClientError ? 400 : 500;
 
-    await recordBotSailorFailedActivity({
-      errorSummary: errorMessage,
-      sourceType,
-      diagnosticKeys,
-    });
+    try {
+      await recordBotSailorFailedActivity({
+        errorSummary: errorMessage,
+        sourceType,
+        diagnosticKeys,
+      });
+    } catch (logErr) {
+      console.error("[BotSailor Webhook] Failed to record failed activity:", logErr);
+    }
 
     return NextResponse.json(
       {

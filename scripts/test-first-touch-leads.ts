@@ -1,5 +1,10 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
+import { ensureSafeTestDatabase } from "./test-db-safety";
+
+ensureSafeTestDatabase();
+process.env.BOTSAILOR_GYM_SLUG ||= "fitnessclub-test-gym";
+
 import { NextRequest } from "next/server";
 import { prisma } from "../src/lib/prisma";
 import { POST } from "../src/app/api/webhook/botsailor/route";

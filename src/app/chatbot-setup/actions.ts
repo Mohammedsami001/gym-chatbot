@@ -4,13 +4,14 @@ import { revalidatePath } from "next/cache";
 import {
   saveDraftQuestionnaireInDb,
   publishQuestionnaireInDb,
+  ensureDraftExistsForGym,
   resetDraftToPublishedInDb,
   type QuestionnaireConfig,
   type SerializedQuestionnaireVersion,
 } from "@/lib/chatbot-config";
 
-import { requireActionAuth } from "@/lib/auth";
-import { invalidateGymCache } from "@/lib/gym-data";
+import { requireActionAuth } from "@/runtime/auth";
+import { invalidateGymCacheRuntime } from "@/runtime/cache";
 
 export interface ChatbotSetupActionResult {
   success: boolean;
@@ -32,7 +33,7 @@ export async function saveDraftAction(
     });
 
     if (result.success) {
-      invalidateGymCache(gym.id);
+      invalidateGymCacheRuntime(gym.id);
       revalidatePath("/chatbot-setup");
       revalidatePath("/settings");
       revalidatePath("/preview");
@@ -58,12 +59,13 @@ export async function saveDraftAction(
 export async function publishQuestionnaireAction(): Promise<ChatbotSetupActionResult> {
   try {
     const { gym } = await requireActionAuth();
+    await ensureDraftExistsForGym(gym.id, gym.name);
     const result = await publishQuestionnaireInDb({
       gymId: gym.id,
     });
 
     if (result.success) {
-      invalidateGymCache(gym.id);
+      invalidateGymCacheRuntime(gym.id);
       revalidatePath("/chatbot-setup");
       revalidatePath("/settings");
       revalidatePath("/preview");
@@ -79,7 +81,8 @@ export async function publishQuestionnaireAction(): Promise<ChatbotSetupActionRe
       published: result.published,
     };
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : "Failed to publish questionnaire version.";
+    const errorMsg =
+      err instanceof Error ? err.message : "Failed to publish questionnaire version.";
     return {
       success: false,
       error: errorMsg,
@@ -95,7 +98,7 @@ export async function resetDraftToPublishedAction(): Promise<ChatbotSetupActionR
     });
 
     if (result.success) {
-      invalidateGymCache(gym.id);
+      invalidateGymCacheRuntime(gym.id);
       revalidatePath("/chatbot-setup");
       revalidatePath("/settings");
       revalidatePath("/preview");

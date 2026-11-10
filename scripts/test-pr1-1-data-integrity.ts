@@ -5,6 +5,7 @@ import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-s
 
 // Verify test database safety before connecting or executing destructive operations
 ensureSafeTestDatabase();
+process.env.BOTSAILOR_GYM_SLUG ||= "fitnessclub-test-gym";
 
 import { prisma } from "../src/lib/prisma";
 import { POST } from "../src/app/api/webhook/botsailor/route";
@@ -165,7 +166,7 @@ async function runTestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_LEAD_CREATED", "Activity event should be BOTSAILOR_LEAD_CREATED");
-    assert.equal((activity?.metadata as any)?.eventType, "INCOMING_MESSAGE");
+    assert.equal((activity?.metadata as { eventType?: string } | null)?.eventType, "INCOMING_MESSAGE");
 
     console.log("  ✓ Test 1 passed: New customer created, Lead status NEW, 0 answers in AnswerHistory.");
   }
@@ -233,7 +234,11 @@ async function runTestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert(activity, "ActivityEvent must exist");
-    const meta = activity.metadata as any;
+    const meta = activity.metadata as {
+      eventType?: string;
+      importedProfile?: { fitness_goal?: string };
+    } | null;
+    assert(meta, "Activity metadata must exist");
     assert.equal(meta.eventType, "INCOMING_MESSAGE");
     assert(meta.importedProfile, "importedProfile must be captured in metadata for auditability");
     assert.equal(meta.importedProfile.fitness_goal, "Weight Loss");
@@ -748,8 +753,8 @@ async function runTestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert(activity);
-    const meta = activity.metadata as any;
-    assert(meta.importedProfile);
+    const meta = activity.metadata as { importedProfile?: { huge_nested_obj?: unknown } } | null;
+    assert(meta?.importedProfile);
     const hugeNestedVal = meta.importedProfile.huge_nested_obj;
     assert(typeof hugeNestedVal === "string");
     assert(hugeNestedVal.length <= 1000, `Nested value length (${hugeNestedVal.length}) must be capped at 1000 characters`);

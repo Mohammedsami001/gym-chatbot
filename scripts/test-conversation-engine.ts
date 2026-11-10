@@ -1,5 +1,9 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
+import { ensureSafeTestDatabase } from "./test-db-safety";
+
+ensureSafeTestDatabase();
+
 import { prisma } from "../src/lib/prisma";
 import type { Prisma } from "../src/generated/prisma/client";
 import { getGymBySlug } from "../src/lib/gym-data";

@@ -1,6 +1,10 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { ensureSafeTestDatabase } from "./test-db-safety";
+
+ensureSafeTestDatabase();
+
 import { NextRequest } from "next/server";
 import { prisma } from "../src/lib/prisma";
 import {

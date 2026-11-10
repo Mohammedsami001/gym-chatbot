@@ -118,6 +118,45 @@ export async function ensureDraftExistsForGym(
   };
 }
 
+/**
+ * Pure read-only loader for the Chatbot Setup dashboard page.
+ * Returns the persisted draft if one exists, or an unsaved in-memory preview draft
+ * without mutating the database on GET requests.
+ */
+export async function getChatbotSetupStateForGym(
+  gymId: string,
+  gymName = "Apex Fitness"
+): Promise<{ draft: SerializedQuestionnaireVersion; published: SerializedQuestionnaireVersion | null }> {
+  const [existingDraft, existingPublished] = await Promise.all([
+    getDraftQuestionnaireVersion(gymId),
+    getPublishedQuestionnaireVersion(gymId),
+  ]);
+
+  if (existingDraft) {
+    return { draft: existingDraft, published: existingPublished };
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextVersion = existingPublished ? existingPublished.version + 1 : 1;
+  const fallbackConfig = existingPublished
+    ? existingPublished.config
+    : getInitialQuestionnaireConfig(gymName);
+
+  return {
+    draft: {
+      id: "unsaved-draft",
+      gymId,
+      version: nextVersion,
+      status: "DRAFT",
+      config: fallbackConfig,
+      publishedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    published: existingPublished,
+  };
+}
+
 // ============================================================================
 // Mutations (Tenant-Scoped & Transactional)
 // ============================================================================

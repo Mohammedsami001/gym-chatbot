@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { requirePageAuth } from "@/lib/auth";
-import { getGymSettingsData } from "@/lib/gym-data";
+import { requirePageAuth } from "@/runtime/auth";
+import { getGymSettingsData } from "@/runtime/gym-queries";
 import { getBotSailorIntegrationStats } from "@/lib/botsailor/service";
 import { DashboardShell } from "@/components/dashboard";
 import { SettingsView } from "./SettingsView";

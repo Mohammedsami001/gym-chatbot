@@ -5,10 +5,10 @@ import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-s
 
 // Verify test database safety before connecting or executing destructive operations
 ensureSafeTestDatabase();
+process.env.BOTSAILOR_GYM_SLUG ||= "fitnessclub-test-gym";
 
 import { prisma } from "../src/lib/prisma";
 import { POST } from "../src/app/api/webhook/botsailor/route";
-import { listLeadsForGym } from "../src/lib/gym-data";
 
 const TEST_SECRET = process.env.BOTSAILOR_WEBHOOK_SECRET || "botsailor_gymflow_secret_key_2026";
 
@@ -202,7 +202,7 @@ async function runPR2TestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_LEAD_CREATED");
-    assert.equal((activity?.metadata as any)?.sourceType, "incoming_message");
+    assert.equal((activity?.metadata as { sourceType?: string } | null)?.sourceType, "incoming_message");
 
     console.log("  ✓ Test 1 passed: Incoming message with 'Hi' created NEW lead, ACTIVE session, 0 answers.");
   }
@@ -247,8 +247,9 @@ async function runPR2TestSuite() {
       where: { customerId: customer.id },
       orderBy: { createdAt: "desc" },
     });
-    assert.ok((activity?.metadata as any)?.importedProfile, "Imported profile must be stored in metadata");
-    assert.equal((activity?.metadata as any)?.importedProfile?.plan, "1 Year");
+    const meta = activity?.metadata as { importedProfile?: { plan?: string } } | null;
+    assert.ok(meta?.importedProfile, "Imported profile must be stored in metadata");
+    assert.equal(meta?.importedProfile?.plan, "1 Year");
 
     console.log("  ✓ Test 2 passed: Initial demographics set, 0 answers in AnswerHistory, importedProfile in metadata.");
   }
@@ -316,9 +317,14 @@ async function runPR2TestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_BUTTON_CLICKED");
-    assert.equal((activity?.metadata as any)?.buttonTitle, "Membership Plans");
-    assert.equal((activity?.metadata as any)?.buttonPayload, "view_plans");
-    assert.equal((activity?.metadata as any)?.eventId, "btn_evt_001");
+    const meta = activity?.metadata as {
+      buttonTitle?: string;
+      buttonPayload?: string;
+      eventId?: string;
+    } | null;
+    assert.equal(meta?.buttonTitle, "Membership Plans");
+    assert.equal(meta?.buttonPayload, "view_plans");
+    assert.equal(meta?.eventId, "btn_evt_001");
 
     console.log("  ✓ Test 4 passed: Button click logged as BOTSAILOR_BUTTON_CLICKED with payload and title, 0 answers.");
   }
@@ -356,7 +362,7 @@ async function runPR2TestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_BUTTON_CLICKED");
-    assert.equal((activity?.metadata as any)?.buttonTitle, "Free Trial");
+    assert.equal((activity?.metadata as { buttonTitle?: string } | null)?.buttonTitle, "Free Trial");
 
     console.log("  ✓ Test 5 passed: Free Trial button click logged cleanly without creating fake questionnaire answers.");
   }
@@ -390,8 +396,9 @@ async function runPR2TestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_MENU_SELECTED");
-    assert.equal((activity?.metadata as any)?.isMenuSelection, true);
-    assert.equal((activity?.metadata as any)?.buttonTitle, "Weight Loss Goal");
+    const meta = activity?.metadata as { isMenuSelection?: boolean; buttonTitle?: string } | null;
+    assert.equal(meta?.isMenuSelection, true);
+    assert.equal(meta?.buttonTitle, "Weight Loss Goal");
 
     console.log("  ✓ Test 6 passed: Menu selection recognized and logged as BOTSAILOR_MENU_SELECTED.");
   }
@@ -485,7 +492,7 @@ async function runPR2TestSuite() {
       where: { customerId: customer?.id },
       orderBy: { createdAt: "desc" },
     });
-    assert.equal((activity?.metadata as any)?.buttonPayload, "finish_questionnaire");
+    assert.equal((activity?.metadata as { buttonPayload?: string } | null)?.buttonPayload, "finish_questionnaire");
 
     console.log("  ✓ Test 8 passed: Answers preserved and session completed despite button_click marker.");
   }

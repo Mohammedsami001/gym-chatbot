@@ -18,10 +18,7 @@ export default function PlansLoading() {
         {/* Metrics Grid Skeleton */}
         <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 animate-pulse">
           {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm"
-            >
+            <div key={i} className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
               <div className="h-4 w-24 rounded bg-zinc-200" />
               <div className="mt-4 h-8 w-16 rounded bg-zinc-300" />
               <div className="mt-2 h-3 w-36 rounded bg-zinc-200" />

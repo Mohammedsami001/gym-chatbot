@@ -5,6 +5,7 @@ import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-s
 
 // Verify test database safety before connecting or executing destructive operations
 ensureSafeTestDatabase();
+process.env.BOTSAILOR_GYM_SLUG ||= "fitnessclub-test-gym";
 
 import { prisma } from "../src/lib/prisma";
 import { POST, GET } from "../src/app/api/webhook/botsailor/route";
@@ -14,8 +15,15 @@ const TEST_SECRET = process.env.BOTSAILOR_WEBHOOK_SECRET || "botsailor_gymflow_s
 const TEST_PHONE = "+919876500099";
 const GREETING_PHONE = "+919876500088";
 const NESTED_PHONE = "+919876500077";
+const PREF_GENDER_PHONE = "+919876500044";
 
-const ALL_LEGACY_TEST_PHONES = [TEST_PHONE, GREETING_PHONE, NESTED_PHONE, "+919876500066"];
+const ALL_LEGACY_TEST_PHONES = [
+  TEST_PHONE,
+  GREETING_PHONE,
+  NESTED_PHONE,
+  PREF_GENDER_PHONE,
+  "+919876500066",
+];
 
 async function cleanupTestData() {
   console.log("Cleaning up any existing test records...");
@@ -123,7 +131,11 @@ async function runTestSuite() {
     });
 
     const missingPhoneRes = await POST(missingPhoneReq);
-    assert.equal(missingPhoneRes.status, 400, "Missing phone number must return HTTP 400 Bad Request");
+    assert.equal(
+      missingPhoneRes.status,
+      400,
+      "Missing phone number must return HTTP 400 Bad Request"
+    );
     const missingPhoneData = await missingPhoneRes.json();
     assert.ok(missingPhoneData.error.includes("phone"), "Error must specify phone requirement");
     console.log("  ✔ Missing phone rejected with 400 Bad Request.\n");
@@ -260,7 +272,11 @@ async function runTestSuite() {
       body: JSON.stringify(crossTenantPayload),
     });
     const crossTenantRes = await POST(crossTenantReq);
-    assert.equal(crossTenantRes.status, 403, "Cross-tenant unauthorized request must return 403 Forbidden");
+    assert.equal(
+      crossTenantRes.status,
+      403,
+      "Cross-tenant unauthorized request must return 403 Forbidden"
+    );
     console.log(`  ✔ Cross-tenant write to '${otherGym.slug}' blocked with HTTP 403.\n`);
 
     // ------------------------------------------------------------------------
@@ -310,7 +326,8 @@ async function runTestSuite() {
     // Test 3i: Resource bounds on unbounded answers & custom fields (PR 1.1 decoupling)
     // ------------------------------------------------------------------------
     console.log("[Test 3i] Verify answer bounding and key/value limits (Issue 7 & PR 1.1)...");
-    const { parseBotSailorPayload, MAX_ANSWERS_COUNT } = await import("../src/lib/botsailor/service");
+    const { parseBotSailorPayload, MAX_ANSWERS_COUNT } =
+      await import("../src/lib/botsailor/service");
 
     // Part A: Verify that historical custom_fields are kept in subscriberCustomFields and NOT merged into answers (PR 1.1)
     const oversizedCustomFields: Record<string, string> = {};
@@ -331,8 +348,13 @@ async function runTestSuite() {
       Object.keys(parsedCustomOnly.subscriberCustomFields || {}).length <= MAX_ANSWERS_COUNT,
       "Subscriber custom fields must be capped at MAX_ANSWERS_COUNT"
     );
-    const firstCustomVal = Object.values(parsedCustomOnly.subscriberCustomFields || {})[0] as string;
-    assert.ok(firstCustomVal.length <= 1000, "Subscriber custom field value must be truncated to 1000 characters");
+    const firstCustomVal = Object.values(
+      parsedCustomOnly.subscriberCustomFields || {}
+    )[0] as string;
+    assert.ok(
+      firstCustomVal.length <= 1000,
+      "Subscriber custom field value must be truncated to 1000 characters"
+    );
 
     // Part B: Verify resource bounds on actual submitted answers from dedicated answer containers
     const oversizedAnswers: Record<string, string> = {};
@@ -355,7 +377,9 @@ async function runTestSuite() {
     // ------------------------------------------------------------------------
     // Test 3j: Concurrent deliveries handle atomic upsert safely (Devin Issue 2)
     // ------------------------------------------------------------------------
-    console.log("[Test 3j] Verify concurrent deliveries for same new phone succeed atomically (Issue 2)...");
+    console.log(
+      "[Test 3j] Verify concurrent deliveries for same new phone succeed atomically (Issue 2)..."
+    );
     const concurrentPhone = "+919876500055";
     const concurrentReq1 = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
       method: "POST",
@@ -384,7 +408,11 @@ async function runTestSuite() {
 
     const [resA, resB] = await Promise.all([POST(concurrentReq1), POST(concurrentReq2)]);
     assert.equal(resA.status, 200, "First concurrent request must succeed with 200");
-    assert.equal(resB.status, 200, "Second concurrent request must succeed with 200 without uniqueness error");
+    assert.equal(
+      resB.status,
+      200,
+      "Second concurrent request must succeed with 200 without uniqueness error"
+    );
     const concurrentCustomers = await prisma.customer.findMany({
       where: { phoneE164: concurrentPhone },
     });
@@ -450,7 +478,9 @@ async function runTestSuite() {
 
     const goal = extractFitnessGoal(createdLead.enquirySessions[0]);
     assert.equal(goal, "Muscle Building", "extractFitnessGoal must find 'Muscle Building'");
-    console.log("  ✔ Clients page queries correctly surface new lead, demographic data, and fitness goal.\n");
+    console.log(
+      "  ✔ Clients page queries correctly surface new lead, demographic data, and fitness goal.\n"
+    );
 
     // ------------------------------------------------------------------------
     // Test 5: Duplicate Handling — Updating Existing Lead
@@ -491,14 +521,22 @@ async function runTestSuite() {
 
     assert.equal(updateData.success, true);
     assert.equal(updateData.action, "updated", "Action must be 'updated' for existing phone");
-    assert.equal(updateData.customerId, newLeadData.customerId, "Customer ID must remain identical");
+    assert.equal(
+      updateData.customerId,
+      newLeadData.customerId,
+      "Customer ID must remain identical"
+    );
     assert.equal(updateData.leadId, newLeadData.leadId, "Lead ID must remain identical");
 
     // Verify Customer record was updated and NOT duplicated
     const customersForPhone = await prisma.customer.findMany({
       where: { phoneE164: TEST_PHONE },
     });
-    assert.equal(customersForPhone.length, 1, "There must strictly be 1 customer record for this phone");
+    assert.equal(
+      customersForPhone.length,
+      1,
+      "There must strictly be 1 customer record for this phone"
+    );
     assert.equal(customersForPhone[0].name, "Aarav S. Mehta", "Customer name should be updated");
     assert.equal(customersForPhone[0].age, 27, "Customer age should be updated");
 
@@ -507,7 +545,11 @@ async function runTestSuite() {
     const updatedLeadRecord = updatedLeads.find((l) => l.customer.phoneE164 === TEST_PHONE);
     assert.ok(updatedLeadRecord);
     const updatedGoal = extractFitnessGoal(updatedLeadRecord.enquirySessions[0]);
-    assert.equal(updatedGoal, "Strength & Powerlifting", "Fitness goal should reflect updated answer");
+    assert.equal(
+      updatedGoal,
+      "Strength & Powerlifting",
+      "Fitness goal should reflect updated answer"
+    );
     console.log("  ✔ Existing lead successfully updated without creating duplicate records.\n");
 
     // ------------------------------------------------------------------------
@@ -545,7 +587,9 @@ async function runTestSuite() {
     assert.equal(finalLead.status, "TRIAL_BOOKED");
     assert.ok(finalLead.trialRequests.length > 0, "Lead must have associated TrialRequest");
     assert.equal(finalLead.trialRequests[0].status, "PENDING");
-    console.log("  ✔ Free trial appointment properly booked and lead status escalated to TRIAL_BOOKED.\n");
+    console.log(
+      "  ✔ Free trial appointment properly booked and lead status escalated to TRIAL_BOOKED.\n"
+    );
 
     // ------------------------------------------------------------------------
     // Test 7: Diagnostics Stats & Activity Events Verification
@@ -560,7 +604,90 @@ async function runTestSuite() {
     assert.ok(stats.totalSuccess >= 1, "Total success count should be at least 1");
     assert.ok(stats.recentEvents.length > 0, "Recent events list should not be empty");
     assert.equal(stats.isConfigured, true, "isConfigured should be true");
-    console.log(`  ✔ Integration stats verified: Total=${stats.totalSubmissions}, Success=${stats.totalSuccess}, Skipped=${stats.totalSkipped}, Failed=${stats.totalFailed}\n`);
+    console.log(
+      `  ✔ Integration stats verified: Total=${stats.totalSubmissions}, Success=${stats.totalSuccess}, Skipped=${stats.totalSkipped}, Failed=${stats.totalFailed}\n`
+    );
+
+    // ------------------------------------------------------------------------
+    // Test 8: Preference sentence must NOT overwrite customer gender
+    // ------------------------------------------------------------------------
+    console.log(
+      "[Test 8] Preference message ('I prefer evenings') preserves existing customer gender..."
+    );
+    const initialGenderReq = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PREF_GENDER_PHONE,
+        message: "Hi",
+        subscriber: { custom_fields: { gender: "Female" } },
+      }),
+    });
+    assert.equal((await POST(initialGenderReq)).status, 200);
+
+    const prefSentenceReq = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: JSON.stringify({
+        phone: PREF_GENDER_PHONE,
+        message: "I prefer evenings",
+      }),
+    });
+    assert.equal((await POST(prefSentenceReq)).status, 200);
+
+    const preservedCustomer = await prisma.customer.findUnique({
+      where: {
+        gymId_phoneE164: { gymId: newLeadData.gymId, phoneE164: PREF_GENDER_PHONE },
+      },
+      select: { gender: true },
+    });
+    assert.equal(
+      preservedCustomer?.gender,
+      "FEMALE",
+      "Free-form preference sentence must not overwrite unverified FEMALE gender with PREFER_NOT_TO_SAY"
+    );
+    console.log("  ✔ Preference sentence preserved customer gender as FEMALE.\n");
+
+    // ------------------------------------------------------------------------
+    // Test 9: Reject oversized Unicode payloads (>512KB UTF-8 bytes) with 413
+    // ------------------------------------------------------------------------
+    console.log(
+      "[Test 9] Reject oversized multi-byte Unicode payload (>512KB UTF-8) with HTTP 413..."
+    );
+    const unicodeText = "中".repeat(200_000);
+    const oversizedUnicodeBody = JSON.stringify({
+      phone: PREF_GENDER_PHONE,
+      message: unicodeText,
+    });
+    assert.ok(
+      oversizedUnicodeBody.length < 512 * 1024,
+      "Test fixture must remain below 512K UTF-16 code units"
+    );
+    assert.ok(
+      Buffer.byteLength(oversizedUnicodeBody, "utf8") > 512 * 1024,
+      "Test fixture must exceed 512KB in UTF-8 bytes"
+    );
+    const oversizedReq = new NextRequest("http://localhost:3000/api/webhook/botsailor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BotSailor-Secret": TEST_SECRET,
+      },
+      body: oversizedUnicodeBody,
+    });
+    const oversizedRes = await POST(oversizedReq);
+    assert.equal(
+      oversizedRes.status,
+      413,
+      "Oversized multi-byte Unicode body exceeding 512KB UTF-8 bytes must return HTTP 413"
+    );
+    console.log("  ✔ Oversized multi-byte Unicode payload rejected cleanly with HTTP 413.\n");
 
     console.log("============================================================");
     console.log("  ✔ ALL BOTSAILOR WEBHOOK TESTS PASSED SUCCESSFULLY!        ");
@@ -575,4 +702,3 @@ runTestSuite().catch((err) => {
   console.error("Test suite failed:", err);
   process.exit(1);
 });
-

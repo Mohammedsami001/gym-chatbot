@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import "@/runtime/cache";
+import { findWhatsAppIntegrationByPhoneNumberId } from "@/repo/whatsapp-repo";
 import {
   getWhatsAppConfig,
   verifyMetaWebhookSignature,
@@ -12,8 +13,7 @@ import {
 import { processInboundMessage } from "@/lib/conversation";
 import { normalizePhoneE164 } from "@/lib/conversation/phone";
 import { invalidateGymCache } from "@/lib/gym-data";
-
-const MAX_BODY_BYTES = 512 * 1024; // 512KB payload ceiling
+import { MAX_WEBHOOK_BODY_BYTES, readBoundedUtf8Body } from "@/runtime/http/read-bounded-body";
 
 /**
  * GET /api/webhook/whatsapp
@@ -54,24 +54,12 @@ export async function GET(request: NextRequest) {
  * Inbound WhatsApp Event Notification Receiver
  */
 export async function POST(request: NextRequest) {
-  // 1. Enforce payload size limit
-  const contentLength = request.headers.get("content-length");
-  if (contentLength && parseInt(contentLength, 10) > MAX_BODY_BYTES) {
-    return NextResponse.json(
-      { error: "Payload too large" },
-      { status: 413 }
-    );
+  // 1. Enforce streaming UTF-8 byte ceiling & extract exact raw body for signature verification
+  const bodyRead = await readBoundedUtf8Body(request, MAX_WEBHOOK_BODY_BYTES);
+  if (!bodyRead.ok) {
+    return NextResponse.json({ error: bodyRead.error }, { status: bodyRead.status });
   }
-
-  // 2. Extract exact raw body for signature verification
-  const rawBody = await request.text();
-
-  if (rawBody.length > MAX_BODY_BYTES) {
-    return NextResponse.json(
-      { error: "Payload too large" },
-      { status: 413 }
-    );
-  }
+  const rawBody = bodyRead.rawText;
 
   // 3. Security: Verify Meta X-Hub-Signature-256 HMAC SHA-256
   const signatureHeader = request.headers.get("x-hub-signature-256");
@@ -92,10 +80,7 @@ export async function POST(request: NextRequest) {
   try {
     payload = JSON.parse(rawBody) as WhatsAppWebhookPayload;
   } catch {
-    return NextResponse.json(
-      { error: "Bad Request: Malformed JSON payload" },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Bad Request: Malformed JSON payload" }, { status: 400 });
   }
 
   // Check object type
@@ -142,10 +127,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Tenant Resolution: Look up active WhatsAppIntegration by phone_number_id
-        const integration = await prisma.whatsAppIntegration.findUnique({
-          where: { phoneNumberId: receivingPhoneNumberId },
-          include: { gym: true },
-        });
+        const integration = await findWhatsAppIntegrationByPhoneNumberId(receivingPhoneNumberId);
 
         // Unknown or disabled integration: safely ignore
         if (!integration || !integration.isActive || integration.gym.status !== "ACTIVE") {
@@ -163,9 +145,7 @@ export async function POST(request: NextRequest) {
 
             // Handle unsupported media attachments with a helpful text reply
             if (parsedContent.isUnsupportedMedia) {
-              const fallbackText = getUnsupportedMediaFallbackText(
-                parsedContent.mediaType
-              );
+              const fallbackText = getUnsupportedMediaFallbackText(parsedContent.mediaType);
               await sendOutboundWhatsAppMessages({
                 integration,
                 recipientPhoneE164: senderPhone,

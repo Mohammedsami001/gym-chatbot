@@ -40,10 +40,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+/.harness-logs
 
-# reports
+# reports & generated doc exports
 *REPORT.md
+docs/*.pdf
+docs/*.html
 
 /src/generated/prisma
-/docs/
-docs/

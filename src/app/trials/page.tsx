@@ -5,8 +5,9 @@ import {
   listTrialRequestsForGym,
   getTrialMetricsForGym,
   getSidebarMetricsForGym,
-} from "@/lib/gym-data";
-import { requirePageAuth } from "@/lib/auth";
+} from "@/runtime/gym-queries";
+import { requirePageAuth } from "@/runtime/auth";
+import { formatDateTime } from "@/lib/ui-formatters";
 import { DashboardShell } from "@/components/dashboard";
 import { TrialsTable, type SerializedTrialRequest } from "./TrialsTable";
 import TrialsLoading from "./loading";
@@ -20,20 +21,6 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-
-function formatDateTime(date: Date) {
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
-  } catch {
-    return date.toISOString();
-  }
-}
 
 function MetricCard({
   label,
