@@ -1,8 +1,8 @@
 # Performance & Caching Guidelines
 
 ## Caching Architecture
-GymFlow layers two caching mechanisms in `src/lib/gym-data.ts` and `src/lib/cache/tenant-cache.ts`:
-1. **Per-Request Memoization (`react` `cache`)**: Deduplicates repeated data loader calls (`getCurrentGym`, `getDashboardOverviewData`, `listLeadsForGym`, `getSidebarMetricsForGym`, `getGymSettingsData`) within a single RSC render pass.
+GymFlow layers two caching mechanisms across `src/runtime/gym-queries.ts`, `src/lib/gym-data.ts`, `src/runtime/cache.ts`, and `src/lib/cache/tenant-cache.ts`:
+1. **Per-Request Memoization (`react` `cache`)**: Deduplicates repeated data loader calls (`getCurrentGym`, `getDashboardOverviewData`, `listLeadsForGym`, `getSidebarMetricsForGym`, `getGymSettingsData`) within a single RSC render pass (`src/runtime/gym-queries.ts`).
 2. **In-Memory Generational Tenant Cache (`getOrSetTenantCache`)**:
    - Keys strictly prefixed as `tenant:<gymId>:<subKey>`.
    - Default TTLs: `30,000ms` (leads, dashboard metrics, trials) and `60,000ms` (plans, settings bundle).
@@ -17,4 +17,4 @@ Because `store.entries` lives in Node process memory (`globalThis.__gymflow_tena
 - Always maintain composite `gymId` indexes (`[gymId, status, updatedAt]`, `[gymId, createdAt]`, `[gymId, status, requestedFor]`) when introducing new list filters (`prisma/schema.prisma`).
 - Prefer narrow `select`/`include` projections over unbounded relation trees (`listLeadsForGym` bounds `activities` to `10`, `enquirySessions` to `1`, `trialRequests` to `1`).
 - Execute independent dashboard queries concurrently via `Promise.all(...)` (`src/app/page.tsx`, `plans/page.tsx`, `trials/page.tsx`).
-- Avoid synchronous database writes inside GET/SSR renders (eliminate on-read sync in `findLeadForGym()` and `ensureDraftExistsForGym()` in Stage 2B).
+- Never execute synchronous database writes inside GET/SSR renders (`findLeadForGym()` and `getChatbotSetupStateForGym()` are pure read paths; explicit sync runs via `scripts/backfill-activity-sync.ts`).

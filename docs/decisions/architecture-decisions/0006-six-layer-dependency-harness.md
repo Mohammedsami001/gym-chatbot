@@ -1,8 +1,8 @@
 # ADR-0006: Six-Layer One-Way Dependency Harness for GymFlow
 
-* **Status:** Proposed *(Stage 1 of Full Codebase Harness Engineering Initiative — Enforced in Stage 2)*
+* **Status:** Accepted *(Proposed in Stage 1; Mechanically Enforced across 0 Allowlist Exceptions in Stage 2B & Maintained in Stage 4)*
 * **Date:** 2026-11-10
-* **Related Implementation:** [`docs/architecture/dependency-rules.md`](../../architecture/dependency-rules.md), ESLint boundary rules (Stage 2A), `scripts/engineering/architecture-check.ts` (Stage 2A)
+* **Related Implementation:** [`docs/architecture/dependency-rules.md`](../../architecture/dependency-rules.md), ESLint boundary rules ([`eslint.config.mjs`](../../../eslint.config.mjs)), [`scripts/engineering/architecture-check.ts`](../../../scripts/engineering/architecture-check.ts)
 
 ## Context & Problem
 During rapid AI-assisted feature development (PRs #1–#16), `src/lib/` grew organically without automated structural guardrails. Stage 0 audit observed:

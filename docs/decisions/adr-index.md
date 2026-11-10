@@ -9,7 +9,7 @@
 | [0003](./architecture-decisions/0003-dual-whatsapp-channel-architecture.md) | Dual WhatsApp Channel Architecture (BotSailor + Meta Cloud API) | Accepted | 2026-11-06 (Rec. 2026-11-10) | **Reconstructed** from `src/app/api/webhook/`, `git log`, PRs #1–#16 |
 | [0004](./architecture-decisions/0004-database-sessions-and-scrypt-auth.md) | Database-Backed Sessions with Scrypt & Per-Account Lockout | Accepted | 2026-10-24 (Rec. 2026-11-10) | **Reconstructed** from `prisma/migrations/20261024*`, `src/lib/auth/*` |
 | [0005](./architecture-decisions/0005-in-memory-generational-tenant-cache.md) | In-Memory Generational Tenant Cache with Promise Coalescing | Accepted | 2026-11-01 (Rec. 2026-11-10) | **Reconstructed** from `src/lib/cache/tenant-cache.ts`, `src/lib/gym-data.ts` |
-| [0006](./architecture-decisions/0006-six-layer-dependency-harness.md) | Six-Layer One-Way Dependency Harness for GymFlow | Proposed | 2026-11-10 | **New Decision** (Stage 1 Harness Initiative) |
+| [0006](./architecture-decisions/0006-six-layer-dependency-harness.md) | Six-Layer One-Way Dependency Harness for GymFlow | Accepted | 2026-11-10 | **New Decision** (Stage 1 Proposed; Enforced in Stage 2B) |
 
 ## Creating New ADRs
 1. Increment the numeric prefix (`0007-<slug>.md`).

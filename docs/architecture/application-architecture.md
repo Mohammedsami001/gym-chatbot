@@ -1,23 +1,22 @@
 # Application Architecture
 
-GymFlow runs on Next.js 16 App Router (`cacheComponents: true`, `partialPrefetching: true`, Turbopack) with TypeScript 5 and React 19.
+GymFlow runs on Next.js 16.4 App Router (`cacheComponents: true`, `partialPrefetching: true`, Turbopack) with TypeScript 5 and React 19, organized cleanly across the six-layer dependency hierarchy (`Types -> Config -> Repo -> Service -> Runtime -> UI`).
 
 ## Repository Layout
 
-| Directory | Responsibility | Notes / Audit Findings |
+| Directory | Layer(s) | Responsibility |
 | :--- | :--- | :--- |
-| `src/app/` | Routes, Server Actions (`actions.ts`), API route handlers (`api/webhook/`), Client Components (`*Table.tsx`, `*Manager.tsx`) | Contains redirected routes (`/leads` -> `/clients`, `/simulator` -> `/preview`); `/preview` imports `@/app/simulator/actions`. |
-| `src/proxy.ts` | Next.js 16 edge proxy checking `gymflow_session` cookie presence on protected prefixes | Excludes `/api/webhook/*`; actual DB auth validation runs in `requirePageAuth`/`requireActionAuth`. |
-| `src/components/` | Shadcn/Radix UI primitives (`ui/`), `DashboardShell`, `AppSidebar`, `NavUser` | Legacy `dashboard/Sidebar.tsx`, `team-switcher.tsx`, `nav-main.tsx`, `nav-projects.tsx` are unused dead scaffolding slated for Stage 2 removal. |
-| `src/lib/auth/` | Scrypt hashing (`password.ts`), DB sessions (`session.ts`), lockout (`rate-limit.ts`), cookies (`cookies.ts`), guards (`guards.ts`) | `cookies.ts` wraps `next/headers`; `guards.ts` wraps `react.cache` and `next/navigation`. |
-| `src/lib/cache/` | Generational in-memory multi-tenant cache (`tenant-cache.ts`) | Couples `revalidateTag` (`next/cache`) with process-local `Map`. |
-| `src/lib/botsailor/` | Webhook payload parser & ingestion (`service.ts`), timeline matcher (`activity-matcher.ts`), payload types (`types.ts`) | `service.ts` is currently `2,984` lines (scheduled for Stage 4 decomposition). |
-| `src/lib/conversation/` | Provider-agnostic WhatsApp state machine (`engine.ts`, `question-flow.ts`, `intent-handler.ts`, `session-manager.ts`, `answer-store.ts`, `customer-lead.ts`, `trial-service.ts`, `recommendations.ts`, `idempotency.ts`, `phone.ts`, `types.ts`) | Clean modular design; some helpers (`phone.ts`, `question-flow.ts`, `session-manager.ts`) are reused by BotSailor, while `parseGender` / `trial-service` overlap with `botsailor/`. |
-| `src/lib/whatsapp/` | Meta Graph API config (`config.ts`), AES-256-GCM & HMAC-SHA256 (`crypto.ts`), HTTP dispatcher (`adapter.ts`), transactional outbox (`outbound.ts`), payload builders (`payloads.ts`), types (`types.ts`) | Configured for Graph API `v22.0`. |
-| `src/lib/*-mutations.ts`, `gym-data.ts`, `chatbot-config.ts`, `chatbot-schema.ts` | Read loaders, mutation workflows, questionnaire validation, priority/status styles (`priority.ts`, `lead-status.ts`) | `findLeadForGym()` and `ensureDraftExistsForGym()` currently perform writes on GET/render paths (scheduled for Stage 2B decoupling). |
-| `prisma/` | PostgreSQL schema (`schema.prisma`), SQL migrations (`migrations/`), local demo seed (`seed.ts`) | Generated Prisma Client outputs to `src/generated/prisma` (gitignored). |
-| `scripts/` | DB safety guard (`test-db-safety.ts`), owner provisioning (`provision-gym-login.ts`), 20 `test-*.ts` verification scripts | 15 legacy test scripts still omit `ensureSafeTestDatabase()` (scheduled for Stage 3). |
+| `src/types/` | Types | Shared framework-free TypeScript domain interfaces and literal unions (`LeadStatus`, `Priority`, `SerializedPlan`). |
+| `src/config/` | Config | Typed environment accessors (`env.ts`) and pure locale/currency formatters (`locale.ts`). |
+| `src/repo/` & `src/lib/prisma.ts` | Repo | Lazy `Proxy`-initialized Prisma 7 singleton (`DATABASE_URL`-keyed) and WhatsApp webhook persistence adapter (`whatsapp-repo.ts`). |
+| `src/service/botsailor/`, `src/service/` | Service | Decomposed BotSailor ingestion pipeline (`14` focused `<410`-line modules), canonical field parsers (`customer-fields.ts`), profile precedence resolver (`profile-resolver.ts`), and provider registry. |
+| `src/lib/` | Service / Legacy | Core domain services (`gym-data.ts`, `*-mutations.ts`, `chatbot-config.ts`, `conversation/`, `whatsapp/`, `auth/{password,session,rate-limit,ownership}.ts`), plus compatibility barrels (`botsailor/service.ts`, `ui-formatters.ts`). |
+| `src/runtime/` & `src/proxy.ts` | Runtime | Cookie wrappers (`cookies.ts`), SSR/action auth guards (`guards.ts`), Next.js cache bridge (`cache.ts`), cached dashboard queries (`gym-queries.ts`), and edge proxy session check. |
+| `src/app/` & `src/components/` | UI / Runtime | App Router RSC pages (`page.tsx`), Server Actions (`actions.ts`), webhook handlers (`api/webhook/`), Client Components (`*Table.tsx`, `*Manager.tsx`, colocated `_components/`), and Radix/Tailwind UI primitives (`src/components/ui/*`). |
+| `prisma/` | Schema | PostgreSQL schema (`schema.prisma`), SQL migrations (`migrations/`), and isolated local seed (`seed.ts`). |
+| `scripts/` & `scripts/engineering/` | Ops / Harness | `20` DB-safety-guarded integration scripts, offline `unit-tests.ts`, `backfill-activity-sync.ts`, and composed harness checks (`health-check.ts`, `pr-readiness.ts`, `architecture-check.ts`, `code-health.ts`, `docs-check.ts`, `db-safety-check.ts`, `test-summary.ts`). |
 
 ## Cross-Cutting Mechanisms
-- **Tenant Resolution**: Dashboard pages/actions obtain `gym.id` via `requirePageAuth()` or `requireActionAuth()` (`src/lib/auth/guards.ts`). Webhooks resolve `gymId` via `WhatsAppIntegration.phoneNumberId` (Meta) or `resolveGym()` + shared/tenant webhook secret (BotSailor).
-- **Cache Invalidations**: Mutating operations call `invalidateGymCache(gymId)` (`src/lib/gym-data.ts`), which bumps the tenant generation in `tenant-cache.ts`, deletes matching cached entries, and calls Next.js `revalidateTag`. Server Actions also invoke `revalidatePath(...)` for affected UI routes.
+- **Tenant Resolution**: Dashboard pages/actions obtain `gym.id` via `requirePageAuth()` or `requireActionAuth()` (`src/runtime/auth/guards.ts`). Webhooks resolve `gymId` via `WhatsAppIntegration.phoneNumberId` (Meta) or `resolveGym()` + shared/tenant webhook secret (`src/service/botsailor/tenant-resolver.ts`).
+- **Cache Invalidations**: Mutating operations call `invalidateGymCache(gymId)` (`src/runtime/cache.ts` / `src/lib/cache/tenant-cache.ts`), bumping tenant generation, clearing matching entries, and calling `revalidateTag`. Server Actions also invoke `revalidatePath(...)` for affected UI routes.
+- **Read-Path Purity**: Dashboard GET renders and RSC loaders (`findLeadForGym`, `getChatbotSetupStateForGym`) perform zero database mutations; explicit activity sync reconciliation runs via [`scripts/backfill-activity-sync.ts`](../../scripts/backfill-activity-sync.ts).

@@ -13,10 +13,10 @@ When modifying any module below, update its paired doc in the same PR:
 - New env variable or secret $\to$ [`.env.example`](../../.env.example) & [`environment-variables.md`](../operations/environment-variables.md)
 - Webhook payload/auth changes $\to$ [`botsailor-integration.md`](../integrations/botsailor-integration.md) or [`whatsapp-webhooks.md`](../integrations/whatsapp-webhooks.md)
 - Layer or architecture decisions $\to$ [`dependency-rules.md`](../architecture/dependency-rules.md) + new ADR in `docs/decisions/architecture-decisions/`
-- Stage 4 `scripts/engineering/docs-check.ts` automates verification of internal links, env var parity, and ADR index completeness.
+- [`scripts/engineering/docs-check.ts`](../../scripts/engineering/docs-check.ts) (`npm run docs-check`) automates verification of internal links, `AGENTS.md` size/markers, `feature_list.json` integrity, and `.env.example` parity.
 
 ## Antigravity Environment Capabilities & Prompt Stability Constraints
 Inspected directly against Antigravity's customization system (`agy-customizations`):
 - **Supported**: Hierarchical `AGENTS.md` / `.agents/rules/*.md` (`always_on` vs `model_decision`), on-demand `.agents/skills/<name>/SKILL.md` progressive disclosure, lazy MCP tool schema loading, and specialized subagents.
 - **Unsupported Platform Internals**: Repository configs cannot control LLM API `cache_control` prefix breakpoints directly or dynamically unload Antigravity's built-in core tools mid-session.
-- **Practical Alternative (Part 3 & Part 4 Design)**: Keep root `AGENTS.md` and `always_on` rules compact, static, and stable across turns; offload detailed runbooks cleanly to `docs/` and task-specific `.agents/skills/` (Stage 5) loaded only on demand; place volatile task context at the end of user prompts.
+- **Practical Alternative (Part 3 & Part 4 Design)**: Keep root `AGENTS.md` and `always_on` rules compact, static, and stable across turns; offload detailed runbooks cleanly to `docs/` and task-specific `.agents/skills/` loaded only on demand ([`agent-tooling.md`](../engineering/agent-tooling.md)); place volatile task context at the end of user prompts.

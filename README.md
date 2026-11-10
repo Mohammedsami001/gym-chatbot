@@ -34,9 +34,10 @@ GymFlow is a multi-tenant SaaS dashboard and automated WhatsApp intake platform 
    ```
 
 ## Key Commands
+- `npm run health` — Fast workspace check (architecture, DB safety, `tsc`, `eslint`, Prisma validate, offline unit tests)
+- `npm run pr-check` — Full 11-gate PR readiness gate (`format:check`, `test:arch`, `code-health`, `docs-check`, `test:db-safety`, `typecheck`, `lint`, `prisma validate`, `test:unit`, `npm audit --omit=dev`, `npm run build`)
+- `npm run code-health` & `npm run docs-check` — Continuous entropy, dead-code, link, and `.env.example` consistency checks
 - `npm run build` — Generate Prisma client and create production build (`prisma generate && next build`)
-- `npm run lint` — Run ESLint
-- `npx tsc --noEmit` — Run TypeScript type check
 - `npx prisma validate --config=prisma7.config.ts` — Validate schema
 
 ## Database Safety

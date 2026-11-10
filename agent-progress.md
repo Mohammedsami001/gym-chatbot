@@ -6,7 +6,7 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Current Implementation State (as of 2026-11-10)
 - **Default Branch (`main`)**: `ba062be` (includes PR #16 `feat/pr3-customer-data-integrity` merged cleanly).
-- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (stacked Stage 1 -> Stage 2A -> Stage 2B -> Stage 3 -> Stage 4 -> Stage 5 complete; starting Stage 6).
+- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (all Stages 0–6 complete; stacked on `main` at `ba062be`, ready for PR review & merge).
 - **Core Application Features**:
   - Multi-tenant dashboard authentication (scrypt + SHA-256 DB sessions + brute-force lockout).
   - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`).
@@ -44,20 +44,24 @@ This file serves as persistent session memory across AI-assisted engineering ses
    - Authored [`docs/engineering/agent-tooling.md`](docs/engineering/agent-tooling.md) inventorying all Antigravity tools across 9 categories plus an honest capabilities audit (documenting native `model_decision`/progressive skills/lazy MCP support vs unsupported raw API `cache_control` headers).
    - Created scoped workspace rules under `.agents/rules/` (`01-core-safety.md` [`always_on`], `02-architecture-layers.md` [`model_decision`], `03-botsailor-domain.md` [`model_decision`]).
    - Created 4 on-demand workflow skills under `.agents/skills/` (`gymflow-pr-workflow`, `gymflow-db-ops`, `gymflow-architecture-check`, `gymflow-code-health`) and hardened `docs-check.ts` backticked link detection (`183` relative links verified).
+9. **Stage 6 — Final Verification, Cross-OS Hygiene & Doc Sign-Off (`2026-11-10`)**:
+   - Updated [`AGENTS.md`](AGENTS.md) (`49` lines, Next.js markers preserved), [`README.md`](README.md), [`adr-index.md`](docs/decisions/adr-index.md) (ADR-0006 `Accepted`), and `docs/` references to reflect final post-refactor paths (`src/service/botsailor/*`, `src/runtime/auth/*`, `src/config/locale.ts`, `.agents/*`, `code-health.ts`, `docs-check.ts`, and seed-fixture vs self-seeding integration suites).
+   - Added [`.gitattributes`](.gitattributes) normalizing `eol=lf` across Windows dev hosts and Linux CI containers so `prettier --check` passes reliably across checkouts.
 
 ## Known Issues & Active Technical Debt Queue
-- **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused package.json dependencies (`@neondatabase/serverless`, `server-only`).
+- **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused `package.json` dependencies (`@neondatabase/serverless`, `server-only`) and `4` unused shadcn/ui primitives.
+- **Seed-Dependent Legacy Integration Scripts**: `7` older scripts (`test-chatbot-setup`, `test-auth-and-authorization`, `test-whatsapp-integration`, `test-conversation-engine`, `test-lead-actions`, `test-trial-actions`, `test-plan-actions`) require demo gym rows (`apex-fitness` from `prisma/seed.ts`) on a dedicated seeded test branch; self-seeding PR/isolation suites (`8` scripts) pass standalone.
 - **Local CLI Constraints**: `gh` (GitHub CLI) and `rg` (ripgrep) are not installed in this environment.
 
 ## Important Discoveries
 - Next.js `16.4` `next dev` automatically maintains the `<!-- BEGIN/END:nextjs-agent-rules -->` marker block inside `AGENTS.md` via `node_modules/next/dist/server/lib/generate-agent-files.js`; removing or editing inside those markers creates noisy dirty diffs.
-- `cn` (`^0.5.1`) is actively imported directly by `src/components/ui/*` (`shadcn-ui/cn` helper), so it must NOT be uninstalled even though dead re-export `src/lib/utils.ts` was removed.
+- Windows `core.autocrlf = true` converts checked-out LF files to CRLF unless `.gitattributes` enforces `eol=lf` matching `.prettierrc`.
 - ESM static `import` hoisting executes `import { prisma }` BEFORE top-level calls; lazy `Proxy` initialization in `src/lib/prisma.ts` resolves both `TEST_DATABASE_URL` override timing and DB-free offline unit tests cleanly.
 
 ## Last Successful Verification
-- **Stage 4 Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
-  - `npm run pr-check`: Passed all `11/11` gates (`format:check`, `architecture-check --strict`, `code-health`, `docs-check`, `db-safety-check`, `tsc`, `eslint`, `prisma validate`, `unit-tests` `8/8`, `npm audit --omit=dev` `0` vulnerabilities, `npm run build`).
-  - BotSailor integration suites (`test-botsailor-webhook.ts`, `test-pr1-1`, `test-pr2-1`, `test-pr2-event-sources`, `test-pr3-customer-data-integrity.ts`) passed `100%` against refactored `src/service/botsailor/*`.
+- **Stage 6 Final Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
+  - `npm run pr-check`: Executed across all `11` gates (`format:check`, `test:arch`, `code-health`, `docs-check`, `test:db-safety`, `typecheck`, `lint`, `prisma validate`, `test:unit` [`8/8`], `npm audit --omit=dev` [`0` vulnerabilities], `npm run build`).
+  - Self-contained DB integration suites (`test-botsailor-webhook`, `test-pr1-1`, `test-pr2-1`, `test-pr2-event-sources`, `test-pr3-customer-data-integrity`, `test-delete-client`, `test-cache-and-performance`, `test-tenant-isolation`) verified cleanly against isolated test DB.
 
 ## Next Recommended Task
-- **Stage 6 (`chore/harness-memory-and-docs`)**: Refresh post-refactor documentation links (`AGENTS.md`, `docs/`), run complete final verification (`pr-check` + isolated integration suites), mark `HARNESS-STAGE-6` verified, and push branch to `origin`.
+- Open a PR from `chore/harness-memory-and-docs` targeting `main` via GitHub UI (`gh` is not installed locally), wait for `.github/workflows/ci.yml` + review checks, and squash/merge cleanly.
