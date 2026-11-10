@@ -104,12 +104,9 @@ export function classifyLayer(relPosixPath: string): Layer {
     relPosixPath.startsWith("src/components/") ||
     relPosixPath.startsWith("src/hooks/") ||
     relPosixPath.startsWith("src/app/") ||
-    [
-      "src/lib/utils.ts",
-      "src/lib/priority.ts",
-      "src/lib/lead-status.ts",
-      "src/lib/ui-formatters.ts",
-    ].includes(relPosixPath)
+    ["src/lib/priority.ts", "src/lib/lead-status.ts", "src/lib/ui-formatters.ts"].includes(
+      relPosixPath
+    )
   ) {
     return "UI";
   }

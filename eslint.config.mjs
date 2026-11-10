@@ -102,6 +102,7 @@ const eslintConfig = defineConfig([
       "src/app/**/*Client.tsx",
       "src/app/**/*Table.tsx",
       "src/app/**/*Manager.tsx",
+      "src/app/**/_components/**/*.{ts,tsx}",
       "src/app/login/LoginForm.tsx",
     ],
     rules: {

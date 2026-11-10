@@ -1,33 +1,10 @@
 import { prisma } from "./prisma";
 import { Prisma, type MembershipPlan } from "@/generated/prisma/client";
 import { parsePlanFeatures } from "./gym-data";
+import { formatCurrency, formatDate } from "@/config/locale";
 import type { SerializedPlan } from "@/types";
 
 export type { SerializedPlan };
-
-export function formatCurrency(amount: number, currency = "INR") {
-  try {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 0,
-    }).format(amount);
-  } catch {
-    return `${currency} ${amount}`;
-  }
-}
-
-export function formatDate(date: Date) {
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }).format(date);
-  } catch {
-    return date.toISOString().split("T")[0];
-  }
-}
 
 export function serializePlan(plan: MembershipPlan): SerializedPlan {
   const priceNum = Number(plan.price);
@@ -154,10 +131,7 @@ export async function createMembershipPlanInDb(
     };
   }
 
-  const { days, defaultLabel } = calculateDurationDays(
-    durationVal,
-    input.durationUnit || "months"
-  );
+  const { days, defaultLabel } = calculateDurationDays(durationVal, input.durationUnit || "months");
   const finalDurationLabel = input.durationLabel?.trim() || defaultLabel;
 
   // Validate Price
@@ -193,12 +167,8 @@ export async function createMembershipPlanInDb(
   }
 
   // Clean facilities & benefits arrays
-  const cleanFacilities = (input.facilities || [])
-    .map((f) => f.trim())
-    .filter(Boolean);
-  const cleanBenefits = (input.benefits || [])
-    .map((b) => b.trim())
-    .filter(Boolean);
+  const cleanFacilities = (input.facilities || []).map((f) => f.trim()).filter(Boolean);
+  const cleanBenefits = (input.benefits || []).map((b) => b.trim()).filter(Boolean);
 
   const structuredFeatures: Prisma.InputJsonObject = {
     facilities: cleanFacilities,
@@ -374,22 +344,17 @@ export async function updateMembershipPlanInDb(
   }
 
   const description =
-    input.description !== undefined
-      ? input.description?.trim() || null
-      : existingPlan.description;
+    input.description !== undefined ? input.description?.trim() || null : existingPlan.description;
 
   const trialOffer =
-    input.trialOffer !== undefined
-      ? input.trialOffer?.trim() || null
-      : existingPlan.trialOffer;
+    input.trialOffer !== undefined ? input.trialOffer?.trim() || null : existingPlan.trialOffer;
 
   const currency =
     input.currency !== undefined
       ? (input.currency.trim() || "INR").toUpperCase()
       : existingPlan.currency;
 
-  const isActive =
-    input.isActive !== undefined ? Boolean(input.isActive) : existingPlan.isActive;
+  const isActive = input.isActive !== undefined ? Boolean(input.isActive) : existingPlan.isActive;
 
   const nextVersion = existingPlan.version + 1;
 

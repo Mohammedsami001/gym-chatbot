@@ -81,7 +81,8 @@ export async function publishQuestionnaireAction(): Promise<ChatbotSetupActionRe
       published: result.published,
     };
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : "Failed to publish questionnaire version.";
+    const errorMsg =
+      err instanceof Error ? err.message : "Failed to publish questionnaire version.";
     return {
       success: false,
       error: errorMsg,

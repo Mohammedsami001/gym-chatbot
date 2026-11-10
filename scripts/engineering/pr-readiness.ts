@@ -3,27 +3,24 @@ import { runStepsWithSummary } from "./health-check";
 function main() {
   const steps = [
     {
-      label: "Format check (engineering/rules/types/config)",
-      cmd: "npx",
-      args: [
-        "prettier",
-        "--check",
-        "eslint.config.mjs",
-        "scripts/unit-tests.ts",
-        "scripts/backfill-activity-sync.ts",
-        "scripts/engineering/*.ts",
-        "src/types/*.ts",
-        "src/config/*.ts",
-        "src/repo/*.ts",
-        "src/service/**/*.ts",
-        "src/runtime/**/*.ts",
-        "src/lib/ui-formatters.ts",
-      ],
+      label: "Format check (engineering/rules/types/config/UI splits)",
+      cmd: "npm",
+      args: ["run", "format:check"],
     },
     {
       label: "Architecture boundaries (--strict)",
       cmd: "npx",
       args: ["tsx", "scripts/engineering/architecture-check.ts", "--strict", "--quiet-allowlist"],
+    },
+    {
+      label: "Code health & entropy check",
+      cmd: "npx",
+      args: ["tsx", "scripts/engineering/code-health.ts"],
+    },
+    {
+      label: "Docs & env consistency check",
+      cmd: "npx",
+      args: ["tsx", "scripts/engineering/docs-check.ts"],
     },
     {
       label: "Test DB safety audit",

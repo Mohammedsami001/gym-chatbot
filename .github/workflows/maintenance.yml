@@ -1,0 +1,48 @@
+name: Weekly Maintenance & Entropy Check
+
+on:
+  schedule:
+    # Weekly every Sunday at 03:00 UTC
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: maintenance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  entropy-audit:
+    name: Code Health, Docs & Dependency Audit
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "postgresql://ci:ci@localhost:5432/gymflow_ci?sslmode=disable"
+      DIRECT_URL: "postgresql://ci:ci@localhost:5432/gymflow_ci?sslmode=disable"
+      SESSION_SECRET: "ci-placeholder-session-secret-not-for-production-use"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies (skip scripts until env set)
+        run: npm ci --ignore-scripts
+
+      - name: Generate Prisma Client
+        run: npx prisma generate --config=prisma7.config.ts
+
+      - name: Repository health check
+        run: npm run health
+
+      - name: Code health & entropy check
+        run: npm run code-health
+
+      - name: Documentation & feature ledger check
+        run: npm run docs-check
+
+      - name: Production dependency security audit
+        run: npm audit --omit=dev

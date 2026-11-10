@@ -62,7 +62,8 @@ async function ClientsContent() {
       status: lead.status as SerializedClient["status"],
       calculatedPriority: lead.calculatedPriority as SerializedClient["calculatedPriority"],
       priorityOverride: lead.priorityOverride as SerializedClient["priorityOverride"],
-      effectivePriority: (lead.priorityOverride || lead.calculatedPriority) as SerializedClient["effectivePriority"],
+      effectivePriority: (lead.priorityOverride ||
+        lead.calculatedPriority) as SerializedClient["effectivePriority"],
       createdAt: toSafeISOString(lead.createdAt),
       formattedCreatedAt: formatDate(lead.createdAt),
       updatedAt: toSafeISOString(lead.updatedAt),
@@ -89,18 +90,15 @@ async function ClientsContent() {
   }));
 
   return (
-    <DashboardShell
-      gym={gym}
-      userEmail={account?.email}
-    >
+    <DashboardShell gym={gym} userEmail={account?.email}>
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-zinc-950 sm:text-2xl">
             Clients & Enquiries
           </h1>
           <p className="mt-1 text-xs text-zinc-500 max-w-2xl">
-            View customer details, submitted questionnaire answers, appointment requests,
-            and lead pipeline statuses collected via your WhatsApp chatbot.
+            View customer details, submitted questionnaire answers, appointment requests, and lead
+            pipeline statuses collected via your WhatsApp chatbot.
           </p>
         </div>
 
@@ -139,4 +137,3 @@ export default function ClientsPage() {
     </Suspense>
   );
 }
-

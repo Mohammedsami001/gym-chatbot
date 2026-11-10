@@ -45,9 +45,7 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
       >
         <div className="flex min-h-[400px] items-center justify-center p-6">
           <div className="max-w-md rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-xs">
-            <h1 className="text-lg font-bold text-zinc-900">
-              Lead not found
-            </h1>
+            <h1 className="text-lg font-bold text-zinc-900">Lead not found</h1>
             <p className="mt-2 text-sm text-zinc-600">
               The requested lead does not exist in this gym workspace or access was restricted.
             </p>
@@ -152,11 +150,7 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
       activeLeadsCount={sidebarMetrics.activeLeadsCount}
       isWhatsAppConnected={sidebarMetrics.isWhatsAppConnected}
     >
-      <LeadDetailClient
-        lead={serializedLead}
-        activePlans={serializedPlans}
-        gymName={gym.name}
-      />
+      <LeadDetailClient lead={serializedLead} activePlans={serializedPlans} gymName={gym.name} />
     </DashboardShell>
   );
 }

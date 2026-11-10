@@ -1,10 +1,7 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { requirePageAuth } from "@/runtime/auth";
-import {
-  getChatbotSetupStateForGym,
-  listQuestionnaireVersionsForGym,
-} from "@/lib/chatbot-config";
+import { getChatbotSetupStateForGym, listQuestionnaireVersionsForGym } from "@/lib/chatbot-config";
 import { getSidebarMetricsForGym } from "@/runtime/gym-queries";
 import { DashboardShell } from "@/components/dashboard";
 import { ChatbotSetupManager } from "./ChatbotSetupManager";

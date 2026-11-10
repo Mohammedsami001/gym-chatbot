@@ -6,7 +6,7 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Current Implementation State (as of 2026-11-10)
 - **Default Branch (`main`)**: `ba062be` (includes PR #16 `feat/pr3-customer-data-integrity` merged cleanly).
-- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (stacked Stage 1 -> Stage 2A -> Stage 2B -> Stage 3 complete; starting Stage 4).
+- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (stacked Stage 1 -> Stage 2A -> Stage 2B -> Stage 3 -> Stage 4 complete; starting Stage 5).
 - **Core Application Features**:
   - Multi-tenant dashboard authentication (scrypt + SHA-256 DB sessions + brute-force lockout).
   - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`).
@@ -35,19 +35,25 @@ This file serves as persistent session memory across AI-assisted engineering ses
    - Created zero-DB `scripts/unit-tests.ts` (`8` test suites) and composed workflows `scripts/engineering/{health-check,test-summary,pr-readiness}.ts` saving detailed logs to `.harness-logs/` (git-ignored).
    - Updated `package.json` (`typecheck`, `format:check`, `test:unit`, `test:arch`, `test:db-safety`, `test:summary`, `test:integration`, `health`, `pr-check`) and added `.github/workflows/ci.yml`.
 
+7. **Stage 4 — Monolith Decomposition & Continuous Entropy Management (`2026-11-10`)**:
+   - Decomposed `src/lib/botsailor/service.ts` into 14 focused modules under `src/service/botsailor/` (`40`-line re-export barrel preserved at `src/lib/botsailor/service.ts`).
+   - Split oversized UI Client Components (`ChatbotSetupManager.tsx`, `ClientsTable.tsx`, `PlansManager.tsx`, `LeadDetailClient.tsx`) into colocated `_components/` modules while extending ESLint `gymflow/ui-client-clean-boundaries` across `src/app/**/_components/**`.
+   - Consolidated locale/currency formatting into `src/config/locale.ts` (eliminating duplicate `formatCurrency`/`formatDate` in `src/lib/plan-mutations.ts`) and removed dead `src/components/SignOutButton.tsx` and `src/lib/utils.ts`.
+   - Added `scripts/engineering/{code-health,docs-check}.ts`, integrated both into `npm run pr-check` (11 gates), and created `.github/workflows/maintenance.yml`.
+
 ## Known Issues & Active Technical Debt Queue
-- **Monolith Decomposition & Oversized UI Components**: `src/lib/botsailor/service.ts` (`~2,980` lines) and oversized UI Client Components (`ChatbotSetupManager.tsx`, `ClientsTable.tsx`, `PlansManager.tsx`, `LeadDetailClient.tsx`) remain (`Stage 4` target).
+- **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused package.json dependencies (`@neondatabase/serverless`, `server-only`).
 - **Local CLI Constraints**: `gh` (GitHub CLI) and `rg` (ripgrep) are not installed in this environment.
 
 ## Important Discoveries
 - Next.js `16.4` `next dev` automatically maintains the `<!-- BEGIN/END:nextjs-agent-rules -->` marker block inside `AGENTS.md` via `node_modules/next/dist/server/lib/generate-agent-files.js`; removing or editing inside those markers creates noisy dirty diffs.
-- `cn` (`^0.5.1`) is actively used by `src/lib/utils.ts` and all `src/components/ui/*` files (`shadcn-ui/cn` replacement for `clsx + tailwind-merge`), so it must NOT be uninstalled.
+- `cn` (`^0.5.1`) is actively imported directly by `src/components/ui/*` (`shadcn-ui/cn` helper), so it must NOT be uninstalled even though dead re-export `src/lib/utils.ts` was removed.
 - ESM static `import` hoisting executes `import { prisma }` BEFORE top-level calls; lazy `Proxy` initialization in `src/lib/prisma.ts` resolves both `TEST_DATABASE_URL` override timing and DB-free offline unit tests cleanly.
 
 ## Last Successful Verification
-- **Stage 3 Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
-  - `npm run pr-check`: Passed all `9/9` gates (`format:check`, `architecture-check --strict`, `db-safety-check` across 20 test scripts, `tsc`, `eslint`, `prisma validate`, `unit-tests` `8/8`, `npm audit --omit=dev` `0` vulnerabilities, `npm run build`).
-  - `npx tsx scripts/engineering/test-summary.ts --integration --match=test-pr3-customer-data-integrity`: Passed (`Offline unit tests` `1.50s`, `test-pr3-customer-data-integrity.ts` `33/33`).
+- **Stage 4 Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
+  - `npm run pr-check`: Passed all `11/11` gates (`format:check`, `architecture-check --strict`, `code-health`, `docs-check`, `db-safety-check`, `tsc`, `eslint`, `prisma validate`, `unit-tests` `8/8`, `npm audit --omit=dev` `0` vulnerabilities, `npm run build`).
+  - BotSailor integration suites (`test-botsailor-webhook.ts`, `test-pr1-1`, `test-pr2-1`, `test-pr2-event-sources`, `test-pr3-customer-data-integrity.ts`) passed `100%` against refactored `src/service/botsailor/*`.
 
 ## Next Recommended Task
-- **Stage 4 (`chore/harness-memory-and-docs`)**: Decompose `src/lib/botsailor/service.ts` cleanly into `<400`-line layered modules, refactor oversized UI components without visual regression, and implement `scripts/engineering/{code-health,docs-check}.ts` + `.github/workflows/maintenance.yml`.
+- **Stage 5 (`chore/harness-memory-and-docs`)**: Author `docs/engineering/agent-tooling.md` (tool inventory & honest capability audit), `.agents/rules/` (`always_on` + `model_decision`), and task-scoped `.agents/skills/*/SKILL.md` workflows.

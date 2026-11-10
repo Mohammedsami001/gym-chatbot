@@ -11,7 +11,14 @@ import { DashboardShell } from "@/components/dashboard";
 import { serializePlan } from "@/lib/plan-mutations";
 import { PlansManager } from "./PlansManager";
 import PlansLoading from "./loading";
-import { CreditCard, CheckCircle2, Archive, Gift, BotMessageSquare, Smartphone } from "lucide-react";
+import {
+  CreditCard,
+  CheckCircle2,
+  Archive,
+  Gift,
+  BotMessageSquare,
+  Smartphone,
+} from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
@@ -29,17 +36,13 @@ function MetricCard({
   return (
     <Card className="border-zinc-200 bg-white shadow-none">
       <CardHeader className="flex flex-row items-center justify-between pb-2">
-        <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">
-          {label}
-        </span>
+        <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">{label}</span>
         <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 text-zinc-600">
           <Icon className="h-3.5 w-3.5" />
         </div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold tracking-tight text-zinc-950 font-mono">
-          {value}
-        </div>
+        <div className="text-2xl font-bold tracking-tight text-zinc-950 font-mono">{value}</div>
         <p className="mt-1 text-xs text-zinc-500">{detail}</p>
       </CardContent>
     </Card>
@@ -70,11 +73,10 @@ async function PlansContent() {
         {/* Page Title & Controls */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-zinc-200 pb-5">
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-zinc-950">
-              Membership Plans
-            </h1>
+            <h1 className="text-xl font-bold tracking-tight text-zinc-950">Membership Plans</h1>
             <p className="mt-0.5 text-xs text-zinc-500">
-              Configure gym packages, pricing, discount offers, facilities, and trial passes offered to prospective members.
+              Configure gym packages, pricing, discount offers, facilities, and trial passes offered
+              to prospective members.
             </p>
           </div>
 
@@ -85,7 +87,11 @@ async function PlansContent() {
                 Questionnaire Flow
               </Link>
             </Button>
-            <Button asChild size="sm" className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs h-8">
+            <Button
+              asChild
+              size="sm"
+              className="bg-zinc-950 text-white hover:bg-zinc-800 text-xs h-8"
+            >
               <Link href="/preview">
                 <Smartphone className="h-3.5 w-3.5 mr-1" />
                 WhatsApp Preview
