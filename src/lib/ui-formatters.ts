@@ -55,4 +55,3 @@ export function formatCurrency(amount: number, currency = "INR"): string {
     return `${currency} ${amount}`;
   }
 }
-

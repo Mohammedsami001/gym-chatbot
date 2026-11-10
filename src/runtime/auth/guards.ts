@@ -45,4 +45,3 @@ export async function requireActionAuth(): Promise<SessionVerificationResult> {
   }
   return auth;
 }
-

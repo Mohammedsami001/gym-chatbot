@@ -7,6 +7,15 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check eslint.config.mjs scripts/unit-tests.ts scripts/backfill-activity-sync.ts \"scripts/engineering/*.ts\" \"src/types/*.ts\" \"src/config/*.ts\" \"src/repo/*.ts\" \"src/service/**/*.ts\" \"src/runtime/**/*.ts\" src/lib/ui-formatters.ts",
+    "test:unit": "tsx scripts/unit-tests.ts",
+    "test:arch": "tsx scripts/engineering/architecture-check.ts --strict --quiet-allowlist",
+    "test:db-safety": "tsx scripts/engineering/db-safety-check.ts",
+    "test:summary": "tsx scripts/engineering/test-summary.ts",
+    "test:integration": "tsx scripts/engineering/test-summary.ts --integration",
+    "health": "tsx scripts/engineering/health-check.ts",
+    "pr-check": "tsx scripts/engineering/pr-readiness.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

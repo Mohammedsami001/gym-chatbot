@@ -38,4 +38,3 @@ export {
   extractFitnessGoal,
   parsePlanFeatures,
 };
-

@@ -13,11 +13,16 @@
 
 import "dotenv/config";
 import assert from "node:assert/strict";
+import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-safety";
+
+ensureSafeTestDatabase();
+
 import { prisma } from "../src/lib/prisma";
 import { deleteLeadAndCustomerInDb } from "../src/lib/lead-mutations";
 import { ingestBotSailorSubmission, parseBotSailorPayload, getBotSailorIntegrationStats } from "../src/lib/botsailor/service";
 
 const TEST_PHONE = "+919876543299";
+validateSyntheticTestPhones([TEST_PHONE], [TEST_PHONE]);
 
 async function runDeleteTestSuite() {
   console.log("============================================================");

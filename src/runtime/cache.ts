@@ -14,4 +14,3 @@ registerTagInvalidator((tag: string) => {
 export function invalidateGymCacheRuntime(gymId: string): void {
   invalidateTenantCache(gymId);
 }
-

@@ -11,24 +11,44 @@ function sanitizeConnectionString(url: string): string {
   return url;
 }
 
-const rawConnectionString = process.env.DATABASE_URL;
-
-if (!rawConnectionString) {
-  throw new Error("DATABASE_URL is not configured");
-}
-
-const connectionString = sanitizeConnectionString(rawConnectionString);
-
-const adapter = new PrismaPg({ connectionString });
-
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
+  prismaConnectionUrl?: string;
 };
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({ adapter });
+/**
+ * Lazily instantiates (or returns cached) PrismaClient on first query access.
+ * Deferring instantiation prevents module import side effects during offline
+ * unit tests and ensures `ensureSafeTestDatabase()` overrides `DATABASE_URL`
+ * before any connection pool is constructed.
+ */
+export function getPrismaClient(): PrismaClient {
+  const rawConnectionString = process.env.DATABASE_URL;
+  if (!rawConnectionString) {
+    throw new Error("DATABASE_URL is not configured");
+  }
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  const connectionString = sanitizeConnectionString(rawConnectionString);
+
+  if (globalForPrisma.prisma && globalForPrisma.prismaConnectionUrl === connectionString) {
+    return globalForPrisma.prisma;
+  }
+
+  const adapter = new PrismaPg({ connectionString });
+  const client = new PrismaClient({ adapter });
+
+  if (process.env.NODE_ENV !== "production" || process.env.TEST_DATABASE_URL) {
+    globalForPrisma.prisma = client;
+    globalForPrisma.prismaConnectionUrl = connectionString;
+  }
+
+  return client;
 }
+
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, prop) {
+    const client = getPrismaClient();
+    const value = Reflect.get(client, prop, client);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});

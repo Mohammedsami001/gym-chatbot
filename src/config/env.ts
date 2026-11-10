@@ -8,10 +8,7 @@ export function isProductionRuntime(): boolean {
 }
 
 export function getConfiguredDefaultBotSailorGymSlug(): string | null {
-  const configured =
-    process.env.BOTSAILOR_GYM_SLUG ||
-    process.env.DEFAULT_GYM_SLUG ||
-    null;
+  const configured = process.env.BOTSAILOR_GYM_SLUG || process.env.DEFAULT_GYM_SLUG || null;
   const trimmed = configured?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : null;
 }

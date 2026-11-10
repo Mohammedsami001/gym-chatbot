@@ -66,4 +66,3 @@ export const defaultStructuredLogger: StructuredLogger = {
     console.error(message, context ? sanitizeLogContext(context) : "");
   },
 };
-

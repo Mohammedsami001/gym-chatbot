@@ -51,9 +51,7 @@ export function resolveCustomerProfileDisplay(params: {
   const verifiedNameAns = answers.find(
     (a) => a.questionKey === "customer_name" && a.isCurrent !== false
   );
-  const verifiedAgeAns = answers.find(
-    (a) => a.questionKey === "age" && a.isCurrent !== false
-  );
+  const verifiedAgeAns = answers.find((a) => a.questionKey === "age" && a.isCurrent !== false);
   const verifiedGenderAns = answers.find(
     (a) => a.questionKey === "gender" && a.isCurrent !== false
   );
@@ -77,8 +75,7 @@ export function resolveCustomerProfileDisplay(params: {
   if (resolvedName && isFitnessGoalText(resolvedName)) {
     const safeCustomerName =
       customer.name && !isFitnessGoalText(customer.name) ? customer.name : null;
-    const safeMatchedName =
-      matched?.name && !isFitnessGoalText(matched.name) ? matched.name : null;
+    const safeMatchedName = matched?.name && !isFitnessGoalText(matched.name) ? matched.name : null;
     resolvedName =
       verifiedName && !isFitnessGoalText(verifiedName)
         ? verifiedName
@@ -94,4 +91,3 @@ export function resolveCustomerProfileDisplay(params: {
     gender: resolvedGender,
   };
 }
-

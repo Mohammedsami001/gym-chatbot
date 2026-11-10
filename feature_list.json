@@ -287,7 +287,7 @@
       "name": "Stage 3: Automated Feedback Loops, DB Safety & CI/CD Gates",
       "category": "harness",
       "description": "Enforce ensureSafeTestDatabase across all 20 test scripts, add composed engineering workflow scripts under scripts/engineering/, add unit tests decoupled from Prisma, and enable GitHub Actions PR gates.",
-      "status": "planned",
+      "status": "verified",
       "acceptanceCriteria": [
         "All test scripts enforce DB safety checks and synthetic phone validation",
         "Single health-check and pr-readiness scripts return concise summaries",
@@ -296,7 +296,11 @@
       "docs": [
         "docs/engineering/testing-strategy.md"
       ],
-      "tests": [],
+      "tests": [
+        "scripts/engineering/db-safety-check.ts",
+        "scripts/unit-tests.ts",
+        "scripts/engineering/pr-readiness.ts"
+      ],
       "dependencies": [
         "HARNESS-STAGE-2"
       ],

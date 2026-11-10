@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-safety";
 
 interface SubmissionPayload {
   phone: string;
@@ -14,15 +15,16 @@ interface SubmissionPayload {
   gym_slug?: string;
 }
 
-const DEFAULT_ENDPOINT = "https://gym-chatbot-rho.vercel.app/api/webhook/botsailor";
+const DEFAULT_LOCAL_ENDPOINT = "http://localhost:3000/api/webhook/botsailor";
 const DEFAULT_TEST_PHONE = "+919999000888";
 
 async function main() {
   const args = process.argv.slice(2);
   const isCleanup = args.includes("--cleanup");
+  const allowRemoteTarget = args.includes("--allow-remote-target");
 
   // Webhook URL can be passed via --url=<url>, positional arg, or BOTSAILOR_WEBHOOK_URL env var
-  let targetUrl = process.env.BOTSAILOR_WEBHOOK_URL || DEFAULT_ENDPOINT;
+  let targetUrl = process.env.BOTSAILOR_WEBHOOK_URL || DEFAULT_LOCAL_ENDPOINT;
   const urlArg = args.find((a) => a.startsWith("--url="));
   if (urlArg) {
     targetUrl = urlArg.split("=")[1];
@@ -31,14 +33,24 @@ async function main() {
     if (nonFlag) targetUrl = nonFlag;
   }
 
-  // Target gym can be passed via --gym=<slug_or_id>, defaults to DEFAULT_GYM_SLUG or demo-gym
+  const parsedTarget = new URL(targetUrl);
+  const isLocalhost =
+    parsedTarget.hostname === "localhost" || parsedTarget.hostname === "127.0.0.1";
+  if (!isLocalhost && !allowRemoteTarget) {
+    throw new Error(
+      `SAFETY VIOLATION: Refusing to send test traffic to non-local URL '${parsedTarget.origin}'. Pass --allow-remote-target explicitly to target staging/deployed URLs.`
+    );
+  }
+
+  // Target gym can be passed via --gym=<slug_or_id>, defaults to BOTSAILOR_GYM_SLUG or DEFAULT_GYM_SLUG
   const gymArg = args.find((a) => a.startsWith("--gym="));
   const targetGym = gymArg
     ? gymArg.split("=")[1]
-    : process.env.DEFAULT_GYM_SLUG || "demo-gym";
+    : process.env.BOTSAILOR_GYM_SLUG || process.env.DEFAULT_GYM_SLUG || "demo-gym";
 
   const secret = process.env.BOTSAILOR_WEBHOOK_SECRET || "botsailor_gymflow_secret_key_2026";
   const testPhone = process.env.TEST_PHONE || DEFAULT_TEST_PHONE;
+  validateSyntheticTestPhones([testPhone], [DEFAULT_TEST_PHONE]);
 
   console.log("============================================================");
   console.log("   GymFlow: BotSailor Webhook Verification Script           ");
@@ -51,6 +63,7 @@ async function main() {
   console.log("------------------------------------------------------------\n");
 
   if (isCleanup) {
+    ensureSafeTestDatabase();
     if (process.env.DATABASE_URL) {
       console.log(`[Cleanup] Removing test records for phone ${testPhone} across all gyms from database...`);
       try {

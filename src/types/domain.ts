@@ -10,13 +10,7 @@ export type Priority = "HIGH" | "MEDIUM" | "LOW";
 export type LeadStatus = "NEW" | "INTERESTED" | "TRIAL_BOOKED" | "CONVERTED" | "LOST";
 
 export type TrialStatus =
-  | "PENDING"
-  | "CONTACTED"
-  | "CONFIRMED"
-  | "RESCHEDULED"
-  | "COMPLETED"
-  | "DECLINED"
-  | "NO_SHOW";
+  "PENDING" | "CONTACTED" | "CONFIRMED" | "RESCHEDULED" | "COMPLETED" | "DECLINED" | "NO_SHOW";
 
 export type EnquirySessionStatus = "ACTIVE" | "COMPLETED" | "ABANDONED";
 
@@ -45,4 +39,3 @@ export interface SerializedPlan extends ParsedPlanFeatures {
   formattedOfferPrice: string | null;
   formattedUpdatedAt: string;
 }
-

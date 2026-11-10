@@ -10,4 +10,3 @@ export async function findWhatsAppIntegrationByPhoneNumberId(phoneNumberId: stri
     include: { gym: true },
   });
 }
-
