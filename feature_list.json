@@ -341,19 +341,32 @@
       "name": "Stage 5: Antigravity Agent Tooling & Context Efficiency",
       "category": "harness",
       "description": "Create verified Tool Inventory & Usage Guide, workspace .agents/rules/ (always_on vs model_decision), and on-demand GymFlow .agents/skills/ aligned with Antigravity's native progressive disclosure model.",
-      "status": "planned",
+      "status": "verified",
       "acceptanceCriteria": [
         "Complete Tool Inventory covers Antigravity built-ins, CLIs, and lazy MCP schemas",
-        "GymFlow workspace rules & skills load selectively without inflating base context"
+        "GymFlow workspace rules & skills load selectively without inflating base context",
+        "Unsupported native prefix-caching controls documented accurately without overclaiming"
       ],
       "docs": [
-        "docs/maintenance/documentation-maintenance.md"
+        "docs/engineering/agent-tooling.md",
+        "docs/maintenance/documentation-maintenance.md",
+        ".agents/rules/01-core-safety.md",
+        ".agents/rules/02-architecture-layers.md",
+        ".agents/rules/03-botsailor-domain.md",
+        ".agents/skills/gymflow-pr-workflow/SKILL.md",
+        ".agents/skills/gymflow-db-ops/SKILL.md",
+        ".agents/skills/gymflow-architecture-check/SKILL.md",
+        ".agents/skills/gymflow-code-health/SKILL.md"
       ],
-      "tests": [],
+      "tests": [
+        "scripts/engineering/docs-check.ts"
+      ],
       "dependencies": [
         "HARNESS-STAGE-4"
       ],
-      "knownLimitations": []
+      "knownLimitations": [
+        "Antigravity runtime does not expose raw LLM API cache_control headers or dynamic disabling of core tools; mitigation uses slim AGENTS.md + model_decision rules + progressive skills"
+      ]
     },
     {
       "id": "HARNESS-STAGE-6",

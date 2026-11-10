@@ -1,8 +1,8 @@
 # ADR-0004: Database-Backed Sessions with Scrypt Hashing & Per-Account Lockout
 
 * **Status:** Accepted *(Reconstructed from codebase on `2026-11-10`; original migration `2026-10-24`)*
-* **Origin:** Reconstructed from `prisma/migrations/20261024123909_add_gym_account_and_session/`, `src/lib/auth/*`, `src/app/login/actions.ts`
-* **Related Implementation:** [`src/lib/auth/session.ts`](../../../src/lib/auth/session.ts), [`src/lib/auth/password.ts`](../../../src/lib/auth/password.ts), [`src/lib/auth/guards.ts`](../../../src/lib/auth/guards.ts)
+* **Origin:** Reconstructed from `prisma/migrations/20261024123909_add_gym_account_and_session/`, `src/lib/auth/*`, `src/runtime/auth/*`, `src/app/login/actions.ts`
+* **Related Implementation:** [`src/lib/auth/session.ts`](../../../src/lib/auth/session.ts), [`src/lib/auth/password.ts`](../../../src/lib/auth/password.ts), [`src/runtime/auth/guards.ts`](../../../src/runtime/auth/guards.ts)
 
 ## Context & Problem
 Dashboard routes expose sensitive lead phone numbers, webhook settings, and membership catalogs across multiple gyms. GymFlow needed immediate server-side session revocation, zero third-party auth vendor lock-in, and zero extra dependencies beyond Node stdlib + Prisma.

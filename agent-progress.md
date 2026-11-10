@@ -6,7 +6,7 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Current Implementation State (as of 2026-11-10)
 - **Default Branch (`main`)**: `ba062be` (includes PR #16 `feat/pr3-customer-data-integrity` merged cleanly).
-- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (stacked Stage 1 -> Stage 2A -> Stage 2B -> Stage 3 -> Stage 4 complete; starting Stage 5).
+- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (stacked Stage 1 -> Stage 2A -> Stage 2B -> Stage 3 -> Stage 4 -> Stage 5 complete; starting Stage 6).
 - **Core Application Features**:
   - Multi-tenant dashboard authentication (scrypt + SHA-256 DB sessions + brute-force lockout).
   - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`).
@@ -40,6 +40,10 @@ This file serves as persistent session memory across AI-assisted engineering ses
    - Split oversized UI Client Components (`ChatbotSetupManager.tsx`, `ClientsTable.tsx`, `PlansManager.tsx`, `LeadDetailClient.tsx`) into colocated `_components/` modules while extending ESLint `gymflow/ui-client-clean-boundaries` across `src/app/**/_components/**`.
    - Consolidated locale/currency formatting into `src/config/locale.ts` (eliminating duplicate `formatCurrency`/`formatDate` in `src/lib/plan-mutations.ts`) and removed dead `src/components/SignOutButton.tsx` and `src/lib/utils.ts`.
    - Added `scripts/engineering/{code-health,docs-check}.ts`, integrated both into `npm run pr-check` (11 gates), and created `.github/workflows/maintenance.yml`.
+8. **Stage 5 — Antigravity Agent Tooling, Workspace Rules & Progressive Skills (`2026-11-10`)**:
+   - Authored [`docs/engineering/agent-tooling.md`](docs/engineering/agent-tooling.md) inventorying all Antigravity tools across 9 categories plus an honest capabilities audit (documenting native `model_decision`/progressive skills/lazy MCP support vs unsupported raw API `cache_control` headers).
+   - Created scoped workspace rules under `.agents/rules/` (`01-core-safety.md` [`always_on`], `02-architecture-layers.md` [`model_decision`], `03-botsailor-domain.md` [`model_decision`]).
+   - Created 4 on-demand workflow skills under `.agents/skills/` (`gymflow-pr-workflow`, `gymflow-db-ops`, `gymflow-architecture-check`, `gymflow-code-health`) and hardened `docs-check.ts` backticked link detection (`183` relative links verified).
 
 ## Known Issues & Active Technical Debt Queue
 - **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused package.json dependencies (`@neondatabase/serverless`, `server-only`).
@@ -56,4 +60,4 @@ This file serves as persistent session memory across AI-assisted engineering ses
   - BotSailor integration suites (`test-botsailor-webhook.ts`, `test-pr1-1`, `test-pr2-1`, `test-pr2-event-sources`, `test-pr3-customer-data-integrity.ts`) passed `100%` against refactored `src/service/botsailor/*`.
 
 ## Next Recommended Task
-- **Stage 5 (`chore/harness-memory-and-docs`)**: Author `docs/engineering/agent-tooling.md` (tool inventory & honest capability audit), `.agents/rules/` (`always_on` + `model_decision`), and task-scoped `.agents/skills/*/SKILL.md` workflows.
+- **Stage 6 (`chore/harness-memory-and-docs`)**: Refresh post-refactor documentation links (`AGENTS.md`, `docs/`), run complete final verification (`pr-check` + isolated integration suites), mark `HARNESS-STAGE-6` verified, and push branch to `origin`.

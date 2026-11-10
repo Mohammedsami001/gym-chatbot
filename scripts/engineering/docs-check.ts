@@ -104,7 +104,7 @@ function main(): void {
     ...walkMarkdown(path.join(ROOT, ".agents", "skills")).filter((f) => f.endsWith("SKILL.md")),
   ].filter((f) => fs.existsSync(f));
 
-  const linkRegex = /(?<!!)\[([^\]]+)\]\(([^)\s]+)\)/g;
+  const linkRegex = /(?<!!)\[([^\]]*)\]\(([^)\s]+)\)/g;
   let linkCount = 0;
 
   for (const absMd of mdFiles) {
