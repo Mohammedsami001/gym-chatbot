@@ -39,6 +39,8 @@ const PHONE_23 = "+919876506023"; // Test 24 (Devin Review): Fitness discussion 
 const PHONE_24 = "+919876506024"; // Test 25: Fitness goal slang (e.g. Bodyy) matches goal and never replaces customer name
 const PHONE_25 = "+919876506025"; // Test 26 (Devin Issue 1): Imported fallback demographics do not block genuine conversational answers
 const PHONE_26 = "+919876506026"; // Test 27 (Devin Issue 2): Conversational fitness goals remain revisable during an active session
+const PHONE_27 = "+919876506027"; // Test 28: Conversational free trial booking ("Book free trial" -> "Afternoon" -> "2026-11-11") creates TrialRequest, TRIAL_BOOKED, HIGH priority, and clean description
+const PHONE_28 = "+919876506028"; // Test 29: Activity timeline synchronization on findLeadForGym for leads with conversational trial booking
 
 const ALL_TEST_PHONES = [
   PHONE_1,
@@ -67,6 +69,8 @@ const ALL_TEST_PHONES = [
   PHONE_24,
   PHONE_25,
   PHONE_26,
+  PHONE_27,
+  PHONE_28,
 ];
 
 // Strictly enforce synthetic prefixes before executing cleanup
@@ -1963,8 +1967,159 @@ async function runTestSuite() {
       console.log("  ✓ Test 27 passed: Fitness goal revision ('Pilates' -> 'Cardio') correctly persisted with AnswerHistory revision tracking in active session.");
     }
 
+    // -------------------------------------------------------------------------
+    // TEST 28: Conversational Free Trial Booking & Clean Submission Description
+    // Flow: "Hi" -> Button "Book free trial" -> Button "Yes" -> Button "Afternoon" -> "2026-11-11"
+    // Verifies:
+    // 1) TrialRequest is created (status PENDING, 14:00:00 for Afternoon slot, requested date)
+    // 2) Lead stage updates to TRIAL_BOOKED and priority to HIGH
+    // 3) Event is logged as BOTSAILOR_TRIAL_REQUESTED
+    // 4) Empty questionnaire submission does not display "(0 answers recorded)"
+    // -------------------------------------------------------------------------
+    console.log("\nTest 28: Conversational Free Trial Booking & Clean Submission Description...");
+    {
+      // 1. Initial greeting
+      await POST(makeRequest({ chat_id: PHONE_27, first_name: "Samiii", message: "Hi" }, { source: "incoming_message" }));
+
+      // 2. User clicks button "Book free trial"
+      await POST(makeRequest({ chat_id: PHONE_27, button_text: "Book free trial", button_payload: "book_free_trial" }, { source: "button_click" }));
+
+      // 3. User clicks button "Yes"
+      await POST(makeRequest({ chat_id: PHONE_27, button_text: "Yes", button_payload: "confirm_trial" }, { source: "button_click" }));
+
+      // 4. User clicks button "Afternoon"
+      await POST(makeRequest({ chat_id: PHONE_27, button_text: "Afternoon", button_payload: "afternoon_slot" }, { source: "button_click" }));
+
+      // 5. User texts date: "2026-11-11"
+      const dateRes = await POST(makeRequest({ chat_id: PHONE_27, message: "2026-11-11" }, { source: "incoming_message" }));
+      assert.equal(dateRes.status, 200);
+      const dateJson = await dateRes.json();
+      assert.equal(dateJson.status, "success");
+      assert.equal(dateJson.trialBooked, true, "Conversational date following trial buttons must set trialBooked to true");
+      assert.equal(dateJson.leadStatus, "TRIAL_BOOKED", "Lead status must be TRIAL_BOOKED");
+      assert.equal(dateJson.leadPriority, "HIGH", "Lead priority must be HIGH");
+
+      // Verify TrialRequest created in DB
+      const trial = await prisma.trialRequest.findFirst({
+        where: { customer: { phoneE164: PHONE_27 } },
+      });
+      assert(trial, "TrialRequest must be created in database");
+      assert.equal(trial.status, "PENDING");
+      assert.equal(trial.requestedFor.getFullYear(), 2026);
+      assert.equal(trial.requestedFor.getMonth(), 10); // November is 10 (0-indexed)
+      assert.equal(trial.requestedFor.getDate(), 11);
+      assert.equal(trial.requestedFor.getHours(), 14, "Afternoon slot must resolve to 14:00 (2:00 PM)");
+      assert.ok(trial.notes?.includes("Afternoon"), "Trial notes must include slot Afternoon");
+
+      // 6. User input flow finishes and sends CUSTOMER_DETAILS_SUBMISSION with 0 answers
+      const subRes = await POST(
+        makeRequest(
+          {
+            chat_id: PHONE_27,
+            event: "customer_details_submission",
+            answers: {},
+          },
+          { source: "customer_details" }
+        )
+      );
+      assert.equal(subRes.status, 200);
+
+      // Verify activity events description does not contain "(0 answers recorded)"
+      const activities = await prisma.activityEvent.findMany({
+        where: { customer: { phoneE164: PHONE_27 } },
+        orderBy: { createdAt: "desc" },
+      });
+
+      for (const act of activities) {
+        assert.ok(
+          !act.description?.includes("(0 answers recorded)"),
+          `Activity description must never contain '(0 answers recorded)': "${act.description}"`
+        );
+      }
+
+      console.log("  ✓ Test 28 passed: Conversational trial booked successfully (TRIAL_BOOKED, HIGH, 14:00), and clean description logged without '(0 answers recorded)'.");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 29: Activity Timeline Synchronization on findLeadForGym
+    // When a lead is viewed whose timeline contains conversational trial booking but
+    // was not previously persisted as a TrialRequest, findLeadForGym synchronizes the
+    // trial request, sets status to TRIAL_BOOKED, and populates lead.trialRequests.
+    // -------------------------------------------------------------------------
+    console.log("\nTest 29: Activity Timeline Synchronization on findLeadForGym...");
+    {
+      // 1. Create a customer & lead with NEW status
+      const customer = await prisma.customer.create({
+        data: {
+          gymId: testGym.id,
+          phoneE164: PHONE_28,
+          name: "TimelineUser",
+        },
+      });
+
+      const lead = await prisma.lead.create({
+        data: {
+          gymId: testGym.id,
+          customerId: customer.id,
+          status: "INTERESTED",
+          calculatedPriority: "MEDIUM",
+        },
+      });
+
+      // 2. Insert activities representing conversational trial booking
+      await prisma.activityEvent.createMany({
+        data: [
+          {
+            gymId: testGym.id,
+            customerId: customer.id,
+            leadId: lead.id,
+            type: "BOTSAILOR_BUTTON_CLICKED",
+            description: 'Button clicked via BotSailor: "Book free trial"',
+            metadata: { buttonTitle: "Book free trial" },
+            createdAt: new Date(Date.now() - 60_000),
+          },
+          {
+            gymId: testGym.id,
+            customerId: customer.id,
+            leadId: lead.id,
+            type: "BOTSAILOR_BUTTON_CLICKED",
+            description: 'Button clicked via BotSailor: "Afternoon"',
+            metadata: { buttonTitle: "Afternoon" },
+            createdAt: new Date(Date.now() - 40_000),
+          },
+          {
+            gymId: testGym.id,
+            customerId: customer.id,
+            leadId: lead.id,
+            type: "BOTSAILOR_MESSAGE_RECEIVED",
+            description: 'Incoming WhatsApp message: "2026-11-11"',
+            metadata: { messageText: "2026-11-11" },
+            createdAt: new Date(Date.now() - 20_000),
+          },
+        ],
+      });
+
+      // Verify initially 0 trial requests in DB
+      const initialTrials = await prisma.trialRequest.findMany({
+        where: { leadId: lead.id },
+      });
+      assert.equal(initialTrials.length, 0, "Initially 0 trial requests");
+
+      // 3. Open lead details via findLeadForGym
+      const loadedLead = await findLeadForGym(testGym.id, lead.id);
+      assert(loadedLead, "Lead must be found");
+      assert.equal(loadedLead.status, "TRIAL_BOOKED", "Lead status must be synchronized to TRIAL_BOOKED");
+      assert.equal(loadedLead.calculatedPriority, "HIGH", "Lead priority must be synchronized to HIGH");
+      assert.equal(loadedLead.trialRequests.length, 1, "Lead trialRequests must be populated with 1 trial");
+      assert.equal(loadedLead.trialRequests[0].status, "PENDING");
+      assert.equal(loadedLead.trialRequests[0].requestedFor.getDate(), 11);
+      assert.equal(loadedLead.trialRequests[0].requestedFor.getHours(), 14);
+
+      console.log("  ✓ Test 29 passed: findLeadForGym synchronized unpersisted trial from activity timeline to TrialRequest and TRIAL_BOOKED.");
+    }
+
     console.log("\n===============================================================================");
-    console.log("🎉 ALL 27 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
+    console.log("🎉 ALL 29 PR 3 CUSTOMER DATA INTEGRITY TESTS PASSED SUCCESSFULLY!");
     console.log("===============================================================================");
   } catch (err) {
     console.error("\n❌ PR 3 TEST SUITE FAILED:", err);

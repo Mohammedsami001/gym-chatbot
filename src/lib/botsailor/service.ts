@@ -13,6 +13,10 @@ import {
   isMembershipPlanText,
   isCustomerNameText,
   matchActivityToCustomerDetails,
+  parseDateFromText,
+  parseSlotFromText,
+  isTrialIntentText,
+  resolveTrialDateTime,
 } from "./activity-matcher";
 import type {
   BotSailorInboundPayload,
@@ -156,6 +160,34 @@ export const RECOGNIZED_QUESTIONNAIRE_KEYS = new Set([
   "notes",
   "health_conditions",
   "injuries",
+  // Free trial keys
+  "trial_date",
+  "trialdate",
+  "date",
+  "preferred_date",
+  "preferreddate",
+  "booking_date",
+  "bookingdate",
+  "appointment_date",
+  "appointmentdate",
+  "trial_requested_for",
+  "trialrequestedfor",
+  "trial_slot",
+  "trialslot",
+  "slot",
+  "time_slot",
+  "timeslot",
+  "preferred_slot",
+  "preferredslot",
+  "preferred_time",
+  "preferredtime",
+  "trial_notes",
+  "trialnotes",
+  "trial_booked",
+  "trialbooked",
+  "book_trial",
+  "booktrial",
+  "trial",
   // Separator-free variants for robustness against collapsed keys
   "fitnessgoal",
   "primarygoal",
@@ -1621,30 +1653,73 @@ export function parseBotSailorPayload(
   }
 
   // 9. Extract trial booking ONLY if explicitly requested (Resolves Devin Issue 1 & Issue 3)
-  const rawTrialDate =
+  const explicitTrialDate =
+    getNormalizedProperty(body.answers, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day") ||
+    getNormalizedProperty(body.input_data, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day") ||
+    getNormalizedProperty(anyBody.form_data, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day") ||
+    getNormalizedProperty(body.variables, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day") ||
+    (freshCustomFields
+      ? getNormalizedProperty(freshCustomFields, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day")
+      : null) ||
     body.trial_date ||
     body.appointment_date ||
     body.trial_requested_for ||
+    body.booking_date ||
     (typeof body.custom_fields?.trial_date === "string" ? body.custom_fields.trial_date : null) ||
     (typeof body.custom_fields?.appointment_date === "string" ? body.custom_fields.appointment_date : null) ||
+    (typeof body.custom_fields?.booking_date === "string" ? body.custom_fields.booking_date : null) ||
     (typeof body.answers?.trial_date === "string" ? body.answers.trial_date : null);
 
+  const fallbackDate =
+    getNormalizedProperty(body.answers, "date", "preferred_date") ||
+    getNormalizedProperty(body.input_data, "date", "preferred_date") ||
+    getNormalizedProperty(anyBody.form_data, "date", "preferred_date") ||
+    getNormalizedProperty(body.variables, "date", "preferred_date") ||
+    (freshCustomFields
+      ? getNormalizedProperty(freshCustomFields, "date", "preferred_date")
+      : null) ||
+    body.date ||
+    body.preferred_date ||
+    (typeof body.custom_fields?.date === "string" ? body.custom_fields.date : null) ||
+    (typeof body.custom_fields?.preferred_date === "string" ? body.custom_fields.preferred_date : null) ||
+    (typeof body.answers?.date === "string" ? body.answers.date : null);
+
   const rawTrialSlot =
+    getNormalizedProperty(body.answers, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time") ||
+    getNormalizedProperty(body.input_data, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time") ||
+    getNormalizedProperty(anyBody.form_data, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time") ||
+    getNormalizedProperty(body.variables, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time") ||
+    (freshCustomFields
+      ? getNormalizedProperty(freshCustomFields, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time")
+      : null) ||
     body.trial_slot ||
-    (typeof body.custom_fields?.trial_slot === "string" ? body.custom_fields.trial_slot : null) ||
     body.slot ||
-    (typeof body.custom_fields?.slot === "string" ? body.custom_fields.slot : null);
+    body.time_slot ||
+    body.preferred_slot ||
+    body.preferred_time ||
+    (typeof body.custom_fields?.trial_slot === "string" ? body.custom_fields.trial_slot : null) ||
+    (typeof body.custom_fields?.slot === "string" ? body.custom_fields.slot : null) ||
+    (typeof body.custom_fields?.time_slot === "string" ? body.custom_fields.time_slot : null) ||
+    (typeof body.custom_fields?.preferred_slot === "string" ? body.custom_fields.preferred_slot : null) ||
+    (typeof body.custom_fields?.preferred_time === "string" ? body.custom_fields.preferred_time : null);
 
   // Require explicit trial indicator. A general questionnaire answer like preferred_time alone does NOT trigger a trial!
   const isExplicitTrialRequested = Boolean(
-    rawTrialDate ||
-    rawTrialSlot ||
+    explicitTrialDate ||
+    body.trial_slot ||
+    body.custom_fields?.trial_slot ||
     body.book_trial === true ||
     body.trial_booked === true ||
+    freshCustomFields?.book_trial === true ||
+    freshCustomFields?.trial_booked === true ||
+    (typeof freshCustomFields?.trial === "string" && ["yes", "true", "booked"].includes(freshCustomFields.trial.toLowerCase())) ||
     body.custom_fields?.book_trial === true ||
     body.custom_fields?.trial_booked === true ||
-    (typeof body.custom_fields?.trial === "string" && ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase()))
+    (typeof body.custom_fields?.trial === "string" && ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase())) ||
+    (rawTrialSlot && (explicitTrialDate || fallbackDate))
   );
+
+  const rawTrialDate = explicitTrialDate || (isExplicitTrialRequested ? fallbackDate : null);
 
   let trialBooking: ParsedBotSailorData["trialBooking"] = null;
   if (isExplicitTrialRequested) {
@@ -1725,63 +1800,7 @@ export function parseBotSailorPayload(
   };
 }
 
-/**
- * Resolves calendar appointment date and slot time independently.
- * Combines explicit calendar date with slot time (e.g. 2026-11-15 + "evening" -> 2026-11-15 18:00:00).
- * Resolves Devin Issue 3.
- */
-export function resolveTrialDateTime(rawDate?: string | null, rawSlot?: string | null): Date {
-  const now = new Date();
-  let baseDate = new Date(now);
-
-  if (rawDate && typeof rawDate === "string" && rawDate.trim()) {
-    const parsed = new Date(rawDate.trim());
-    if (!isNaN(parsed.getTime())) {
-      baseDate = parsed;
-    } else {
-      baseDate.setDate(now.getDate() + 1);
-    }
-  } else {
-    // Default to tomorrow
-    baseDate.setDate(now.getDate() + 1);
-  }
-
-  // Determine slot hour & minute
-  let slotHour = 10; // default 10:00 AM
-  let slotMinute = 0;
-
-  if (rawSlot && typeof rawSlot === "string" && rawSlot.trim()) {
-    const cleanSlot = rawSlot.toLowerCase().trim();
-    if (cleanSlot.includes("morning") || cleanSlot === "morning_slot") {
-      slotHour = 8;
-    } else if (cleanSlot.includes("afternoon") || cleanSlot === "afternoon_slot") {
-      slotHour = 14;
-    } else if (cleanSlot.includes("evening") || cleanSlot === "evening_slot") {
-      slotHour = 18;
-    } else if (cleanSlot.includes("weekend")) {
-      const day = baseDate.getDay();
-      const daysUntilSaturday = (6 - day + 7) % 7 || 7;
-      baseDate.setDate(baseDate.getDate() + daysUntilSaturday);
-      slotHour = 10;
-    } else {
-      const timeMatch = cleanSlot.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
-      if (timeMatch) {
-        let h = parseInt(timeMatch[1], 10);
-        const m = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
-        const meridian = timeMatch[3]?.toLowerCase();
-        if (meridian === "pm" && h < 12) h += 12;
-        if (meridian === "am" && h === 12) h = 0;
-        if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
-          slotHour = h;
-          slotMinute = m;
-        }
-      }
-    }
-  }
-
-  baseDate.setHours(slotHour, slotMinute, 0, 0);
-  return baseDate;
-}
+export { resolveTrialDateTime };
 
 /**
  * Checks whether an incoming BotSailor payload contains enough data to qualify as a lead submission.
@@ -2179,7 +2198,36 @@ export async function ingestBotSailorSubmission(
           (parsed.menuTitle || "")
         ).toLowerCase();
 
-        const isTrialBooking = Boolean(trialBooking);
+        let effectiveTrialBooking = trialBooking;
+        const incomingDate = parseDateFromText(messageText);
+        const incomingSlot = parseSlotFromText(messageText);
+
+        // Check for conversational trial booking when an incoming date message arrives
+        // or when a CUSTOMER_DETAILS_SUBMISSION follows a conversational trial flow
+        if (!effectiveTrialBooking && existingCustomer) {
+          const recentActivities = await tx.activityEvent.findMany({
+            where: {
+              customerId: existingCustomer.id,
+              createdAt: { gte: new Date(Date.now() - 30 * 60 * 1000) },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 10,
+          });
+          const matchedRecent = matchActivityToCustomerDetails(recentActivities);
+          const effectiveDate = incomingDate || matchedRecent.trialDate || null;
+          const effectiveSlot = incomingSlot || matchedRecent.trialSlot || null;
+
+          if (effectiveDate && (matchedRecent.trialRequested || effectiveSlot || isTrialIntentText(messageText))) {
+            const requestedFor = resolveTrialDateTime(effectiveDate, effectiveSlot);
+            effectiveTrialBooking = {
+              requestedFor,
+              slot: effectiveSlot || undefined,
+              notes: effectiveSlot ? `Slot: ${effectiveSlot}` : "Booked via WhatsApp",
+            };
+          }
+        }
+
+        const isTrialBooking = Boolean(effectiveTrialBooking);
 
         const candidatePlan =
           (typeof answers["membership_preference"] === "string" ? answers["membership_preference"] : null) ||
@@ -2367,7 +2415,7 @@ export async function ingestBotSailorSubmission(
         // 3. Do not mark questionnaire completed.
         // 4. Record diagnostic ActivityEvent BOTSAILOR_UNKNOWN_EVENT.
         // 5. Return status: skipped (unless explicit trial booking is present to ensure trial request is recorded).
-        if (parsed.eventType === "UNKNOWN" && !trialBooking) {
+        if (parsed.eventType === "UNKNOWN" && !effectiveTrialBooking) {
           const boundedSubscriberId = subscriberId ? subscriberId.slice(0, MAX_SUBSCRIBER_ID_LENGTH) : undefined;
           const safeRawKeys = Object.keys(parsed.rawPayload || {}).slice(0, 20);
 
@@ -2550,7 +2598,7 @@ export async function ingestBotSailorSubmission(
         // 5. Handle Free Trial Request if provided
         let trialBooked = false;
         let trialRequestId: string | null = null;
-        if (trialBooking) {
+        if (effectiveTrialBooking) {
           const existingTrial = await tx.trialRequest.findFirst({
             where: {
               gymId: gym.id,
@@ -2565,8 +2613,8 @@ export async function ingestBotSailorSubmission(
             const updated = await tx.trialRequest.update({
               where: { id: existingTrial.id },
               data: {
-                requestedFor: trialBooking.requestedFor,
-                notes: trialBooking.notes ?? existingTrial.notes,
+                requestedFor: effectiveTrialBooking.requestedFor,
+                notes: effectiveTrialBooking.notes ?? existingTrial.notes,
                 updatedAt: new Date(),
               },
             });
@@ -2578,8 +2626,8 @@ export async function ingestBotSailorSubmission(
                 customerId,
                 leadId,
                 enquirySessionId: session.id,
-                requestedFor: trialBooking.requestedFor,
-                notes: trialBooking.notes,
+                requestedFor: effectiveTrialBooking.requestedFor,
+                notes: effectiveTrialBooking.notes,
                 status: "PENDING",
               },
             });
@@ -2676,7 +2724,9 @@ export async function ingestBotSailorSubmission(
           eventDescription = `Questionnaire completed via BotSailor WhatsApp chatbot${answersCount > 0 ? ` (${answersCount} answers recorded)` : ""}`;
         } else if (parsed.eventType === "CUSTOMER_DETAILS_SUBMISSION") {
           eventType = "BOTSAILOR_LEAD_UPDATED";
-          eventDescription = `Lead updated via BotSailor questionnaire submission (${answersCount} answers recorded)`;
+          eventDescription = answersCount > 0
+            ? `Lead updated via BotSailor questionnaire submission (${answersCount} answers recorded)`
+            : `Lead updated via BotSailor questionnaire submission`;
         } else if (parsed.eventType === "BUTTON_CLICK" || buttonReplyEchoTitle) {
           const effectiveButtonTitle = parsed.buttonTitle || buttonReplyEchoTitle;
           if (parsed.isMenuSelection) {

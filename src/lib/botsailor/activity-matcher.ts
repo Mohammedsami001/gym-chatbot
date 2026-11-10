@@ -72,6 +72,166 @@ export function isMembershipPlanText(raw: unknown): boolean {
 }
 
 /**
+ * Detects and extracts appointment / trial date from user messages.
+ * Matches explicit date strings (e.g. "2026-11-11", "11/11/2026", "tomorrow").
+ * Rejects numbers (e.g. age "21"), short names, fitness goals, etc.
+ */
+export function parseDateFromText(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length < 4 || trimmed.length > 50) {
+    if (/^(?:today|tomorrow)$/i.test(trimmed)) {
+      return trimmed.toLowerCase();
+    }
+    return null;
+  }
+  // Reject sentences or questions
+  if (/[?!]/.test(trimmed)) return null;
+
+  // Relative dates
+  if (/^(?:today|tomorrow|day\s+after\s+tomorrow)$/i.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+
+  // ISO: YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD
+  if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  // DMY or MDY: DD-MM-YYYY or DD/MM/YYYY or DD-MM-YY
+  if (/^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  // Formats like "11th Nov", "11 November", "Nov 11", "November 11, 2026"
+  if (/^(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s*,?\s*\d{2,4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?(?:\s*,?\s*\d{2,4})?)$/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}
+
+/**
+ * Detects appointment / trial slot keywords (e.g. "Afternoon", "Morning", "Evening", "Weekend").
+ */
+export function parseSlotFromText(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 50) return null;
+  if (/[?!]/.test(trimmed)) return null;
+
+  const echo = parseButtonReplyEcho(trimmed);
+  const target = echo || trimmed;
+  const lower = target.toLowerCase();
+
+  if (/(?:^|\b)(?:morning|morning_slot)(?:\b|$)/i.test(lower)) return "Morning";
+  if (/(?:^|\b)(?:afternoon|afternoon_slot)(?:\b|$)/i.test(lower)) return "Afternoon";
+  if (/(?:^|\b)(?:evening|evening_slot)(?:\b|$)/i.test(lower)) return "Evening";
+  if (/(?:^|\b)(?:weekend|weekend_slot)(?:\b|$)/i.test(lower)) return "Weekend";
+
+  const timeMatch = target.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/i);
+  if (timeMatch) return target;
+
+  return null;
+}
+
+/**
+ * Detects buttons or keywords indicating free trial interest or booking.
+ */
+export function isTrialIntentText(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 80) return false;
+  const echo = parseButtonReplyEcho(trimmed);
+  const target = (echo || trimmed).toLowerCase();
+
+  return /(?:free\s*trial|book\s*a?\s*trial|opt_free_trial|trial_request|book_free_trial)/i.test(target);
+}
+
+/**
+ * Resolves calendar appointment date and slot time independently.
+ * Combines explicit calendar date with slot time (e.g. 2026-11-15 + "evening" -> 2026-11-15 18:00:00).
+ * Resolves Devin Issue 3.
+ */
+export function resolveTrialDateTime(rawDate?: string | null, rawSlot?: string | null): Date {
+  const now = new Date();
+  let baseDate = new Date(now);
+
+  if (rawDate && typeof rawDate === "string" && rawDate.trim()) {
+    const trimmed = rawDate.trim().toLowerCase();
+    if (trimmed === "today") {
+      baseDate = new Date(now);
+    } else if (trimmed === "tomorrow") {
+      baseDate = new Date(now);
+      baseDate.setDate(now.getDate() + 1);
+    } else if (trimmed === "day after tomorrow") {
+      baseDate = new Date(now);
+      baseDate.setDate(now.getDate() + 2);
+    } else {
+      const isoMatch = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+      const dmyMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+      if (isoMatch) {
+        const y = parseInt(isoMatch[1], 10);
+        const m = parseInt(isoMatch[2], 10) - 1;
+        const d = parseInt(isoMatch[3], 10);
+        baseDate = new Date(y, m, d);
+      } else if (dmyMatch) {
+        const d = parseInt(dmyMatch[1], 10);
+        const m = parseInt(dmyMatch[2], 10) - 1;
+        const y = parseInt(dmyMatch[3], 10);
+        baseDate = new Date(y, m, d);
+      } else {
+        const parsed = new Date(rawDate.trim());
+        if (!isNaN(parsed.getTime())) {
+          baseDate = parsed;
+        } else {
+          baseDate.setDate(now.getDate() + 1);
+        }
+      }
+    }
+  } else {
+    // Default to tomorrow
+    baseDate.setDate(now.getDate() + 1);
+  }
+
+  // Determine slot hour & minute
+  let slotHour = 10; // default 10:00 AM
+  let slotMinute = 0;
+
+  if (rawSlot && typeof rawSlot === "string" && rawSlot.trim()) {
+    const cleanSlot = rawSlot.toLowerCase().trim();
+    if (cleanSlot.includes("morning") || cleanSlot === "morning_slot") {
+      slotHour = 8;
+    } else if (cleanSlot.includes("afternoon") || cleanSlot === "afternoon_slot") {
+      slotHour = 14;
+    } else if (cleanSlot.includes("evening") || cleanSlot === "evening_slot") {
+      slotHour = 18;
+    } else if (cleanSlot.includes("weekend")) {
+      const day = baseDate.getDay();
+      const daysUntilSaturday = (6 - day + 7) % 7 || 7;
+      baseDate.setDate(baseDate.getDate() + daysUntilSaturday);
+      slotHour = 10;
+    } else {
+      const timeMatch = cleanSlot.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+      if (timeMatch) {
+        let h = parseInt(timeMatch[1], 10);
+        const m = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
+        const meridian = timeMatch[3]?.toLowerCase();
+        if (meridian === "pm" && h < 12) h += 12;
+        if (meridian === "am" && h === 12) h = 0;
+        if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+          slotHour = h;
+          slotMinute = m;
+        }
+      }
+    }
+  }
+
+  baseDate.setHours(slotHour, slotMinute, 0, 0);
+  return baseDate;
+}
+
+/**
  * Extracts button echo title from "#Button Reply#Title"
  */
 export function parseButtonReplyEcho(rawText?: string | null): string | null {
@@ -145,15 +305,19 @@ export interface MatchedCustomerProfile {
   gender: Gender | null;
   fitnessGoal: string | null;
   plan: string | null;
+  trialDate: string | null;
+  trialSlot: string | null;
+  trialRequested: boolean;
 }
 
 /**
  * Scans activity events in chronological order to match submitted customer details
- * (name, age, gender, fitness goal, plan) from direct WhatsApp customer messages.
+ * (name, age, gender, fitness goal, plan, trial booking) from WhatsApp customer activities.
  * Does NOT read from cached importedProfile to prevent resurrecting outdated subscriber data (Resolves Devin Issue 2 & 3).
  */
 export function matchActivityToCustomerDetails(
   activities: Array<{
+    type?: string | null;
     description?: string | null;
     metadata?: unknown;
     createdAt?: Date | string;
@@ -165,6 +329,9 @@ export function matchActivityToCustomerDetails(
     gender: null,
     fitnessGoal: null,
     plan: null,
+    trialDate: null,
+    trialSlot: null,
+    trialRequested: false,
   };
 
   if (!activities || activities.length === 0) return result;
@@ -182,6 +349,34 @@ export function matchActivityToCustomerDetails(
         ? (act.metadata as Record<string, unknown>)
         : null;
 
+    if (act.type === "BOTSAILOR_TRIAL_REQUESTED" || meta?.trialBooked === true) {
+      result.trialRequested = true;
+    }
+
+    const buttonTitle = typeof meta?.buttonTitle === "string" ? meta.buttonTitle : null;
+    const buttonPayload = typeof meta?.buttonPayload === "string" ? meta.buttonPayload : null;
+
+    if (buttonTitle) {
+      if (isTrialIntentText(buttonTitle)) result.trialRequested = true;
+      const slot = parseSlotFromText(buttonTitle);
+      if (slot) result.trialSlot = slot;
+    }
+    if (buttonPayload) {
+      if (isTrialIntentText(buttonPayload)) result.trialRequested = true;
+      const slot = parseSlotFromText(buttonPayload);
+      if (slot) result.trialSlot = slot;
+    }
+
+    if (act.description) {
+      if (isTrialIntentText(act.description)) {
+        result.trialRequested = true;
+      }
+      const descSlot = parseSlotFromText(act.description);
+      if (descSlot) {
+        result.trialSlot = descSlot;
+      }
+    }
+
     // Only inspect direct messageText from incoming WhatsApp messages
     let messageText: string | null = null;
     if (meta && typeof meta.messageText === "string" && meta.messageText.trim()) {
@@ -194,6 +389,20 @@ export function matchActivityToCustomerDetails(
     }
 
     if (messageText) {
+      if (isTrialIntentText(messageText)) {
+        result.trialRequested = true;
+      }
+
+      const slot = parseSlotFromText(messageText);
+      if (slot) {
+        result.trialSlot = slot;
+      }
+
+      const dateStr = parseDateFromText(messageText);
+      if (dateStr) {
+        result.trialDate = dateStr;
+      }
+
       const matchedGender = parseGender(messageText);
       if (matchedGender) {
         result.gender = matchedGender;
@@ -217,6 +426,19 @@ export function matchActivityToCustomerDetails(
         result.name = matchedName;
       }
     }
+
+    // Also inspect meta properties for trial data
+    if (meta?.trialDate || meta?.date || meta?.appointmentDate) {
+      result.trialDate = String(meta.trialDate || meta.date || meta.appointmentDate);
+    }
+    if (meta?.trialSlot || meta?.slot || meta?.timeSlot || meta?.time_slot) {
+      result.trialSlot = String(meta.trialSlot || meta.slot || meta.timeSlot || meta.time_slot);
+    }
+  }
+
+  // If a trial date is present and user had trial intent or chose a slot, confirm trialRequested
+  if (result.trialDate && (result.trialRequested || result.trialSlot)) {
+    result.trialRequested = true;
   }
 
   return result;
@@ -235,19 +457,36 @@ export async function syncCustomerWithActivityDetails(
     name: string | null;
     age: number | null;
     gender: Gender | null;
+    lead?: {
+      id: string;
+      status: string;
+      calculatedPriority?: string;
+    } | null;
   },
   activities: Array<{
+    type?: string | null;
     description?: string | null;
     metadata?: unknown;
     createdAt?: Date | string;
   }>,
   gymId: string,
   latestSession?: {
+    id?: string;
     answers?: Array<{
       questionKey: string;
       value: unknown;
       isCurrent?: boolean;
       answeredAt?: Date | string;
+    }>;
+  } | null,
+  leadContext?: {
+    id: string;
+    status: string;
+    calculatedPriority?: string;
+    trialRequests?: Array<{
+      id: string;
+      status: string;
+      requestedFor: Date;
     }>;
   } | null
 ): Promise<MatchedCustomerProfile> {
@@ -316,6 +555,62 @@ export async function syncCustomerWithActivityDetails(
       data: updateData,
     });
     invalidateTenantCache(gymId);
+  }
+
+  // 4. Synchronize Free Trial Request if matched from activities
+  if (matched.trialRequested || (matched.trialDate && matched.trialSlot)) {
+    const targetLeadId = leadContext?.id || customer.lead?.id;
+    let effectiveLeadId = targetLeadId;
+
+    if (!effectiveLeadId) {
+      const dbLead = await prisma.lead.findFirst({
+        where: { customerId: customer.id, gymId },
+        select: { id: true, status: true },
+      });
+      effectiveLeadId = dbLead?.id;
+    }
+
+    if (effectiveLeadId) {
+      const existingTrial = await prisma.trialRequest.findFirst({
+        where: {
+          gymId,
+          customerId: customer.id,
+          leadId: effectiveLeadId,
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      if (!existingTrial) {
+        const requestedFor = resolveTrialDateTime(matched.trialDate, matched.trialSlot);
+        const notes = matched.trialSlot ? `Slot: ${matched.trialSlot}` : "Booked via WhatsApp";
+        await prisma.trialRequest.create({
+          data: {
+            gymId,
+            customerId: customer.id,
+            leadId: effectiveLeadId,
+            enquirySessionId: latestSession?.id,
+            requestedFor,
+            notes,
+            status: "PENDING",
+          },
+        });
+        invalidateTenantCache(gymId);
+      }
+
+      // Ensure Lead status reflects TRIAL_BOOKED and HIGH priority (if not terminal)
+      const currentLeadStatus = leadContext?.status;
+      if (currentLeadStatus !== "CONVERTED" && currentLeadStatus !== "TRIAL_BOOKED") {
+        await prisma.lead.update({
+          where: { id: effectiveLeadId },
+          data: {
+            status: "TRIAL_BOOKED",
+            calculatedPriority: "HIGH",
+            updatedAt: new Date(),
+          },
+        });
+        invalidateTenantCache(gymId);
+      }
+    }
   }
 
   return matched;
