@@ -42,10 +42,7 @@ import { sendWhatsAppCloudApiMessage } from "../src/lib/whatsapp/adapter";
 import { sanitizeLogContext } from "../src/service/providers";
 import { resolveCustomerProfileDisplay } from "../src/service/leads/profile-resolver";
 import { getPrismaClient } from "../src/lib/prisma";
-import {
-  MAX_WEBHOOK_BODY_BYTES,
-  readBoundedUtf8Body,
-} from "../src/runtime/http/read-bounded-body";
+import { MAX_WEBHOOK_BODY_BYTES, readBoundedUtf8Body } from "../src/runtime/http/read-bounded-body";
 
 interface TestCase {
   name: string;
