@@ -1,0 +1,194 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 680" width="100%" height="100%" style="background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <!-- Gradients -->
+    <linearGradient id="waGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <linearGradient id="metaGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="coreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#334155"/>
+    </linearGradient>
+    <linearGradient id="engineGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="dbGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="dashGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d97706"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+
+    <!-- Filters for Shadows -->
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+
+    <!-- Marker Arrows -->
+    <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#10b981"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#f59e0b"/>
+    </marker>
+  </defs>
+
+  <!-- Title Banner -->
+  <text x="50" y="45" fill="#f8fafc" font-size="22" font-weight="700" letter-spacing="-0.5">GymFlow — System Architecture &amp; WhatsApp Data Flow</text>
+  <text x="50" y="70" fill="#94a3b8" font-size="13">End-to-end integration between Meta WhatsApp Cloud API, Serverless Backend, and Multi-Tenant Dashboard</text>
+
+  <!-- ZONE 1: EXTERNAL / WHATSAPP -->
+  <rect x="50" y="100" width="220" height="530" rx="14" fill="#1e293b" stroke="#334155" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="50" y="100" width="220" height="42" rx="14" fill="#065f46" stroke="#059669" stroke-width="1"/>
+  <text x="70" y="127" fill="#ecfdf5" font-size="14" font-weight="700">1. WhatsApp Network</text>
+
+  <!-- Prospect Card -->
+  <g transform="translate(70, 165)">
+    <rect width="180" height="110" rx="10" fill="url(#waGrad)" filter="url(#cardShadow)"/>
+    <circle cx="90" cy="35" r="18" fill="#ffffff" fill-opacity="0.2"/>
+    <text x="90" y="40" text-anchor="middle" fill="#ffffff" font-size="18">📱</text>
+    <text x="90" y="70" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="700">Prospect / Lead</text>
+    <text x="90" y="88" text-anchor="middle" fill="#d1fae5" font-size="11">Customer WhatsApp Client</text>
+  </g>
+
+  <!-- Meta Graph API Card -->
+  <g transform="translate(70, 395)">
+    <rect width="180" height="120" rx="10" fill="url(#metaGrad)" filter="url(#cardShadow)"/>
+    <circle cx="90" cy="35" r="18" fill="#ffffff" fill-opacity="0.2"/>
+    <text x="90" y="40" text-anchor="middle" fill="#ffffff" font-size="18">☁️</text>
+    <text x="90" y="70" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="700">Meta Cloud API</text>
+    <text x="90" y="88" text-anchor="middle" fill="#dbeafe" font-size="11">Graph API v21.0</text>
+    <text x="90" y="104" text-anchor="middle" fill="#93c5fd" font-size="10">Webhooks &amp; Messages</text>
+  </g>
+
+  <!-- Prospect <-> Meta arrow -->
+  <path d="M 160 275 L 160 385" stroke="#10b981" stroke-width="2.5" stroke-dasharray="4,4" marker-end="url(#arrowGreen)"/>
+  <text x="168" y="335" fill="#6ee7b7" font-size="10" font-weight="600">Messages</text>
+
+  <!-- ZONE 2: GYMFLOW BACKEND CORE -->
+  <rect x="310" y="100" width="460" height="530" rx="14" fill="#1e293b" stroke="#475569" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="310" y="100" width="460" height="42" rx="14" fill="#1e1b4b" stroke="#4338ca" stroke-width="1"/>
+  <text x="330" y="127" fill="#e0e7ff" font-size="14" font-weight="700">2. GymFlow Application Core (Next.js &amp; Node.js)</text>
+
+  <!-- Service 1: Webhook Route -->
+  <g transform="translate(330, 165)">
+    <rect width="200" height="90" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+    <text x="15" y="28" fill="#38bdf8" font-size="12" font-weight="700">Webhook Handler</text>
+    <text x="15" y="46" fill="#cbd5e1" font-size="11">POST /api/webhook/whatsapp</text>
+    <text x="15" y="64" fill="#94a3b8" font-size="10">• 512KB Payload Ceiling</text>
+    <text x="15" y="78" fill="#94a3b8" font-size="10">• Meta Handshake (GET)</text>
+  </g>
+
+  <!-- Service 2: Security & Crypto -->
+  <g transform="translate(550, 165)">
+    <rect width="200" height="90" rx="8" fill="#0f172a" stroke="#64748b" stroke-width="1.5"/>
+    <text x="15" y="28" fill="#f8fafc" font-size="12" font-weight="700">Security &amp; Crypto Guard</text>
+    <text x="15" y="46" fill="#cbd5e1" font-size="11">crypto.ts</text>
+    <text x="15" y="64" fill="#94a3b8" font-size="10">• HMAC-SHA256 TimingSafe</text>
+    <text x="15" y="78" fill="#94a3b8" font-size="10">• AES-256-GCM Token Crypt</text>
+  </g>
+
+  <!-- Service 3: Idempotency Lock -->
+  <g transform="translate(330, 275)">
+    <rect width="200" height="85" rx="8" fill="#0f172a" stroke="#64748b" stroke-width="1.5"/>
+    <text x="15" y="28" fill="#f8fafc" font-size="12" font-weight="700">Idempotency Service</text>
+    <text x="15" y="46" fill="#cbd5e1" font-size="11">idempotency.ts</text>
+    <text x="15" y="64" fill="#94a3b8" font-size="10">• Unique [Integration, MsgId]</text>
+    <text x="15" y="78" fill="#94a3b8" font-size="10">• Status: PROCESSING Lock</text>
+  </g>
+
+  <!-- Service 4: Conversation Engine -->
+  <g transform="translate(550, 275)">
+    <rect width="200" height="135" rx="8" fill="url(#engineGrad)" stroke="#818cf8" stroke-width="1.5" filter="url(#cardShadow)"/>
+    <text x="15" y="28" fill="#ffffff" font-size="13" font-weight="700">Conversation Engine</text>
+    <text x="15" y="46" fill="#e0e7ff" font-size="11">src/lib/conversation/engine.ts</text>
+    <text x="15" y="68" fill="#ffffff" font-size="10">• Dynamic Question Flow</text>
+    <text x="15" y="84" fill="#ffffff" font-size="10">• Answer Validation Store</text>
+    <text x="15" y="100" fill="#ffffff" font-size="10">• Trial Booking Heuristic</text>
+    <text x="15" y="116" fill="#ffffff" font-size="10">• Lead Scoring (HIGH/MED/LOW)</text>
+  </g>
+
+  <!-- Service 5: Transactional Outbox -->
+  <g transform="translate(330, 430)">
+    <rect width="200" height="95" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+    <text x="15" y="28" fill="#38bdf8" font-size="12" font-weight="700">Transactional Outbox</text>
+    <text x="15" y="46" fill="#cbd5e1" font-size="11">outbound.ts &amp; adapter.ts</text>
+    <text x="15" y="64" fill="#94a3b8" font-size="10">• Status: PENDING → SENT</text>
+    <text x="15" y="78" fill="#94a3b8" font-size="10">• Delivery Monotonic Guard</text>
+    <text x="15" y="90" fill="#94a3b8" font-size="10">• Graph API v21.0 Dispatcher</text>
+  </g>
+
+  <!-- Service 6: In-Memory Generational Cache -->
+  <g transform="translate(330, 545)">
+    <rect width="420" height="65" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="15" y="26" fill="#f59e0b" font-size="12" font-weight="700">Tenant Cache &amp; Generational Invalidation (tenant-cache.ts)</text>
+    <text x="15" y="44" fill="#cbd5e1" font-size="11">Coalesces concurrent queries | Invalidates instantly on inbound webhook event</text>
+  </g>
+
+  <!-- Connectors inside Backend -->
+  <path d="M 530 205 L 545 205" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M 430 255 L 430 270" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M 530 315 L 545 315" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M 650 410 L 650 475 L 535 475" stroke="#818cf8" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 430 360 L 430 425" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- ZONE 3: DATABASE & DASHBOARD -->
+  <rect x="810" y="100" width="240" height="530" rx="14" fill="#1e293b" stroke="#334155" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="810" y="100" width="240" height="42" rx="14" fill="#0369a1" stroke="#0284c7" stroke-width="1"/>
+  <text x="830" y="127" fill="#f0f9ff" font-size="14" font-weight="700">3. Storage &amp; Dashboard</text>
+
+  <!-- Database Card -->
+  <g transform="translate(830, 165)">
+    <rect width="200" height="195" rx="10" fill="url(#dbGrad)" filter="url(#cardShadow)"/>
+    <text x="15" y="32" fill="#ffffff" font-size="14" font-weight="700">Neon PostgreSQL</text>
+    <text x="15" y="50" fill="#e0f2fe" font-size="11">Prisma ORM 7 Engine</text>
+    <line x1="15" y1="62" x2="185" y2="62" stroke="#bae6fd" stroke-width="1"/>
+    <text x="15" y="82" fill="#ffffff" font-size="11">• Customer &amp; Lead</text>
+    <text x="15" y="102" fill="#ffffff" font-size="11">• EnquirySession &amp; Answers</text>
+    <text x="15" y="122" fill="#ffffff" font-size="11">• TrialRequest (PENDING)</text>
+    <text x="15" y="142" fill="#ffffff" font-size="11">• QuestionnaireVersion</text>
+    <text x="15" y="162" fill="#ffffff" font-size="11">• OutboundWhatsAppMessage</text>
+    <text x="15" y="182" fill="#ffffff" font-size="11">• ActivityEvent Log</text>
+  </g>
+
+  <!-- Dashboard UI Card -->
+  <g transform="translate(830, 395)">
+    <rect width="200" height="155" rx="10" fill="url(#dashGrad)" filter="url(#cardShadow)"/>
+    <circle cx="100" cy="35" r="18" fill="#ffffff" fill-opacity="0.2"/>
+    <text x="100" y="40" text-anchor="middle" fill="#ffffff" font-size="18">📊</text>
+    <text x="100" y="72" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="700">GymFlow Dashboard</text>
+    <text x="100" y="92" text-anchor="middle" fill="#fef3c7" font-size="11">Gym Owner &amp; Staff UI</text>
+    <text x="100" y="112" text-anchor="middle" fill="#ffffff" font-size="11">/clients • /trials • /preview</text>
+    <text x="100" y="132" text-anchor="middle" fill="#ffffff" font-size="10">Instant SSR from Cache</text>
+  </g>
+
+  <!-- Cross-Zone Connectors -->
+  <!-- Meta -> Webhook Route -->
+  <path d="M 250 430 L 290 430 L 290 210 L 325 210" stroke="#3b82f6" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+  <text x="260" y="320" fill="#93c5fd" font-size="11" font-weight="600">POST Webhook</text>
+
+  <!-- Outbox -> Meta Graph API -->
+  <path d="M 330 480 L 255 480" stroke="#10b981" stroke-width="2.5" fill="none" marker-end="url(#arrowGreen)"/>
+  <text x="262" y="470" fill="#6ee7b7" font-size="11" font-weight="600">POST Messages</text>
+
+  <!-- Engine <-> Database -->
+  <path d="M 750 340 L 825 340" stroke="#38bdf8" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Database <-> Dashboard UI -->
+  <path d="M 930 365 L 930 390" stroke="#f59e0b" stroke-width="2.5" marker-end="url(#arrowAmber)"/>
+
+  <!-- Cache invalidation to Dashboard -->
+  <path d="M 750 580 L 930 580 L 930 555" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4,4" fill="none" marker-end="url(#arrowAmber)"/>
+  <text x="800" y="570" fill="#fde68a" font-size="10">Cache Invalidation</text>
+</svg>
+

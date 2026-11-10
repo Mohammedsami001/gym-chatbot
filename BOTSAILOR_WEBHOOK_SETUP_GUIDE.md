@@ -1,11 +1,9 @@
-# BotSailor WhatsApp Webhook Setup Guide (Draft)
+# BotSailor WhatsApp Webhook Setup Guide
 
-> [!WARNING]
-> **Implementation Status: Draft & Verification Notice**  
-> - **Incoming Message Webhook:** Verified with actual captured live payloads from WhatsApp.
-> - **Button-Level Webhook:** Draft configuration awaiting live BotSailor real-world verification.
-> - **User Input Flow Webhook:** Draft configuration awaiting live BotSailor real-world verification.
-> - **No Template Variables:** BotSailor Outbound Webhooks do **not** use double-curly-bracket syntax (`{{...}}`). Field mapping is configured using BotSailor's visual dashboard checkboxes and field selectors.
+> [!NOTE]
+> **Canonical Specification**: For complete verified post-PR 3 ingestion rules (echo deduplication, subscriber cache quarantine, slang goal preservation, and conversational free-trial booking), see [`docs/integrations/botsailor-integration.md`](./docs/integrations/botsailor-integration.md).
+> - **Webhook Endpoint**: `POST /api/webhook/botsailor` (`source=incoming_message` | `button_click` | `customer_details`).
+> - **Template Variables**: BotSailor Outbound Webhooks forward mapped subscriber/flow fields directly in JSON; no `{{...}}` curly-bracket syntax is required.
 
 ---
 

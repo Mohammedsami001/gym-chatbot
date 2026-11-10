@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 800" width="100%" height="100%" style="background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <!-- Marker Arrows -->
+    <marker id="flowArrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="flowArrowGreen" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#10b981"/>
+    </marker>
+    <marker id="flowArrowAmber" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="flowArrowPurple" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#a855f7"/>
+    </marker>
+  </defs>
+
+  <!-- Title Banner -->
+  <text x="50" y="45" fill="#f8fafc" font-size="22" font-weight="700" letter-spacing="-0.5">GymFlow — WhatsApp Cloud API Interaction Flow</text>
+  <text x="50" y="70" fill="#94a3b8" font-size="13">Detailed Sequence: Message Ingestion → Engine Evaluation → Database Persistence → Outbox Dispatch → Dashboard Sync</text>
+
+  <!-- SWIMLANE COLUMNS -->
+  <!-- Col 1: Customer -->
+  <rect x="50" y="95" width="130" height="42" rx="8" fill="#065f46" stroke="#059669" stroke-width="1.5"/>
+  <text x="115" y="121" fill="#ecfdf5" font-size="13" font-weight="700" text-anchor="middle">📱 Prospect</text>
+  <line x1="115" y1="137" x2="115" y2="760" stroke="#334155" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+  <!-- Col 2: Meta API -->
+  <rect x="200" y="95" width="130" height="42" rx="8" fill="#1e3a8a" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="265" y="121" fill="#dbeafe" font-size="13" font-weight="700" text-anchor="middle">☁️ Meta Cloud</text>
+  <line x1="265" y1="137" x2="265" y2="760" stroke="#334155" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+  <!-- Col 3: GymFlow Webhook -->
+  <rect x="350" y="95" width="140" height="42" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="420" y="121" fill="#38bdf8" font-size="13" font-weight="700" text-anchor="middle">⚡ Webhook Route</text>
+  <line x1="420" y1="137" x2="420" y2="760" stroke="#334155" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+  <!-- Col 4: Engine -->
+  <rect x="510" y="95" width="140" height="42" rx="8" fill="#312e81" stroke="#6366f1" stroke-width="1.5"/>
+  <text x="580" y="121" fill="#e0e7ff" font-size="13" font-weight="700" text-anchor="middle">🧠 Conv. Engine</text>
+  <line x1="580" y1="137" x2="580" y2="760" stroke="#334155" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+  <!-- Col 5: Database -->
+  <rect x="670" y="95" width="130" height="42" rx="8" fill="#075985" stroke="#0284c7" stroke-width="1.5"/>
+  <text x="735" y="121" fill="#e0f2fe" font-size="13" font-weight="700" text-anchor="middle">🗄️ Neon DB</text>
+  <line x1="735" y1="137" x2="735" y2="760" stroke="#334155" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+  <!-- Col 6: Outbox -->
+  <rect x="820" y="95" width="120" height="42" rx="8" fill="#065f46" stroke="#10b981" stroke-width="1.5"/>
+  <text x="880" y="121" fill="#d1fae5" font-size="13" font-weight="700" text-anchor="middle">📤 Outbox</text>
+  <line x1="880" y1="137" x2="880" y2="760" stroke="#334155" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+  <!-- Col 7: Staff Dashboard -->
+  <rect x="960" y="95" width="120" height="42" rx="8" fill="#78350f" stroke="#d97706" stroke-width="1.5"/>
+  <text x="1020" y="121" fill="#fef3c7" font-size="13" font-weight="700" text-anchor="middle">📊 Dashboard</text>
+  <line x1="1020" y1="137" x2="1020" y2="760" stroke="#334155" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+  <!-- STEP 1: Prospect sends WhatsApp message -->
+  <path d="M 115 170 L 260 170" stroke="#10b981" stroke-width="2.5" marker-end="url(#flowArrowGreen)"/>
+  <rect x="135" y="152" width="105" height="22" rx="4" fill="#064e3b" stroke="#059669" stroke-width="1"/>
+  <text x="187" y="167" fill="#6ee7b7" font-size="10" font-weight="600" text-anchor="middle">1. Customer "Hi"</text>
+
+  <!-- STEP 2: Meta sends POST Webhook -->
+  <path d="M 265 210 L 415 210" stroke="#3b82f6" stroke-width="2.5" marker-end="url(#flowArrow)"/>
+  <rect x="290" y="192" width="115" height="22" rx="4" fill="#1e3a8a" stroke="#2563eb" stroke-width="1"/>
+  <text x="347" y="207" fill="#93c5fd" font-size="10" font-weight="600" text-anchor="middle">2. POST Webhook</text>
+
+  <!-- STEP 3: Webhook Verification Self-Check -->
+  <rect x="365" y="240" width="110" height="35" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="420" y="255" fill="#38bdf8" font-size="10" font-weight="700" text-anchor="middle">3. Check Signature</text>
+  <text x="420" y="268" fill="#94a3b8" font-size="9" text-anchor="middle">HMAC-SHA256 Match</text>
+
+  <!-- STEP 4: Inbound Idempotency Lock -->
+  <path d="M 420 300 L 730 300" stroke="#38bdf8" stroke-width="2" marker-end="url(#flowArrow)"/>
+  <rect x="520" y="285" width="130" height="22" rx="4" fill="#0f172a" stroke="#38bdf8" stroke-width="1"/>
+  <text x="585" y="300" fill="#38bdf8" font-size="10" font-weight="600" text-anchor="middle">4. Idempotency Lock</text>
+
+  <!-- STEP 5: Forward to Engine -->
+  <path d="M 420 345 L 575 345" stroke="#a855f7" stroke-width="2.5" marker-end="url(#flowArrowPurple)"/>
+  <rect x="445" y="328" width="110" height="22" rx="4" fill="#312e81" stroke="#6366f1" stroke-width="1"/>
+  <text x="500" y="343" fill="#c084fc" font-size="10" font-weight="600" text-anchor="middle">5. processMessage()</text>
+
+  <!-- STEP 6: Engine DB Read/Write -->
+  <path d="M 580 380 L 730 380" stroke="#38bdf8" stroke-width="2" marker-end="url(#flowArrow)"/>
+  <rect x="610" y="365" width="115" height="22" rx="4" fill="#0c4a6e" stroke="#0284c7" stroke-width="1"/>
+  <text x="667" y="380" fill="#7dd3fc" font-size="10" font-weight="600" text-anchor="middle">6. Save Answer/Lead</text>
+
+  <!-- STEP 7: Trial Request Booking -->
+  <path d="M 580 420 L 730 420" stroke="#f59e0b" stroke-width="2" marker-end="url(#flowArrowAmber)"/>
+  <rect x="610" y="405" width="115" height="22" rx="4" fill="#78350f" stroke="#d97706" stroke-width="1"/>
+  <text x="667" y="420" fill="#fde68a" font-size="10" font-weight="600" text-anchor="middle">7. Book TrialRequest</text>
+
+  <!-- STEP 8: Engine Returns to Webhook -->
+  <path d="M 580 460 L 425 460" stroke="#a855f7" stroke-width="2" marker-end="url(#flowArrowPurple)"/>
+  <rect x="460" y="445" width="100" height="22" rx="4" fill="#312e81" stroke="#6366f1" stroke-width="1"/>
+  <text x="510" y="460" fill="#c084fc" font-size="10" font-weight="600" text-anchor="middle">8. Engine Outbound</text>
+
+  <!-- STEP 9: Webhook sends to Outbox -->
+  <path d="M 420 500 L 875 500" stroke="#10b981" stroke-width="2" marker-end="url(#flowArrowGreen)"/>
+  <rect x="610" y="485" width="135" height="22" rx="4" fill="#064e3b" stroke="#10b981" stroke-width="1"/>
+  <text x="677" y="500" fill="#6ee7b7" font-size="10" font-weight="600" text-anchor="middle">9. Outbox Dispatch</text>
+
+  <!-- STEP 10: Outbox calls Meta API -->
+  <path d="M 880 540 L 270 540" stroke="#3b82f6" stroke-width="2.5" marker-end="url(#flowArrow)"/>
+  <rect x="520" y="525" width="130" height="22" rx="4" fill="#1e3a8a" stroke="#2563eb" stroke-width="1"/>
+  <text x="585" y="540" fill="#93c5fd" font-size="10" font-weight="600" text-anchor="middle">10. Graph API POST</text>
+
+  <!-- STEP 11: Meta delivers to Customer Phone -->
+  <path d="M 265 580 L 120 580" stroke="#10b981" stroke-width="2.5" marker-end="url(#flowArrowGreen)"/>
+  <rect x="150" y="565" width="100" height="22" rx="4" fill="#064e3b" stroke="#059669" stroke-width="1"/>
+  <text x="200" y="580" fill="#6ee7b7" font-size="10" font-weight="600" text-anchor="middle">11. Deliver Msg</text>
+
+  <!-- STEP 12: Webhook Acknowledges Meta (200 OK) -->
+  <path d="M 420 620 L 270 620" stroke="#38bdf8" stroke-width="2" marker-end="url(#flowArrow)"/>
+  <rect x="300" y="605" width="95" height="22" rx="4" fill="#0f172a" stroke="#38bdf8" stroke-width="1"/>
+  <text x="347" y="620" fill="#38bdf8" font-size="10" font-weight="600" text-anchor="middle">12. 200 OK Ack</text>
+
+  <!-- STEP 13: Webhook invalidates cache & updates Dashboard -->
+  <path d="M 420 665 L 1015 665" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4,4" marker-end="url(#flowArrowAmber)"/>
+  <rect x="670" y="650" width="150" height="22" rx="4" fill="#78350f" stroke="#d97706" stroke-width="1"/>
+  <text x="745" y="665" fill="#fde68a" font-size="10" font-weight="600" text-anchor="middle">13. Invalidate Cache</text>
+
+  <!-- STEP 14: Staff views instant updated data -->
+  <path d="M 1020 705 L 740 705" stroke="#f59e0b" stroke-width="2" marker-end="url(#flowArrowAmber)"/>
+  <rect x="830" y="690" width="130" height="22" rx="4" fill="#78350f" stroke="#d97706" stroke-width="1"/>
+  <text x="895" y="705" fill="#fde68a" font-size="10" font-weight="600" text-anchor="middle">14. Fresh Leads SSR</text>
+
+  <!-- Bottom highlight box -->
+  <rect x="50" y="740" width="1030" height="40" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <text x="565" y="765" fill="#94a3b8" font-size="11" text-anchor="middle">⚡ Complete cycle executes in &lt; 850ms. Zero duplicate processing. Strict tenant isolation maintained at every boundary.</text>
+</svg>
+

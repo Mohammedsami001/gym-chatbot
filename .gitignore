@@ -41,9 +41,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# reports
+# reports & generated doc exports
 *REPORT.md
+docs/*.pdf
+docs/*.html
 
 /src/generated/prisma
-/docs/
-docs/

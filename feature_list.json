@@ -1,0 +1,363 @@
+{
+  "schemaVersion": 1,
+  "lastUpdated": "2026-11-10",
+  "features": [
+    {
+      "id": "FEAT-DASHBOARD-AUTH",
+      "name": "Gym Dashboard Authentication & Session Security",
+      "category": "product",
+      "description": "Email/slug login using scrypt password hashing, 5-attempt account lockout, SHA-256 hashed HTTP-only session cookies, and proxy + page/action tenant guards.",
+      "status": "implemented",
+      "acceptanceCriteria": [
+        "Gym owners can log in with email or gym slug and scrypt-verified password",
+        "Account locks for 15 minutes after 5 consecutive failed logins",
+        "Every protected route redirects unauthenticated users cleanly via proxy + requirePageAuth",
+        "Every Server Action derives gymId exclusively from requireActionAuth()"
+      ],
+      "docs": [
+        "docs/engineering/security-guidelines.md",
+        "docs/decisions/architecture-decisions/0004-database-sessions-and-scrypt-auth.md"
+      ],
+      "tests": [
+        "scripts/test-auth-and-authorization.ts",
+        "scripts/test-tenant-isolation.ts"
+      ],
+      "dependencies": [],
+      "knownLimitations": [
+        "Rate limiting is account-based only (no IP-level throttling)",
+        "Existing test scripts lack ensureSafeTestDatabase() isolation guard (tracked for Stage 3)"
+      ]
+    },
+    {
+      "id": "FEAT-WHATSAPP-CLOUD-ENGINE",
+      "name": "Meta WhatsApp Cloud API Webhook & Conversation Engine",
+      "category": "product",
+      "description": "HMAC-SHA256 webhook verification, idempotent inbound locking, dynamic questionnaire state machine, global commands, rule-based plan scoring, and transactional outbox with monotonic delivery status.",
+      "status": "implemented",
+      "acceptanceCriteria": [
+        "GET /api/webhook/whatsapp handles Meta verify challenge",
+        "POST rejects >512KB payloads and invalid X-Hub-Signature-256 headers",
+        "Inbound messages deduplicate via [integrationId, providerMessageId]",
+        "Outbound messages record PENDING -> SENT -> DELIVERED -> READ without downgrades"
+      ],
+      "docs": [
+        "docs/integrations/whatsapp-webhooks.md",
+        "docs/architecture/data-flow.md"
+      ],
+      "tests": [
+        "scripts/test-whatsapp-integration.ts",
+        "scripts/test-conversation-engine.ts",
+        "scripts/test-phase6-customer-journeys.ts"
+      ],
+      "dependencies": [
+        "FEAT-QUESTIONNAIRE-BUILDER",
+        "FEAT-PLAN-MANAGEMENT"
+      ],
+      "knownLimitations": [
+        "Outbound retry worker cron for FAILED messages is planned in backend PRD but not implemented",
+        "Route handler directly queries prisma.whatsAppIntegration instead of repo abstraction"
+      ]
+    },
+    {
+      "id": "FEAT-BOTSAILOR-INTEGRITY",
+      "name": "BotSailor Webhook Ingestion, Demographics Integrity & Conversational Trials",
+      "category": "product",
+      "description": "Multi-source BotSailor webhook processing supporting first-touch capture, isolated subscriber metadata, WhatsApp echo deduplication, slang goal preservation, activity timeline matching, and intent-consumed conversational free-trial booking.",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "Cached subscriber.custom_fields never overwrite verified submitted answers",
+        "Genuine customer answers override imported fallback demographics and remain revisable in active sessions",
+        "Button echoes (#Button Reply#) deduplicate cleanly within 15s window without dropping repeated clicks",
+        "Conversational trial bookings require both an explicit date and unconsumed trial intent; follow-up dates never overwrite existing pending trials",
+        "Empty questionnaire submissions omit '(0 answers recorded)' from descriptions",
+        "General questionnaires containing date and preferred_time do not trigger trial bookings"
+      ],
+      "docs": [
+        "docs/integrations/botsailor-integration.md",
+        "docs/architecture/data-flow.md"
+      ],
+      "tests": [
+        "scripts/test-pr3-customer-data-integrity.ts",
+        "scripts/test-pr2-event-sources.ts",
+        "scripts/test-pr2-1-phone-extraction.ts",
+        "scripts/test-pr1-1-data-integrity.ts",
+        "scripts/test-botsailor-webhook.ts"
+      ],
+      "dependencies": [
+        "FEAT-LEAD-LIFECYCLE",
+        "FEAT-TRIAL-MANAGEMENT"
+      ],
+      "knownLimitations": [
+        "service.ts (2,984 lines) is monolithic and contains 16 ESLint no-explicit-any errors (decomposed in Stage 4, lint fixed in Stage 2)",
+        "resolveGym contains hardcoded default slugs and arbitrary active-gym fallback (fixed in Stage 2B)"
+      ]
+    },
+    {
+      "id": "FEAT-LEAD-LIFECYCLE",
+      "name": "Client & Lead Lifecycle, Priority Scoring & Safe Deletion",
+      "category": "product",
+      "description": "Lead dashboard views (/clients, /leads/[leadId]), stage transitions, staff priority overrides, plan conversions, reopening, and PII-scrubbing client deletion.",
+      "status": "implemented",
+      "acceptanceCriteria": [
+        "All mutations enforce gymId ownership inside transactions and record ActivityEvent audit logs",
+        "Closed leads (LOST / CONVERTED) preserve closedAt and are never reopened on detail read",
+        "Client deletion cascades customer, lead, sessions, answers, trials, and WhatsApp/BotSailor messages safely"
+      ],
+      "docs": [
+        "docs/architecture/database-architecture.md",
+        "docs/architecture/data-flow.md"
+      ],
+      "tests": [
+        "scripts/test-lead-actions.ts",
+        "scripts/test-delete-client.ts",
+        "scripts/test-first-touch-leads.ts",
+        "scripts/test-leads-page.ts"
+      ],
+      "dependencies": [
+        "FEAT-DASHBOARD-AUTH"
+      ],
+      "knownLimitations": [
+        "ClientsTable.tsx has 1 ESLint react-hooks/set-state-in-effect error on line 183",
+        "findLeadForGym performs activity-sync DB writes during read renders (decoupled in Stage 2B)"
+      ]
+    },
+    {
+      "id": "FEAT-QUESTIONNAIRE-BUILDER",
+      "name": "Versioned Chatbot Questionnaire Builder & Preview",
+      "category": "product",
+      "description": "Draft/published/archived questionnaire versioning, conditional visibility rules, validation constraints, and interactive WhatsApp preview at /preview.",
+      "status": "implemented",
+      "acceptanceCriteria": [
+        "Draft edits never mutate published versions used by active customer sessions",
+        "Publishing archives prior published version and promotes current draft transactionally",
+        "WhatsApp preview simulates live flows without transmitting external messages"
+      ],
+      "docs": [
+        "docs/architecture/application-architecture.md",
+        "docs/architecture/database-architecture.md"
+      ],
+      "tests": [
+        "scripts/test-chatbot-setup.ts"
+      ],
+      "dependencies": [
+        "FEAT-DASHBOARD-AUTH"
+      ],
+      "knownLimitations": [
+        "WhatsAppPreviewClient.tsx still imports actions from redirected /simulator route",
+        "ChatbotSetupManager.tsx is oversized (1,963 lines)"
+      ]
+    },
+    {
+      "id": "FEAT-PLAN-MANAGEMENT",
+      "name": "Membership Plan Catalog & Recommendation Matching",
+      "category": "product",
+      "description": "Gym-scoped membership plan creation, offer pricing, benefits/facilities JSON normalization, activation toggles, and recommendation scoring.",
+      "status": "implemented",
+      "acceptanceCriteria": [
+        "Plan prices serialize Decimal fields cleanly for client components",
+        "Deactivating or updating plans invalidates gym tenant cache across dashboard routes"
+      ],
+      "docs": [
+        "docs/architecture/application-architecture.md"
+      ],
+      "tests": [
+        "scripts/test-plan-actions.ts"
+      ],
+      "dependencies": [
+        "FEAT-DASHBOARD-AUTH"
+      ],
+      "knownLimitations": [
+        "PlansManager.tsx (924 lines) handles too many responsibilities in one component"
+      ]
+    },
+    {
+      "id": "FEAT-TRIAL-MANAGEMENT",
+      "name": "Free Trial Request Scheduling & Staff Workflow",
+      "category": "product",
+      "description": "Free-trial request status management (PENDING -> CONTACTED -> CONFIRMED -> COMPLETED / RESCHEDULED / DECLINED / NO_SHOW) and dashboard actions at /trials.",
+      "status": "implemented",
+      "acceptanceCriteria": [
+        "Staff confirmation requires explicit availability confirmation",
+        "All trial status transitions update timestamps and ActivityEvent audit entries atomically"
+      ],
+      "docs": [
+        "docs/architecture/data-flow.md"
+      ],
+      "tests": [
+        "scripts/test-trial-actions.ts"
+      ],
+      "dependencies": [
+        "FEAT-LEAD-LIFECYCLE"
+      ],
+      "knownLimitations": [
+        "Daily trial slot capacity limits are not implemented yet"
+      ]
+    },
+    {
+      "id": "FEAT-TENANT-CACHE",
+      "name": "Generational In-Memory Tenant Cache",
+      "category": "product",
+      "description": "Process-local tenant-isolated TTL cache with request memoization (React cache), generation counters, in-flight promise coalescing, and Next.js tag revalidation.",
+      "status": "implemented",
+      "acceptanceCriteria": [
+        "Every cache key prefixes tenant:<gymId>: to prevent cross-tenant collisions",
+        "Mutations bump tenant generation to prevent stale in-flight writes"
+      ],
+      "docs": [
+        "docs/engineering/performance-guidelines.md",
+        "docs/decisions/architecture-decisions/0005-in-memory-generational-tenant-cache.md"
+      ],
+      "tests": [
+        "scripts/test-cache-and-performance.ts"
+      ],
+      "dependencies": [],
+      "knownLimitations": [
+        "In-memory Map invalidation is per serverless Lambda instance; concurrent Vercel instances observe up to 30-60s TTL lag"
+      ]
+    },
+    {
+      "id": "HARNESS-STAGE-0",
+      "name": "Stage 0: Baseline Repository Audit & Gap Analysis",
+      "category": "harness",
+      "description": "Read-only comprehensive audit of codebase structure, baseline build/lint/typecheck/schema/audit status, and 7-area Harness Engineering gap analysis.",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "All 15 codebase inspection areas evaluated with exact file/line observations",
+        "Baseline checks executed safely without modifying application code or production data",
+        "Audit report & PR roadmap reviewed before implementation"
+      ],
+      "docs": [
+        "agent-progress.md"
+      ],
+      "tests": [],
+      "dependencies": [],
+      "knownLimitations": []
+    },
+    {
+      "id": "HARNESS-STAGE-1",
+      "name": "Stage 1: Persistent Project Memory & Hygiene Foundation",
+      "category": "harness",
+      "description": "Establish version-controlled project memory (AGENTS.md, docs/, agent-progress.md, feature_list.json, ADRs), fix gitignore for docs/, align .env.example, and move build-only shadcn CSS dependency to devDependencies.",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "Root AGENTS.md is ~100 lines and preserves Next.js generated rules marker block",
+        "Structured docs/ directory tracked in git with zero empty docs or stale version contradictions",
+        "feature_list.json valid and accurately distinguishes implemented vs verified statuses",
+        "npm audit --omit=dev reports 0 vulnerabilities and next build passes"
+      ],
+      "docs": [
+        "AGENTS.md",
+        "docs/decisions/adr-index.md"
+      ],
+      "tests": [],
+      "dependencies": [
+        "HARNESS-STAGE-0"
+      ],
+      "knownLimitations": [
+        "Baseline npm run lint still has 49 pre-existing errors scheduled for Stage 2A"
+      ]
+    },
+    {
+      "id": "HARNESS-STAGE-2",
+      "name": "Stage 2: Lint Repair & Architectural Layer Enforcement",
+      "category": "harness",
+      "description": "Repair baseline ESLint errors to 0, enforce Types->Config->Repo->Service->Runtime->UI dependency rules via ESLint & structural architecture checks, remove dead UI scaffolding, harden multi-tenant resolveGym, and eliminate read-path mutations.",
+      "status": "planned",
+      "acceptanceCriteria": [
+        "npm run lint and npx tsc --noEmit pass with 0 errors",
+        "ESLint & architecture-check.ts reject reverse layer imports and import cycles in CI",
+        "Zero side-effecting DB writes inside GET / RSC lead readers",
+        "Verified dead code files removed cleanly with next build passing"
+      ],
+      "docs": [
+        "docs/architecture/dependency-rules.md",
+        "docs/engineering/coding-standards.md"
+      ],
+      "tests": [],
+      "dependencies": [
+        "HARNESS-STAGE-1"
+      ],
+      "knownLimitations": []
+    },
+    {
+      "id": "HARNESS-STAGE-3",
+      "name": "Stage 3: Automated Feedback Loops, DB Safety & CI/CD Gates",
+      "category": "harness",
+      "description": "Enforce ensureSafeTestDatabase across all 20 test scripts, add composed engineering workflow scripts under scripts/engineering/, add unit tests decoupled from Prisma, and enable GitHub Actions PR gates.",
+      "status": "planned",
+      "acceptanceCriteria": [
+        "All test scripts enforce DB safety checks and synthetic phone validation",
+        "Single health-check and pr-readiness scripts return concise summaries",
+        ".github/workflows/ci.yml gates every PR on lint, typecheck, arch-check, tests, prisma validate, audit, and build"
+      ],
+      "docs": [
+        "docs/engineering/testing-strategy.md"
+      ],
+      "tests": [],
+      "dependencies": [
+        "HARNESS-STAGE-2"
+      ],
+      "knownLimitations": []
+    },
+    {
+      "id": "HARNESS-STAGE-4",
+      "name": "Stage 4: Monolith Decomposition & Continuous Entropy Management",
+      "category": "harness",
+      "description": "Decompose botsailor/service.ts (2,984 lines) cleanly across architectural layers without regressions, split oversized UI managers, and implement automated code-health and documentation-drift checks + scheduled maintenance workflow.",
+      "status": "planned",
+      "acceptanceCriteria": [
+        "botsailor/service.ts split into focused <400-line modules passing all 33 PR 3 tests",
+        "code-health.ts and docs-check.ts detect oversized files, unused exports/deps, and doc drift",
+        "Scheduled maintenance GitHub Action workflow configured"
+      ],
+      "docs": [
+        "docs/maintenance/code-health.md",
+        "docs/maintenance/documentation-maintenance.md"
+      ],
+      "tests": [],
+      "dependencies": [
+        "HARNESS-STAGE-3"
+      ],
+      "knownLimitations": []
+    },
+    {
+      "id": "HARNESS-STAGE-5",
+      "name": "Stage 5: Antigravity Agent Tooling & Context Efficiency",
+      "category": "harness",
+      "description": "Create verified Tool Inventory & Usage Guide, workspace .agents/rules/ (always_on vs model_decision), and on-demand GymFlow .agents/skills/ aligned with Antigravity's native progressive disclosure model.",
+      "status": "planned",
+      "acceptanceCriteria": [
+        "Complete Tool Inventory covers Antigravity built-ins, CLIs, and lazy MCP schemas",
+        "GymFlow workspace rules & skills load selectively without inflating base context"
+      ],
+      "docs": [
+        "docs/maintenance/documentation-maintenance.md"
+      ],
+      "tests": [],
+      "dependencies": [
+        "HARNESS-STAGE-4"
+      ],
+      "knownLimitations": []
+    },
+    {
+      "id": "HARNESS-STAGE-6",
+      "name": "Stage 6: Final End-to-End Verification & Harness Sign-Off",
+      "category": "harness",
+      "description": "Execute full regression, architecture, lint, typecheck, audit, CI, and production build verification across the completed harness and update final architecture & workflow documentation.",
+      "status": "planned",
+      "acceptanceCriteria": [
+        "100% pass across lint, tsc, arch checks, unit tests, isolated integration suite, prisma validate, npm audit, and next build",
+        "All harness deliverables and fresh session instructions documented and verified"
+      ],
+      "docs": [
+        "AGENTS.md",
+        "agent-progress.md"
+      ],
+      "tests": [],
+      "dependencies": [
+        "HARNESS-STAGE-5"
+      ],
+      "knownLimitations": []
+    }
+  ]
+}

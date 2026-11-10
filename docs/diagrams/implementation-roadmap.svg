@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" width="100%" height="100%" style="background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <marker id="milestoneArrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="35" y="38" fill="#f8fafc" font-size="18" font-weight="700">GymFlow Backend — Phased Implementation Roadmap</text>
+  <text x="35" y="58" fill="#94a3b8" font-size="11">Sequential, testable deliverables to complete all production backend requirements</text>
+
+  <!-- Milestone 1 -->
+  <g transform="translate(35, 80)">
+    <rect width="160" height="150" rx="10" fill="#0c4a6e" stroke="#0284c7" stroke-width="2"/>
+    <rect width="160" height="32" rx="10" fill="#0284c7"/>
+    <text x="80" y="21" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">MILESTONE 1</text>
+    <text x="80" y="55" fill="#38bdf8" font-size="12" font-weight="700" text-anchor="middle">Outbox Retry Queue</text>
+    <text x="15" y="80" fill="#cbd5e1" font-size="10">• Auto-retry 5xx fails</text>
+    <text x="15" y="98" fill="#cbd5e1" font-size="10">• Exponential backoff</text>
+    <text x="15" y="116" fill="#cbd5e1" font-size="10">• Cron background task</text>
+    <rect x="25" y="126" width="110" height="18" rx="4" fill="#0369a1"/>
+    <text x="80" y="139" fill="#e0f2fe" font-size="9" font-weight="600" text-anchor="middle">READY TO START</text>
+  </g>
+
+  <!-- Arrow 1 -> 2 -->
+  <path d="M 200 155 L 220 155" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#milestoneArrow)"/>
+
+  <!-- Milestone 2 -->
+  <g transform="translate(225, 80)">
+    <rect width="160" height="150" rx="10" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+    <rect width="160" height="32" rx="10" fill="#334155"/>
+    <text x="80" y="21" fill="#94a3b8" font-size="11" font-weight="700" text-anchor="middle">MILESTONE 2</text>
+    <text x="80" y="55" fill="#f8fafc" font-size="12" font-weight="700" text-anchor="middle">Live Dashboard Push</text>
+    <text x="15" y="80" fill="#cbd5e1" font-size="10">• Server-Sent Events</text>
+    <text x="15" y="98" fill="#cbd5e1" font-size="10">• Instant DOM update</text>
+    <text x="15" y="116" fill="#cbd5e1" font-size="10">• Zero manual reload</text>
+    <rect x="25" y="126" width="110" height="18" rx="4" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+    <text x="80" y="139" fill="#94a3b8" font-size="9" text-anchor="middle">NEXT UP</text>
+  </g>
+
+  <!-- Arrow 2 -> 3 -->
+  <path d="M 390 155 L 410 155" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#milestoneArrow)"/>
+
+  <!-- Milestone 3 -->
+  <g transform="translate(415, 80)">
+    <rect width="160" height="150" rx="10" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+    <rect width="160" height="32" rx="10" fill="#334155"/>
+    <text x="80" y="21" fill="#94a3b8" font-size="11" font-weight="700" text-anchor="middle">MILESTONE 3</text>
+    <text x="80" y="55" fill="#f8fafc" font-size="12" font-weight="700" text-anchor="middle">Trial Slot Capacity</text>
+    <text x="15" y="80" fill="#cbd5e1" font-size="10">• Prevent overbooking</text>
+    <text x="15" y="98" fill="#cbd5e1" font-size="10">• Gym settings limits</text>
+    <text x="15" y="116" fill="#cbd5e1" font-size="10">• Real-time slot checks</text>
+    <rect x="25" y="126" width="110" height="18" rx="4" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+    <text x="80" y="139" fill="#94a3b8" font-size="9" text-anchor="middle">QUEUED</text>
+  </g>
+
+  <!-- Arrow 3 -> 4 -->
+  <path d="M 580 155 L 600 155" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#milestoneArrow)"/>
+
+  <!-- Milestone 4 -->
+  <g transform="translate(605, 80)">
+    <rect width="160" height="150" rx="10" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+    <rect width="160" height="32" rx="10" fill="#334155"/>
+    <text x="80" y="21" fill="#94a3b8" font-size="11" font-weight="700" text-anchor="middle">MILESTONE 4</text>
+    <text x="80" y="55" fill="#f8fafc" font-size="12" font-weight="700" text-anchor="middle">Multi-Seat RBAC</text>
+    <text x="15" y="80" fill="#cbd5e1" font-size="10">• Staff invitation flow</text>
+    <text x="15" y="98" fill="#cbd5e1" font-size="10">• OWNER / STAFF roles</text>
+    <text x="15" y="116" fill="#cbd5e1" font-size="10">• Action authorization</text>
+    <rect x="25" y="126" width="110" height="18" rx="4" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+    <text x="80" y="139" fill="#94a3b8" font-size="9" text-anchor="middle">QUEUED</text>
+  </g>
+
+  <!-- Arrow 4 -> 5 -->
+  <path d="M 770 155 L 790 155" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#milestoneArrow)"/>
+
+  <!-- Milestone 5 -->
+  <g transform="translate(795, 80)">
+    <rect width="140" height="150" rx="10" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+    <rect width="140" height="32" rx="10" fill="#334155"/>
+    <text x="70" y="21" fill="#94a3b8" font-size="11" font-weight="700" text-anchor="middle">MILESTONE 5</text>
+    <text x="70" y="55" fill="#f8fafc" font-size="12" font-weight="700" text-anchor="middle">Session Expiry</text>
+    <text x="10" y="80" fill="#cbd5e1" font-size="10">• 24h idle expiry</text>
+    <text x="10" y="98" fill="#cbd5e1" font-size="10">• Clean state resets</text>
+    <text x="10" y="116" fill="#cbd5e1" font-size="10">• Meta care window</text>
+    <rect x="15" y="126" width="110" height="18" rx="4" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+    <text x="70" y="139" fill="#94a3b8" font-size="9" text-anchor="middle">QUEUED</text>
+  </g>
+</svg>
+
