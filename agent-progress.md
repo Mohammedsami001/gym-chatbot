@@ -47,6 +47,10 @@ This file serves as persistent session memory across AI-assisted engineering ses
 9. **Stage 6 — Final Verification, Cross-OS Hygiene & Doc Sign-Off (`2026-11-10`)**:
    - Updated [`AGENTS.md`](AGENTS.md) (`49` lines, Next.js markers preserved), [`README.md`](README.md), [`adr-index.md`](docs/decisions/adr-index.md) (ADR-0006 `Accepted`), and `docs/` references to reflect final post-refactor paths (`src/service/botsailor/*`, `src/runtime/auth/*`, `src/config/locale.ts`, `.agents/*`, `code-health.ts`, `docs-check.ts`, and seed-fixture vs self-seeding integration suites).
    - Added [`.gitattributes`](.gitattributes) normalizing `eol=lf` across Windows dev hosts and Linux CI containers so `prettier --check` passes reliably across checkouts.
+10. **Devin PR Review Hardening (`2026-11-10`)**:
+    - Cached [`getPrismaClient()`](src/lib/prisma.ts) unconditionally in production as well as dev/test (keyed by sanitized `DATABASE_URL`) and added `$disconnect()` cleanup on runtime connection-string switches so production queries reuse one singleton pool cleanly.
+    - Hardened [`parseGender()`](src/service/parsers/customer-fields.ts) to require explicit complete opt-out phrases (`prefer not to say`, `prefer_not_to_say`, `pnts`, etc.) instead of `val.includes("prefer")` so conversational preferences (`"I prefer evenings"`) never overwrite customer gender.
+    - Replaced buffered `rawText.length` checks across both [`botsailor/route.ts`](src/app/api/webhook/botsailor/route.ts) and [`whatsapp/route.ts`](src/app/api/webhook/whatsapp/route.ts) with streaming UTF-8 byte enforcement via [`readBoundedUtf8Body()`](src/runtime/http/read-bounded-body.ts).
 
 ## Known Issues & Active Technical Debt Queue
 - **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused `package.json` dependencies (`@neondatabase/serverless`, `server-only`) and `4` unused shadcn/ui primitives.
@@ -59,9 +63,9 @@ This file serves as persistent session memory across AI-assisted engineering ses
 - ESM static `import` hoisting executes `import { prisma }` BEFORE top-level calls; lazy `Proxy` initialization in `src/lib/prisma.ts` resolves both `TEST_DATABASE_URL` override timing and DB-free offline unit tests cleanly.
 
 ## Last Successful Verification
-- **Stage 6 Final Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
-  - `npm run pr-check`: Executed across all `11` gates (`format:check`, `test:arch`, `code-health`, `docs-check`, `test:db-safety`, `typecheck`, `lint`, `prisma validate`, `test:unit` [`8/8`], `npm audit --omit=dev` [`0` vulnerabilities], `npm run build`).
-  - Self-contained DB integration suites (`test-botsailor-webhook`, `test-pr1-1`, `test-pr2-1`, `test-pr2-event-sources`, `test-pr3-customer-data-integrity`, `test-delete-client`, `test-cache-and-performance`, `test-tenant-isolation`) verified cleanly against isolated test DB.
+- **Devin PR Review Fix Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
+  - `npm run pr-check`: All `11` gates passed (`format:check`, `test:arch`, `code-health`, `docs-check`, `test:db-safety`, `typecheck`, `lint`, `prisma validate`, `unit-tests` [`10/10`], `npm audit --omit=dev` [`0` vulnerabilities], `npm run build`).
+  - `npx tsx scripts/test-botsailor-webhook.ts` & `npx tsx scripts/engineering/test-summary.ts --integration --match=test-pr` passed against `TEST_DATABASE_URL`, including regression tests for production Prisma singleton caching, preference messages not overwriting gender, and oversized Unicode byte-limit `413` rejection.
 
 ## Next Recommended Task
 - Open a PR from `chore/harness-memory-and-docs` targeting `main` via GitHub UI (`gh` is not installed locally), wait for `.github/workflows/ci.yml` + review checks, and squash/merge cleanly.

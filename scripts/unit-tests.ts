@@ -41,6 +41,11 @@ import {
 import { sendWhatsAppCloudApiMessage } from "../src/lib/whatsapp/adapter";
 import { sanitizeLogContext } from "../src/service/providers";
 import { resolveCustomerProfileDisplay } from "../src/service/leads/profile-resolver";
+import { getPrismaClient } from "../src/lib/prisma";
+import {
+  MAX_WEBHOOK_BODY_BYTES,
+  readBoundedUtf8Body,
+} from "../src/runtime/http/read-bounded-body";
 
 interface TestCase {
   name: string;
@@ -65,6 +70,12 @@ test("shared customer-field parsers normalize gender, age, and button echoes", (
   assert.equal(parseGender("f"), "FEMALE");
   assert.equal(parseGender("non-binary"), "OTHER");
   assert.equal(parseGender("prefer not to say"), "PREFER_NOT_TO_SAY");
+  assert.equal(parseGender("prefer_not_to_say"), "PREFER_NOT_TO_SAY");
+  assert.equal(parseGender("prefer-not-to-say"), "PREFER_NOT_TO_SAY");
+  assert.equal(parseGender("PNTS"), "PREFER_NOT_TO_SAY");
+  assert.equal(parseGender("I prefer evenings"), null);
+  assert.equal(parseGender("I prefer mornings."), null);
+  assert.equal(parseGender("prefer weight loss"), null);
   assert.equal(parseGender("unknown_value"), null);
 
   assert.equal(parseAge("24"), 24);
@@ -255,6 +266,127 @@ test("WhatsApp crypto encryption, HMAC signature, log redaction, and mock sender
   });
   assert.equal(sendRes.success, true);
   assert.equal(sendRes.messageId, "wamid.unit_test_001");
+});
+
+test("Prisma client singleton caches in production and switches cleanly on DATABASE_URL change", async () => {
+  const globalCache = globalThis as unknown as {
+    prisma?: { $disconnect: () => Promise<void> };
+    prismaConnectionUrl?: string;
+  };
+  const prevClient = globalCache.prisma;
+  const prevUrl = globalCache.prismaConnectionUrl;
+  const prevDatabaseUrl = process.env.DATABASE_URL;
+  const mutableEnv = process.env as Record<string, string | undefined>;
+  const prevNodeEnv = mutableEnv.NODE_ENV;
+  const prevTestDbUrl = process.env.TEST_DATABASE_URL;
+
+  try {
+    globalCache.prisma = undefined;
+    globalCache.prismaConnectionUrl = undefined;
+    mutableEnv.NODE_ENV = "production";
+    delete process.env.TEST_DATABASE_URL;
+
+    process.env.DATABASE_URL = "postgresql://unit:test@localhost:5432/prod_one";
+    const first = getPrismaClient();
+    const second = getPrismaClient();
+    assert.equal(first, second, "Production accesses must reuse the cached PrismaClient singleton");
+
+    let disconnectedPrevious = false;
+    (first as unknown as { $disconnect: () => Promise<void> }).$disconnect = async () => {
+      disconnectedPrevious = true;
+    };
+
+    process.env.DATABASE_URL = "postgresql://unit:test@localhost:5432/prod_two";
+    const switched = getPrismaClient();
+    assert.notEqual(
+      switched,
+      first,
+      "Changing DATABASE_URL must initialize a client for the new URL"
+    );
+    assert.equal(
+      disconnectedPrevious,
+      true,
+      "Switching DATABASE_URL must disconnect the superseded client"
+    );
+
+    await switched.$disconnect().catch(() => {});
+  } finally {
+    globalCache.prisma = prevClient;
+    globalCache.prismaConnectionUrl = prevUrl;
+    if (prevDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDatabaseUrl;
+    if (prevNodeEnv === undefined) delete mutableEnv.NODE_ENV;
+    else mutableEnv.NODE_ENV = prevNodeEnv;
+    if (prevTestDbUrl === undefined) delete process.env.TEST_DATABASE_URL;
+    else process.env.TEST_DATABASE_URL = prevTestDbUrl;
+  }
+});
+
+test("readBoundedUtf8Body rejects oversized Unicode streams by byte count before buffering", async () => {
+  // 200,000 CJK chars = 200,000 UTF-16 code units (< 512KB), but 600,000 UTF-8 bytes (> 512KB).
+  const unicodePayload = JSON.stringify({ message: "中".repeat(200_000) });
+  assert.ok(
+    unicodePayload.length < MAX_WEBHOOK_BODY_BYTES,
+    "Fixture must stay below limit by UTF-16 code-unit length to prove byte-level checking"
+  );
+  assert.ok(Buffer.byteLength(unicodePayload, "utf8") > MAX_WEBHOOK_BODY_BYTES);
+
+  let chunksEmitted = 0;
+  let streamCancelled = false;
+  const encoder = new TextEncoder();
+  const oversizedStream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      chunksEmitted++;
+      if (chunksEmitted <= 20) {
+        controller.enqueue(encoder.encode("中".repeat(25_000))); // 75KB UTF-8 per chunk
+      } else {
+        controller.close();
+      }
+    },
+    cancel() {
+      streamCancelled = true;
+    },
+  });
+
+  const reqWithStream = new Request("http://localhost/api/webhook/botsailor", {
+    method: "POST",
+    body: oversizedStream,
+    duplex: "half",
+  } as RequestInit & { duplex: "half" });
+
+  const streamRes = await readBoundedUtf8Body(reqWithStream, MAX_WEBHOOK_BODY_BYTES);
+  assert.equal(streamRes.ok, false);
+  assert.equal(streamRes.status, 413);
+  assert.equal(
+    streamCancelled,
+    true,
+    "Oversized stream must be cancelled early without buffering remaining chunks"
+  );
+  assert.ok(
+    chunksEmitted < 20,
+    `Expected early abort before chunk 20, stopped at chunk ${chunksEmitted}`
+  );
+
+  const headerReq = new Request("http://localhost/api/webhook/botsailor", {
+    method: "POST",
+    headers: { "content-length": String(MAX_WEBHOOK_BODY_BYTES + 1) },
+    body: JSON.stringify({ message: "small" }),
+  });
+  const headerRes = await readBoundedUtf8Body(headerReq, MAX_WEBHOOK_BODY_BYTES);
+  assert.equal(headerRes.ok, false);
+  assert.equal(headerRes.status, 413);
+
+  const validUnicode = JSON.stringify({ message: "🏋️‍♂️ Namaste 中" });
+  const validReq = new Request("http://localhost/api/webhook/botsailor", {
+    method: "POST",
+    body: validUnicode,
+  });
+  const validRes = await readBoundedUtf8Body(validReq, MAX_WEBHOOK_BODY_BYTES);
+  assert.equal(validRes.ok, true);
+  if (validRes.ok) {
+    assert.equal(validRes.rawText, validUnicode);
+    assert.equal(validRes.byteLength, Buffer.byteLength(validUnicode, "utf8"));
+  }
 });
 
 async function main() {

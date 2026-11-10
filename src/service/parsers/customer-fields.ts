@@ -1,17 +1,38 @@
 import type { Gender } from "@/types";
 
+const OPT_OUT_GENDER_VALUES = new Set([
+  "prefer not to say",
+  "prefer not to disclose",
+  "prefer not to answer",
+  "rather not say",
+  "do not wish to say",
+  "pnts",
+]);
+
 /**
- * Normalizes gender strings into the canonical domain Gender enum.
+ * Normalizes explicit gender values into the canonical domain Gender enum.
+ * Rejects free-form preference sentences (e.g. "I prefer evenings") so
+ * conversational scheduling preferences never overwrite demographic fields.
  */
 export function parseGender(raw: unknown): Gender | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
-  const val = raw.trim().toLowerCase();
-  if (val === "male" || val === "m") return "MALE";
-  if (val === "female" || val === "f") return "FEMALE";
-  if (val === "other" || val === "o" || val === "non_binary" || val === "non-binary") {
+  const normalized = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, " ")
+    .replace(/[.!?]+$/, "");
+
+  if (normalized === "male" || normalized === "m") return "MALE";
+  if (normalized === "female" || normalized === "f") return "FEMALE";
+  if (
+    normalized === "other" ||
+    normalized === "o" ||
+    normalized === "non binary" ||
+    normalized === "nonbinary"
+  ) {
     return "OTHER";
   }
-  if (val.includes("prefer") || val === "pnts") return "PREFER_NOT_TO_SAY";
+  if (OPT_OUT_GENDER_VALUES.has(normalized)) return "PREFER_NOT_TO_SAY";
   return null;
 }
 

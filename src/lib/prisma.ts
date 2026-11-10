@@ -18,9 +18,9 @@ const globalForPrisma = globalThis as unknown as {
 
 /**
  * Lazily instantiates (or returns cached) PrismaClient on first query access.
- * Deferring instantiation prevents module import side effects during offline
- * unit tests and ensures `ensureSafeTestDatabase()` overrides `DATABASE_URL`
- * before any connection pool is constructed.
+ * Caches one singleton client per sanitized connection URL across all environments
+ * (production, development, and test) and explicitly disconnects any superseded client
+ * if `DATABASE_URL` switches at runtime (e.g., `ensureSafeTestDatabase()`).
  */
 export function getPrismaClient(): PrismaClient {
   const rawConnectionString = process.env.DATABASE_URL;
@@ -34,12 +34,17 @@ export function getPrismaClient(): PrismaClient {
     return globalForPrisma.prisma;
   }
 
+  const previousClient = globalForPrisma.prisma;
   const adapter = new PrismaPg({ connectionString });
   const client = new PrismaClient({ adapter });
 
-  if (process.env.NODE_ENV !== "production" || process.env.TEST_DATABASE_URL) {
-    globalForPrisma.prisma = client;
-    globalForPrisma.prismaConnectionUrl = connectionString;
+  globalForPrisma.prisma = client;
+  globalForPrisma.prismaConnectionUrl = connectionString;
+
+  if (previousClient) {
+    void previousClient.$disconnect().catch((err) => {
+      console.error("[Prisma] Failed to disconnect superseded client:", err);
+    });
   }
 
   return client;

@@ -10,8 +10,10 @@ import {
   extractDiagnosticKeys,
 } from "@/lib/botsailor/service";
 import type { BotSailorInboundPayload, BotSailorSource } from "@/lib/botsailor/types";
-
-const MAX_BODY_BYTES = 512 * 1024; // 512KB payload ceiling
+import {
+  MAX_WEBHOOK_BODY_BYTES,
+  readBoundedUtf8Body,
+} from "@/runtime/http/read-bounded-body";
 
 interface ErrorWithIngestionMeta {
   sourceType?: BotSailorSource;
@@ -33,7 +35,10 @@ function getIngestionErrorMeta(err: unknown): ErrorWithIngestionMeta {
   if (err && typeof err === "object") {
     const candidate = err as Record<string, unknown>;
     return {
-      sourceType: typeof candidate.sourceType === "string" ? (candidate.sourceType as BotSailorSource) : undefined,
+      sourceType:
+        typeof candidate.sourceType === "string"
+          ? (candidate.sourceType as BotSailorSource)
+          : undefined,
       diagnosticKeys:
         candidate.diagnosticKeys && typeof candidate.diagnosticKeys === "object"
           ? (candidate.diagnosticKeys as ErrorWithIngestionMeta["diagnosticKeys"])
@@ -55,8 +60,7 @@ function getIngestionErrorMeta(err: unknown): ErrorWithIngestionMeta {
 function extractProvidedSecret(request: NextRequest, searchParams: URLSearchParams): string | null {
   // 1. Check custom headers (preferred)
   const headerSecret =
-    request.headers.get("x-botsailor-secret") ||
-    request.headers.get("x-webhook-secret");
+    request.headers.get("x-botsailor-secret") || request.headers.get("x-webhook-secret");
   if (headerSecret) return headerSecret;
 
   // 2. Check Authorization: Bearer <token>
@@ -95,7 +99,8 @@ export async function GET() {
  */
 export async function POST(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const requestedGym = searchParams.get("gym") || searchParams.get("gym_slug") || searchParams.get("gym_id");
+  const requestedGym =
+    searchParams.get("gym") || searchParams.get("gym_slug") || searchParams.get("gym_id");
 
   // 1. Security Check: Validate secret from headers or query params
   const providedSecret = extractProvidedSecret(request, searchParams);
@@ -111,25 +116,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 2. Enforce payload size limit and parse request JSON body safely
-  const contentLength = request.headers.get("content-length");
-  if (contentLength && parseInt(contentLength, 10) > MAX_BODY_BYTES) {
+  // 2. Enforce streaming UTF-8 byte ceiling and parse request JSON body safely
+  const bodyRead = await readBoundedUtf8Body(request, MAX_WEBHOOK_BODY_BYTES);
+  if (!bodyRead.ok) {
     return NextResponse.json(
-      { success: false, error: "Payload too large" },
-      { status: 413 }
+      { success: false, error: bodyRead.error },
+      { status: bodyRead.status }
     );
   }
 
   let rawBody: unknown;
   try {
-    const rawText = await request.text();
-    if (rawText.length > MAX_BODY_BYTES) {
-      return NextResponse.json(
-        { success: false, error: "Payload too large" },
-        { status: 413 }
-      );
-    }
-    rawBody = JSON.parse(rawText);
+    rawBody = JSON.parse(bodyRead.rawText);
   } catch {
     try {
       await recordBotSailorFailedActivity({
@@ -168,7 +166,12 @@ export async function POST(request: NextRequest) {
     // PR 2.1 Requirement 3: Safe diagnostics without customer answers, secrets, or PII
     const sourceType =
       errMeta.sourceType ||
-      extractExplicitSource(anyBody as BotSailorInboundPayload, anyBody, searchParams, request.headers) ||
+      extractExplicitSource(
+        anyBody as BotSailorInboundPayload,
+        anyBody,
+        searchParams,
+        request.headers
+      ) ||
       "unknown";
     const diagnosticKeys = errMeta.diagnosticKeys || extractDiagnosticKeys(anyBody);
 
