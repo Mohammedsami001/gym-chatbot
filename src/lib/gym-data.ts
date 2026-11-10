@@ -405,12 +405,26 @@ export async function findLeadForGym(gymId: string, leadId: string) {
   // Match the activity timeline with customer details and update them accordingly
   if (lead.customer && lead.activities && lead.activities.length > 0) {
     const latestSession = lead.enquirySessions?.[0] ?? null;
-    await syncCustomerWithActivityDetails(
+    const matched = await syncCustomerWithActivityDetails(
       lead.customer,
       lead.activities,
       gymId,
-      latestSession
+      latestSession,
+      lead
     );
+
+    // If a trial was booked in activities and lead had 0 trialRequests, reload trialRequests (Resolves Devin Review)
+    if (matched.trialRequested && matched.trialDate && (!lead.trialRequests || lead.trialRequests.length === 0)) {
+      if (lead.status !== "CONVERTED" && lead.status !== "LOST" && !lead.closedAt) {
+        const refreshedTrials = await prisma.trialRequest.findMany({
+          where: { leadId: lead.id },
+          orderBy: { createdAt: "desc" },
+        });
+        lead.trialRequests = refreshedTrials;
+        lead.status = "TRIAL_BOOKED";
+        lead.calculatedPriority = "HIGH";
+      }
+    }
   }
 
   return lead;
