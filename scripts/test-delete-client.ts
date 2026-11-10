@@ -109,7 +109,7 @@ async function runDeleteTestSuite() {
     },
   });
 
-  const testAnswer1 = await prisma.answerHistory.create({
+  await prisma.answerHistory.create({
     data: {
       sessionId: testSession.id,
       questionKey: "fitness_goal",
@@ -119,7 +119,7 @@ async function runDeleteTestSuite() {
     },
   });
 
-  const testAnswer2 = await prisma.answerHistory.create({
+  await prisma.answerHistory.create({
     data: {
       sessionId: testSession.id,
       questionKey: "workout_experience",

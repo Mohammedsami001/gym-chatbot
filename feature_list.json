@@ -262,7 +262,7 @@
       "name": "Stage 2: Lint Repair & Architectural Layer Enforcement",
       "category": "harness",
       "description": "Repair baseline ESLint errors to 0, enforce Types->Config->Repo->Service->Runtime->UI dependency rules via ESLint & structural architecture checks, remove dead UI scaffolding, harden multi-tenant resolveGym, and eliminate read-path mutations.",
-      "status": "planned",
+      "status": "in_progress",
       "acceptanceCriteria": [
         "npm run lint and npx tsc --noEmit pass with 0 errors",
         "ESLint & architecture-check.ts reject reverse layer imports and import cycles in CI",
@@ -273,11 +273,15 @@
         "docs/architecture/dependency-rules.md",
         "docs/engineering/coding-standards.md"
       ],
-      "tests": [],
+      "tests": [
+        "scripts/engineering/architecture-check.ts"
+      ],
       "dependencies": [
         "HARNESS-STAGE-1"
       ],
-      "knownLimitations": []
+      "knownLimitations": [
+        "Stage 2A complete (0 lint errors/warnings); 13 documented Stage 2B allowlisted boundary exceptions remain until Stage 2B refactor completes"
+      ]
     },
     {
       "id": "HARNESS-STAGE-3",

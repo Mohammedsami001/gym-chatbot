@@ -1,16 +1,14 @@
 import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import type { Prisma, Gender, Priority, LeadStatus } from "@/generated/prisma/client";
+import type { Prisma, Gender, Priority, LeadStatus, EnquirySessionStatus } from "@/generated/prisma/client";
 import { normalizePhoneE164 } from "@/lib/conversation/phone";
 import { validateCustomerName } from "@/lib/conversation/question-flow";
-import { resolveTrialAppointmentDate } from "@/lib/conversation/trial-service";
 import { getOrCreateActiveSession } from "@/lib/conversation/session-manager";
 import { invalidateGymCache } from "@/lib/gym-data";
 import {
   parseAgeFromText,
   isFitnessGoalText,
   normalizeFitnessGoal,
-  isMembershipPlanText,
   isCustomerNameText,
   matchActivityToCustomerDetails,
   parseDateFromText,
@@ -311,13 +309,23 @@ export function parseAge(raw: unknown): number | null {
   return null;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
 /**
  * Safely extracts a property from a container object using case-insensitive,
  * underscore/space-agnostic key matching.
  */
-export function getNormalizedProperty(obj: unknown, ...keys: string[]): any {
+export function getNormalizedProperty(obj: unknown, ...keys: string[]): unknown {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return undefined;
-  const record = obj as Record<string, any>;
+  const record = obj as Record<string, unknown>;
   for (const key of keys) {
     if (record[key] !== undefined && record[key] !== null && record[key] !== "") {
       return record[key];
@@ -340,7 +348,7 @@ export function getNormalizedProperty(obj: unknown, ...keys: string[]): any {
  */
 export function extractExplicitSource(
   body: BotSailorInboundPayload,
-  anyBody: Record<string, any>,
+  anyBody: Record<string, unknown>,
   searchParams?: URLSearchParams,
   headers?: Headers | Record<string, string | string[] | undefined>
 ): BotSailorSource | null {
@@ -419,10 +427,8 @@ export function extractExplicitSource(
  * Checks whether a button click represents an interactive menu or list selection.
  */
 export function checkIsMenuSelection(
-  body: BotSailorInboundPayload,
-  anyBody: Record<string, any>,
-  buttonPayload: string | null,
-  buttonTitle: string | null
+  anyBody: Record<string, unknown>,
+  buttonPayload: string | null
 ): boolean {
   if (anyBody.list_reply || anyBody.menu_title || anyBody.menu_item || anyBody.menu || anyBody.menu_id) {
     return true;
@@ -485,7 +491,7 @@ function hasGenuineQuestionnaireAnswers(container: unknown): boolean {
  */
 export function resolveBotSailorClassification(
   body: BotSailorInboundPayload,
-  anyBody: Record<string, any>,
+  anyBody: Record<string, unknown>,
   searchParams?: URLSearchParams,
   headers?: Headers | Record<string, string | string[] | undefined>
 ): {
@@ -589,7 +595,7 @@ export function resolveBotSailorClassification(
 
   // 3. Fallback payload inference based on button / message signals
   // Button click / Quick reply interaction (standalone clicks without submission payload)
-  const isButtonEcho = parseButtonReplyEcho(rawMessageText);
+  const isButtonEcho = parseButtonReplyEcho(asString(rawMessageText));
   const hasButtonSignal = Boolean(
     body.button_text ||
     body.button_title ||
@@ -632,7 +638,7 @@ export function resolveBotSailorClassification(
  */
 export function classifyBotSailorEvent(
   body: BotSailorInboundPayload,
-  anyBody: Record<string, any>,
+  anyBody: Record<string, unknown>,
   searchParams?: URLSearchParams,
   headers?: Headers | Record<string, string | string[] | undefined>
 ): BotSailorEventType {
@@ -839,7 +845,7 @@ export function extractDiagnosticKeys(anyBody: unknown): {
     return { topLevel: [], nested: {} };
   }
 
-  const record = anyBody as Record<string, any>;
+  const record = anyBody as Record<string, unknown>;
   const topLevel: string[] = [];
 
   for (const k of Object.keys(record)) {
@@ -953,8 +959,16 @@ function extractContainerPhoneCandidates(container: unknown): unknown[] {
  */
 export function extractAndNormalizeBotSailorPhone(
   body: BotSailorInboundPayload,
-  anyBody: Record<string, any>
+  anyBody: Record<string, unknown>
 ): { phoneE164?: string; error: "missing" | "invalid" } {
+  const subscriber = asRecord(anyBody.subscriber);
+  const contact = asRecord(anyBody.contact);
+  const data = asRecord(anyBody.data);
+  const dataSubscriber = asRecord(data?.subscriber);
+  const variables = asRecord(anyBody.variables);
+  const inputData = asRecord(anyBody.input_data);
+  const formData = asRecord(anyBody.form_data);
+
   const candidatePool: unknown[] = [
     // 1. Top-level verified phone fields (prioritized in established order)
     body.phone,
@@ -972,80 +986,80 @@ export function extractAndNormalizeBotSailorPhone(
     anyBody.chat_id, // Core BotSailor WhatsApp subscriber/chat identifier
 
     // 2. Nested subscriber object
-    anyBody.subscriber?.phone_number,
-    anyBody.subscriber?.phone,
-    anyBody.subscriber?.phone_no,
-    anyBody.subscriber?.mobile,
-    anyBody.subscriber?.mobile_no,
-    anyBody.subscriber?.whatsapp_number,
-    anyBody.subscriber?.whatsapp_id,
-    anyBody.subscriber?.whatsapp_no,
-    anyBody.subscriber?.user_phone,
-    anyBody.subscriber?.chat_id,
-    ...extractContainerPhoneCandidates(anyBody.subscriber),
+    subscriber?.phone_number,
+    subscriber?.phone,
+    subscriber?.phone_no,
+    subscriber?.mobile,
+    subscriber?.mobile_no,
+    subscriber?.whatsapp_number,
+    subscriber?.whatsapp_id,
+    subscriber?.whatsapp_no,
+    subscriber?.user_phone,
+    subscriber?.chat_id,
+    ...extractContainerPhoneCandidates(subscriber),
 
     // 3. Nested contact object
-    anyBody.contact?.phone_number,
-    anyBody.contact?.phone,
-    anyBody.contact?.phone_no,
-    anyBody.contact?.mobile,
-    anyBody.contact?.mobile_no,
-    anyBody.contact?.whatsapp_number,
-    anyBody.contact?.whatsapp_no,
-    anyBody.contact?.user_phone,
-    anyBody.contact?.chat_id,
-    ...extractContainerPhoneCandidates(anyBody.contact),
+    contact?.phone_number,
+    contact?.phone,
+    contact?.phone_no,
+    contact?.mobile,
+    contact?.mobile_no,
+    contact?.whatsapp_number,
+    contact?.whatsapp_no,
+    contact?.user_phone,
+    contact?.chat_id,
+    ...extractContainerPhoneCandidates(contact),
 
     // 4. Nested data container
-    anyBody.data?.phone_number,
-    anyBody.data?.phone,
-    anyBody.data?.phone_no,
-    anyBody.data?.mobile,
-    anyBody.data?.mobile_no,
-    anyBody.data?.whatsapp_number,
-    anyBody.data?.whatsapp_no,
-    anyBody.data?.user_phone,
-    anyBody.data?.chat_id,
-    anyBody.data?.subscriber?.phone_number,
-    anyBody.data?.subscriber?.phone,
-    ...extractContainerPhoneCandidates(anyBody.data),
+    data?.phone_number,
+    data?.phone,
+    data?.phone_no,
+    data?.mobile,
+    data?.mobile_no,
+    data?.whatsapp_number,
+    data?.whatsapp_no,
+    data?.user_phone,
+    data?.chat_id,
+    dataSubscriber?.phone_number,
+    dataSubscriber?.phone,
+    ...extractContainerPhoneCandidates(data),
 
     // 5. Nested variables container (BotSailor user variables)
-    anyBody.variables?.phone,
-    anyBody.variables?.phone_number,
-    anyBody.variables?.phone_no,
-    anyBody.variables?.mobile,
-    anyBody.variables?.mobile_no,
-    anyBody.variables?.user_phone,
-    anyBody.variables?.whatsapp_number,
-    anyBody.variables?.whatsapp_no,
-    anyBody.variables?.contact_number,
-    anyBody.variables?.contact_no,
-    anyBody.variables?.chat_id,
-    ...extractContainerPhoneCandidates(anyBody.variables),
+    variables?.phone,
+    variables?.phone_number,
+    variables?.phone_no,
+    variables?.mobile,
+    variables?.mobile_no,
+    variables?.user_phone,
+    variables?.whatsapp_number,
+    variables?.whatsapp_no,
+    variables?.contact_number,
+    variables?.contact_no,
+    variables?.chat_id,
+    ...extractContainerPhoneCandidates(variables),
 
     // 6. Nested input_data container (BotSailor User Input Flow)
-    anyBody.input_data?.phone,
-    anyBody.input_data?.phone_number,
-    anyBody.input_data?.phone_no,
-    anyBody.input_data?.mobile,
-    anyBody.input_data?.mobile_no,
-    anyBody.input_data?.user_phone,
-    anyBody.input_data?.whatsapp_number,
-    anyBody.input_data?.whatsapp_no,
-    anyBody.input_data?.contact_number,
-    anyBody.input_data?.contact_no,
-    anyBody.input_data?.chat_id,
-    ...extractContainerPhoneCandidates(anyBody.input_data),
+    inputData?.phone,
+    inputData?.phone_number,
+    inputData?.phone_no,
+    inputData?.mobile,
+    inputData?.mobile_no,
+    inputData?.user_phone,
+    inputData?.whatsapp_number,
+    inputData?.whatsapp_no,
+    inputData?.contact_number,
+    inputData?.contact_no,
+    inputData?.chat_id,
+    ...extractContainerPhoneCandidates(inputData),
 
     // 7. Nested form_data container
-    anyBody.form_data?.phone,
-    anyBody.form_data?.phone_number,
-    anyBody.form_data?.phone_no,
-    anyBody.form_data?.mobile,
-    anyBody.form_data?.mobile_no,
-    anyBody.form_data?.user_phone,
-    ...extractContainerPhoneCandidates(anyBody.form_data),
+    formData?.phone,
+    formData?.phone_number,
+    formData?.phone_no,
+    formData?.mobile,
+    formData?.mobile_no,
+    formData?.user_phone,
+    ...extractContainerPhoneCandidates(formData),
 
     // 8. Dedicated question answers container
     body.answers?.phone,
@@ -1081,9 +1095,9 @@ export function extractAndNormalizeBotSailorPhone(
     anyBody.msisdn,
     anyBody.customer_phone,
     anyBody.subscriber_phone,
-    anyBody.subscriber?.telephone,
-    anyBody.subscriber?.msisdn,
-    anyBody.contact?.msisdn,
+    subscriber?.telephone,
+    subscriber?.msisdn,
+    contact?.msisdn,
   ];
 
   let hasCandidate = false;
@@ -1114,7 +1128,7 @@ export function extractAndNormalizeBotSailorPhone(
  */
 export function extractBotSailorPhoneCandidate(
   body: BotSailorInboundPayload,
-  anyBody: Record<string, any>
+  anyBody: Record<string, unknown>
 ): string | null {
   return extractAndNormalizeBotSailorPhone(body, anyBody).phoneE164 || null;
 }
@@ -1136,7 +1150,7 @@ export function parseBotSailorPayload(
   }
 
   const body = rawBody as BotSailorInboundPayload;
-  const anyBody = rawBody as Record<string, any>;
+  const anyBody = rawBody as Record<string, unknown>;
 
   // 1. Resolve event classification and source type FIRST (PR 2.1 Requirement 2)
   // Ensures source metadata is available for diagnostics even if phone extraction fails
@@ -1165,13 +1179,22 @@ export function parseBotSailorPayload(
 
   const phoneE164 = phoneResult.phoneE164;
 
+  const subscriber = asRecord(anyBody.subscriber);
+  const contact = asRecord(anyBody.contact);
+  const data = asRecord(anyBody.data);
+  const conversation = asRecord(anyBody.conversation);
+  const button = asRecord(anyBody.button);
+  const quickReply = asRecord(anyBody.quick_reply);
+  const listReply = asRecord(anyBody.list_reply);
+  const postback = asRecord(anyBody.postback);
+
   // Extract subscriber ID if provided by BotSailor (bounded to MAX_SUBSCRIBER_ID_LENGTH)
   const rawSubscriberId =
     body.subscriber_id ||
-    anyBody.subscriber?.id ||
-    anyBody.subscriber?.subscriber_id ||
+    subscriber?.id ||
+    subscriber?.subscriber_id ||
     anyBody.subscriber_id ||
-    anyBody.data?.subscriber_id ||
+    data?.subscriber_id ||
     null;
   const subscriberId =
     typeof rawSubscriberId === "string" && rawSubscriberId.trim()
@@ -1199,7 +1222,7 @@ export function parseBotSailorPayload(
   // Extract conversation ID if provided
   const rawConversationId =
     body.conversation_id ||
-    anyBody.conversation?.id ||
+    conversation?.id ||
     anyBody.chat_id ||
     anyBody.session_id ||
     null;
@@ -1220,11 +1243,11 @@ export function parseBotSailorPayload(
     body.button_text ||
     body.button_title ||
     body.title ||
-    anyBody.button?.text ||
-    anyBody.button?.title ||
-    anyBody.quick_reply?.text ||
-    anyBody.quick_reply?.title ||
-    anyBody.list_reply?.title ||
+    button?.text ||
+    button?.title ||
+    quickReply?.text ||
+    quickReply?.title ||
+    listReply?.title ||
     anyBody.menu_item ||
     null;
   const buttonTitle =
@@ -1235,10 +1258,10 @@ export function parseBotSailorPayload(
   const rawButtonPayload =
     body.button_payload ||
     body.payload ||
-    anyBody.button?.payload ||
-    anyBody.quick_reply?.payload ||
-    anyBody.list_reply?.id ||
-    anyBody.postback?.payload ||
+    button?.payload ||
+    quickReply?.payload ||
+    listReply?.id ||
+    postback?.payload ||
     anyBody.menu_id ||
     null;
   const buttonPayload =
@@ -1248,7 +1271,7 @@ export function parseBotSailorPayload(
       ? String(rawButtonPayload)
       : null;
 
-  const isMenuSelection = checkIsMenuSelection(body, anyBody, buttonPayload, buttonTitle);
+  const isMenuSelection = checkIsMenuSelection(anyBody, buttonPayload);
   const rawMenuTitle = anyBody.menu_title || anyBody.menu || null;
   const menuTitle =
     typeof rawMenuTitle === "string" && rawMenuTitle.trim()
@@ -1303,19 +1326,10 @@ export function parseBotSailorPayload(
   );
 
   // Keep fresh custom fields (explicitly submitted in current flow/form) separate from persistent subscriber attributes (Resolves Devin Review)
-  const freshCustomFields =
-    (body.custom_fields && typeof body.custom_fields === "object" && !Array.isArray(body.custom_fields))
-      ? body.custom_fields
-      : (anyBody.custom_fields && typeof anyBody.custom_fields === "object" && !Array.isArray(anyBody.custom_fields))
-        ? anyBody.custom_fields
-        : null;
+  const freshCustomFields = asRecord(body.custom_fields) ?? asRecord(anyBody.custom_fields);
 
   const persistentSubscriberFields =
-    (anyBody.subscriber?.custom_fields && typeof anyBody.subscriber.custom_fields === "object" && !Array.isArray(anyBody.subscriber.custom_fields))
-      ? anyBody.subscriber.custom_fields
-      : (anyBody.contact?.custom_fields && typeof anyBody.contact.custom_fields === "object" && !Array.isArray(anyBody.contact.custom_fields))
-        ? anyBody.contact.custom_fields
-        : null;
+    asRecord(subscriber?.custom_fields) ?? asRecord(contact?.custom_fields);
 
   // 3. Extract customer name
   // Differentiate fresh submission values from persistent subscriber custom_fields (Resolves Devin Review)
@@ -1365,11 +1379,11 @@ export function parseBotSailorPayload(
             : null)
         : null) ||
       (body.first_name ? `${body.first_name} ${body.last_name || ""}`.trim() : null) ||
-      (anyBody.subscriber?.first_name
-        ? `${anyBody.subscriber.first_name} ${anyBody.subscriber.last_name || ""}`.trim()
+      (subscriber?.first_name
+        ? `${subscriber.first_name} ${subscriber.last_name || ""}`.trim()
         : null) ||
-      anyBody.subscriber?.name ||
-      anyBody.contact?.name;
+      subscriber?.name ||
+      contact?.name;
 
     if (rawFallbackName && typeof rawFallbackName === "string") {
       const check = validateCustomerName(rawFallbackName);
@@ -1392,7 +1406,7 @@ export function parseBotSailorPayload(
     submittedAge ??
     (freshCustomFields ? parseAge(getNormalizedProperty(freshCustomFields, "age", "customer_age", "user_age")) : null) ??
     (persistentSubscriberFields ? parseAge(getNormalizedProperty(persistentSubscriberFields, "age", "customer_age", "user_age")) : null) ??
-    parseAge(anyBody.subscriber?.age);
+    parseAge(subscriber?.age);
 
   const submittedGender =
     parseGender(getNormalizedProperty(body.answers, "gender", "sex", "customer_gender", "user_gender")) ??
@@ -1406,7 +1420,7 @@ export function parseBotSailorPayload(
     submittedGender ??
     (freshCustomFields ? parseGender(getNormalizedProperty(freshCustomFields, "gender", "sex", "customer_gender", "user_gender")) : null) ??
     (persistentSubscriberFields ? parseGender(getNormalizedProperty(persistentSubscriberFields, "gender", "sex", "customer_gender", "user_gender")) : null) ??
-    parseGender(anyBody.subscriber?.gender);
+    parseGender(subscriber?.gender);
 
   // 5. Extract fitness goal (strictly fitness goals, never membership plans)
   const rawSubmittedGoal =
@@ -1654,48 +1668,48 @@ export function parseBotSailorPayload(
 
   // 9. Extract trial booking ONLY if explicitly requested (Resolves Devin Issue 1 & Issue 3)
   const explicitTrialDate =
-    getNormalizedProperty(body.answers, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day") ||
-    getNormalizedProperty(body.input_data, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day") ||
-    getNormalizedProperty(anyBody.form_data, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day") ||
-    getNormalizedProperty(body.variables, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day") ||
+    asString(getNormalizedProperty(body.answers, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day")) ||
+    asString(getNormalizedProperty(body.input_data, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day")) ||
+    asString(getNormalizedProperty(anyBody.form_data, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day")) ||
+    asString(getNormalizedProperty(body.variables, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day")) ||
     (freshCustomFields
-      ? getNormalizedProperty(freshCustomFields, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day")
+      ? asString(getNormalizedProperty(freshCustomFields, "trial_date", "appointment_date", "booking_date", "trial_requested_for", "trial_day"))
       : null) ||
     body.trial_date ||
     body.appointment_date ||
     body.trial_requested_for ||
-    body.booking_date ||
+    asString(body.booking_date) ||
     (typeof body.custom_fields?.trial_date === "string" ? body.custom_fields.trial_date : null) ||
     (typeof body.custom_fields?.appointment_date === "string" ? body.custom_fields.appointment_date : null) ||
     (typeof body.custom_fields?.booking_date === "string" ? body.custom_fields.booking_date : null) ||
     (typeof body.answers?.trial_date === "string" ? body.answers.trial_date : null);
 
   const fallbackDate =
-    getNormalizedProperty(body.answers, "date", "preferred_date") ||
-    getNormalizedProperty(body.input_data, "date", "preferred_date") ||
-    getNormalizedProperty(anyBody.form_data, "date", "preferred_date") ||
-    getNormalizedProperty(body.variables, "date", "preferred_date") ||
+    asString(getNormalizedProperty(body.answers, "date", "preferred_date")) ||
+    asString(getNormalizedProperty(body.input_data, "date", "preferred_date")) ||
+    asString(getNormalizedProperty(anyBody.form_data, "date", "preferred_date")) ||
+    asString(getNormalizedProperty(body.variables, "date", "preferred_date")) ||
     (freshCustomFields
-      ? getNormalizedProperty(freshCustomFields, "date", "preferred_date")
+      ? asString(getNormalizedProperty(freshCustomFields, "date", "preferred_date"))
       : null) ||
-    body.date ||
-    body.preferred_date ||
+    asString(body.date) ||
+    asString(body.preferred_date) ||
     (typeof body.custom_fields?.date === "string" ? body.custom_fields.date : null) ||
     (typeof body.custom_fields?.preferred_date === "string" ? body.custom_fields.preferred_date : null) ||
     (typeof body.answers?.date === "string" ? body.answers.date : null);
 
   const rawTrialSlot =
-    getNormalizedProperty(body.answers, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time") ||
-    getNormalizedProperty(body.input_data, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time") ||
-    getNormalizedProperty(anyBody.form_data, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time") ||
-    getNormalizedProperty(body.variables, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time") ||
+    asString(getNormalizedProperty(body.answers, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time")) ||
+    asString(getNormalizedProperty(body.input_data, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time")) ||
+    asString(getNormalizedProperty(anyBody.form_data, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time")) ||
+    asString(getNormalizedProperty(body.variables, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time")) ||
     (freshCustomFields
-      ? getNormalizedProperty(freshCustomFields, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time")
+      ? asString(getNormalizedProperty(freshCustomFields, "trial_slot", "slot", "time_slot", "preferred_slot", "preferred_time", "trial_time"))
       : null) ||
     body.trial_slot ||
     body.slot ||
     body.time_slot ||
-    body.preferred_slot ||
+    asString(body.preferred_slot) ||
     body.preferred_time ||
     (typeof body.custom_fields?.trial_slot === "string" ? body.custom_fields.trial_slot : null) ||
     (typeof body.custom_fields?.slot === "string" ? body.custom_fields.slot : null) ||
@@ -1866,9 +1880,10 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
     );
 
     if (!isDesignatedGym && !hasGymSpecificSecret) {
-      const err = new Error(`Forbidden: Webhook credential is not authorized to submit leads for gym '${targetGymIdentifier}'.`);
-      (err as any).statusCode = 403;
-      throw err;
+      throw new BotSailorIngestionError(
+        `Forbidden: Webhook credential is not authorized to submit leads for gym '${targetGymIdentifier}'.`,
+        { statusCode: 403 }
+      );
     }
 
     return bySlugOrId;
@@ -1964,7 +1979,7 @@ export async function ingestBotSailorSubmission(
 ): Promise<BotSailorIngestResult> {
   const gym = await resolveGym(parsed.targetGymIdentifier, providedSecret);
 
-  const { phoneE164, name, age, gender, fitnessGoal, messageText, subscriberId, answers, trialBooking } = parsed;
+  const { phoneE164, name, age, gender, messageText, subscriberId, answers, trialBooking } = parsed;
 
   // 1. Verify lead qualification threshold
   const qualification = isLeadSubmission(parsed);
@@ -2218,7 +2233,9 @@ export async function ingestBotSailorSubmission(
 
           // Find the most recent trial booking event (if any). Any intent before this is already consumed.
           const lastBookingIndex = recentActivities.findIndex(
-            (a) => a.type === "BOTSAILOR_TRIAL_REQUESTED" || (a.metadata && (a.metadata as any).trialBooked === true)
+            (a) =>
+              a.type === "BOTSAILOR_TRIAL_REQUESTED" ||
+              (a.metadata as { trialBooked?: unknown } | null)?.trialBooked === true
           );
 
           // Only inspect unconsumed activities that occurred strictly AFTER the last completed booking
@@ -2282,11 +2299,7 @@ export async function ingestBotSailorSubmission(
           /(?:provide\s*details|start\s*questionnaire|give\s*details|enter\s*details|begin\s*questionnaire)/i.test(combinedButtonContext)
         );
 
-        // Skip Details button click
-        const isSkipDetails = Boolean(
-          (parsed.eventType === "BUTTON_CLICK" || buttonReplyEchoTitle) &&
-          /(?:skip\s*details|^skip$|not\s*now|later)/i.test(combinedButtonContext)
-        );
+        // Skip Details / "not now" button clicks intentionally stay at LOW priority and NEW status.
 
         // Actual questionnaire submission with data
         const isQuestionnaireSubmission = Boolean(
@@ -2384,7 +2397,7 @@ export async function ingestBotSailorSubmission(
 
         // 3. Resolve EnquirySession
         // Look for existing ACTIVE session first
-        let session = await tx.enquirySession.findFirst({
+        let session: { id: string; status: EnquirySessionStatus } | null = await tx.enquirySession.findFirst({
           where: {
             gymId: gym.id,
             customerId,
@@ -2420,7 +2433,7 @@ export async function ingestBotSailorSubmission(
           } else {
             // Either customer has no session at all (first-touch), or customer is submitting new questionnaire answers
             const sessionContext = await getOrCreateActiveSession(gym.id, customerId, leadId, tx);
-            session = sessionContext.session as any;
+            session = sessionContext.session;
           }
         }
 
@@ -2677,9 +2690,9 @@ export async function ingestBotSailorSubmission(
           });
 
           isEchoDuplicate = recentButtonActivities.some((act) => {
-            const meta = act.metadata as Record<string, any> | null;
+            const meta = act.metadata as { buttonTitle?: unknown; isButtonEcho?: boolean } | null;
             const matchesTitle =
-              (meta?.buttonTitle && meta.buttonTitle.toLowerCase() === buttonReplyEchoTitle.toLowerCase()) ||
+              (typeof meta?.buttonTitle === "string" && meta.buttonTitle.toLowerCase() === buttonReplyEchoTitle.toLowerCase()) ||
               (act.description && act.description.toLowerCase().includes(buttonReplyEchoTitle.toLowerCase()));
             const isGenuineClick = meta?.isButtonEcho !== true;
             return matchesTitle && isGenuineClick;
@@ -2699,9 +2712,9 @@ export async function ingestBotSailorSubmission(
           });
 
           isEchoDuplicate = recentEchoActivities.some((act) => {
-            const meta = act.metadata as Record<string, any> | null;
+            const meta = act.metadata as { buttonTitle?: unknown; isButtonEcho?: boolean } | null;
             const matchesTitle =
-              (meta?.buttonTitle && meta.buttonTitle.toLowerCase() === parsed.buttonTitle!.toLowerCase()) ||
+              (typeof meta?.buttonTitle === "string" && meta.buttonTitle.toLowerCase() === parsed.buttonTitle!.toLowerCase()) ||
               (act.description && act.description.toLowerCase().includes(parsed.buttonTitle!.toLowerCase()));
             const isPrecedingEcho = meta?.isButtonEcho === true;
             return matchesTitle && isPrecedingEcho;
@@ -2843,13 +2856,21 @@ export async function ingestBotSailorSubmission(
         maxWait: 15000,
         timeout: 35000,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       lastError = err;
+      const errObj =
+        err && typeof err === "object"
+          ? (err as {
+              code?: string;
+              message?: string;
+              meta?: { driverAdapterError?: { message?: string; cause?: { message?: string } } };
+            })
+          : null;
       const isUniqueConflict =
-        err?.code === "P2002" ||
-        err?.message?.includes("Unique constraint failed") ||
-        err?.meta?.driverAdapterError?.cause?.message?.includes("duplicate key") ||
-        err?.meta?.driverAdapterError?.message?.includes("UniqueConstraintViolation");
+        errObj?.code === "P2002" ||
+        errObj?.message?.includes("Unique constraint failed") ||
+        errObj?.meta?.driverAdapterError?.cause?.message?.includes("duplicate key") ||
+        errObj?.meta?.driverAdapterError?.message?.includes("UniqueConstraintViolation");
 
       if (isUniqueConflict && attempt < MAX_RETRIES) {
         // Concurrent delivery race condition: another concurrent webhook just created the record.

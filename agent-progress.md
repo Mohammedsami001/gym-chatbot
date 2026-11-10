@@ -6,7 +6,7 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Current Implementation State (as of 2026-11-10)
 - **Default Branch (`main`)**: `ba062be` (includes PR #16 `feat/pr3-customer-data-integrity` merged cleanly).
-- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (Stage 1 of Full Codebase Harness Engineering Initiative).
+- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (stacked Stage 1 -> Stage 2A complete; starting Stage 2B).
 - **Core Application Features**:
   - Multi-tenant dashboard authentication (scrypt + SHA-256 DB sessions + brute-force lockout).
   - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`).
@@ -23,27 +23,35 @@ This file serves as persistent session memory across AI-assisted engineering ses
    - Updated `.env.example` with complete env var coverage (`BOTSAILOR_WEBHOOK_SECRET_<GYM_SLUG>`, `BOTSAILOR_GYM_SLUG`, `BOTSAILOR_WEBHOOK_URL`, `TEST_PHONE`).
    - Authored root `AGENTS.md` (preserving Next.js auto-generated rules block), `README.md`, `feature_list.json`, `agent-progress.md`, ADRs `0001`–`0006`, and structured `docs/`.
 
+4. **Stage 2A — Baseline Lint Repair, Formatting & Mechanical Architecture Enforcement (`2026-11-10`)**:
+   - Eliminated all `49` ESLint errors and `8` warnings (`npm run lint` -> `0 errors, 0 warnings`).
+   - Replaced `any` types in `src/lib/botsailor/service.ts`, `src/app/api/webhook/botsailor/route.ts`, and `scripts/test-*.ts`; fixed `ClientsTable.tsx` React 19 `react-hooks/set-state-in-effect`; added `512KB` payload ceiling and guarded error logging on `botsailor/route.ts`.
+   - Installed `prettier` (`devDependencies`), configured `.prettierrc`, `.prettierignore`, and `.editorconfig`.
+   - Added ESLint `no-restricted-imports` layer rules (`eslint.config.mjs`) and AST + cycle checker [`scripts/engineering/architecture-check.ts`](scripts/engineering/architecture-check.ts) (`0` cycles, `0` un-tracked boundary errors, `13` documented Stage 2B allowlisted items).
+
 ## Known Issues & Active Technical Debt Queue
-- **ESLint Baseline Failures (49 errors, 8 warnings)**: `@typescript-eslint/no-explicit-any` across `botsailor/service.ts`, `api/webhook/botsailor/route.ts`, `scripts/test-pr*.ts`; `react-hooks/set-state-in-effect` in `src/app/clients/ClientsTable.tsx:183`; unused vars (`Stage 2A` target).
-- **Architectural Boundary Violations**: UI pages (`clients/page.tsx`, `leads/[leadId]/page.tsx`) directly import `@/lib/botsailor/activity-matcher`; `LeadDetailClient.tsx` imports `@/generated/prisma/client`; `findLeadForGym` & `ensureDraftExistsForGym` mutate DB on read (`Stage 2B` target).
+- **Remaining Stage 2B Architectural Exceptions (13 allowlisted edges)**: Tracked explicitly in `scripts/engineering/architecture-check.ts` (`clients/page.tsx`, `leads/[leadId]/page.tsx`, `LeadDetailClient.tsx`, `TrialsTable.tsx`, `PlansManager.tsx`, `WhatsAppPreviewClient.tsx`, `whatsapp/route.ts`, `conversation/types.ts`, `auth/{cookies,guards}.ts`, `cache/tenant-cache.ts`, `gym-data.ts`).
+- **Read-Path DB Mutations**: `findLeadForGym()` and `ensureDraftExistsForGym()` still perform DB writes during reads (`Stage 2B` target).
 - **Test DB Safety Gap**: `15` of `20` scripts in `scripts/test-*.ts` do not call `ensureSafeTestDatabase()`, and `scripts/test-deployed-botsailor.ts` defaults to production Vercel URL (`Stage 3` target).
 - **Zero CI/CD Gates**: `.github/workflows/` does not exist yet (`Stage 3` target).
-- **Code Bloat & Dead Code**: `src/lib/botsailor/service.ts` (`2,984` lines); duplicated `parseGender`, `parseButtonReplyEcho`, age/trial date parsers; unused `LeadsTable.tsx`, `ChatbotSimulator.tsx`, `components/dashboard/Sidebar.tsx`, `team-switcher.tsx`, `nav-main.tsx`, `nav-projects.tsx` (`Stage 2B` / `Stage 4` targets).
+- **Code Bloat & Dead Code**: `src/lib/botsailor/service.ts` (`~3,000` lines); duplicated parsers; unused `LeadsTable.tsx`, `ChatbotSimulator.tsx`, `components/dashboard/Sidebar.tsx`, `team-switcher.tsx`, `nav-main.tsx`, `nav-projects.tsx` (`Stage 2B` / `Stage 4` targets).
 - **Local CLI Constraints**: `gh` (GitHub CLI) and `rg` (ripgrep) are not installed in this environment.
 
 ## Important Discoveries
 - Next.js `16.4` `next dev` automatically maintains the `<!-- BEGIN/END:nextjs-agent-rules -->` marker block inside `AGENTS.md` via `node_modules/next/dist/server/lib/generate-agent-files.js`; removing or editing inside those markers creates noisy dirty diffs.
 - `cn` (`^0.5.1`) is actively used by `src/lib/utils.ts` and all `src/components/ui/*` files (`shadcn-ui/cn` replacement for `clsx + tailwind-merge`), so it must NOT be uninstalled.
 - `.gitignore` previously ignored all of `docs/`, hiding architecture specs from version control.
+- Running AST architecture verification discovered 3 additional client/framework boundary violations beyond Stage 0 audit: `PlansManager.tsx -> @/lib/plan-mutations`, `TrialsTable.tsx -> @/generated/prisma/client`, and `gym-data.ts -> react`.
 
 ## Last Successful Verification
-- **Stage 1 Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
-  - Link/JSON check: `32` markdown files, `15` `feature_list.json` entries, `0` errors (`AGENTS.md`: 53 lines).
+- **Stage 2A Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
+  - `npx tsx scripts/engineering/architecture-check.ts`: Passed (`107` files scanned, `0` cycles, `0` errors, `13` tracked Stage 2B exceptions).
   - `npx tsc --noEmit`: Passed (`0` errors).
-  - `npx prisma validate --config=prisma7.config.ts`: Passed.
-  - `npm audit --omit=dev`: `0` vulnerabilities (`shadcn@^4.23.0` moved to `devDependencies`).
-  - `npm run build` (`prisma generate && next build`): Passed (`20.8s` compile, `30.3s` TS, `16/16` pages generated).
+  - `npm run lint`: Passed (`0` errors, `0` warnings).
+  - `npx prettier --check eslint.config.mjs scripts/engineering/architecture-check.ts`: Passed.
+- **Stage 1 Verification (`2026-11-10`)**:
+  - `npx prisma validate --config=prisma7.config.ts`, `npm audit --omit=dev` (`0` vulnerabilities), `npm run build` (`16/16` pages).
 - **PR 3 Data Integrity Suite (`npx tsx scripts/test-pr3-customer-data-integrity.ts`)**: Passed `33/33` assertions on `a67193a` (merged into `main` at `ba062be`).
 
 ## Next Recommended Task
-- Complete verification of Stage 1 (`chore/harness-memory-and-docs`), merge PR 1 into `main`, then begin **Stage 2A (`chore/harness-lint-and-layer-enforcement`)**: fix all 49 ESLint errors, add `.prettierrc`, configure ESLint `no-restricted-imports`, circular dependency detection, and `scripts/engineering/architecture-check.ts`.
+- **Stage 2B (`chore/harness-memory-and-docs`)**: Eliminate all `13` allowlisted boundary exceptions (`architecture-check.ts --strict` -> `0` errors), remove read-path DB mutations + add `scripts/backfill-activity-sync.ts`, remove verified dead UI files, consolidate duplicate parsers/formatters, and harden multi-tenant `resolveGym`.

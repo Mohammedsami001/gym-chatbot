@@ -178,10 +178,12 @@ function getInitials(name: string | null): string {
 
 export function ClientsTable({ initialClients, activePlans }: ClientsTableProps) {
   const [clients, setClients] = React.useState<SerializedClient[]>(initialClients);
+  const [prevInitialClients, setPrevInitialClients] = React.useState<SerializedClient[]>(initialClients);
 
-  React.useEffect(() => {
+  if (initialClients !== prevInitialClients) {
+    setPrevInitialClients(initialClients);
     setClients(initialClients);
-  }, [initialClients]);
+  }
 
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedClientId, setSelectedClientId] = React.useState<string | null>(null);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  BotSailorIngestionError,
   validateBotSailorSecret,
   parseBotSailorPayload,
   ingestBotSailorSubmission,
@@ -7,6 +8,40 @@ import {
   extractExplicitSource,
   extractDiagnosticKeys,
 } from "@/lib/botsailor/service";
+import type { BotSailorInboundPayload, BotSailorSource } from "@/lib/botsailor/types";
+
+const MAX_BODY_BYTES = 512 * 1024; // 512KB payload ceiling
+
+interface ErrorWithIngestionMeta {
+  sourceType?: BotSailorSource;
+  diagnosticKeys?: {
+    topLevel?: string[];
+    nested?: Record<string, string[]>;
+  };
+  statusCode?: number;
+}
+
+function getIngestionErrorMeta(err: unknown): ErrorWithIngestionMeta {
+  if (err instanceof BotSailorIngestionError) {
+    return {
+      sourceType: err.sourceType,
+      diagnosticKeys: err.diagnosticKeys,
+      statusCode: err.statusCode,
+    };
+  }
+  if (err && typeof err === "object") {
+    const candidate = err as Record<string, unknown>;
+    return {
+      sourceType: typeof candidate.sourceType === "string" ? (candidate.sourceType as BotSailorSource) : undefined,
+      diagnosticKeys:
+        candidate.diagnosticKeys && typeof candidate.diagnosticKeys === "object"
+          ? (candidate.diagnosticKeys as ErrorWithIngestionMeta["diagnosticKeys"])
+          : undefined,
+      statusCode: typeof candidate.statusCode === "number" ? candidate.statusCode : undefined,
+    };
+  }
+  return {};
+}
 
 /**
  * Extracts authentication secret from request headers or query parameters.
@@ -75,14 +110,33 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 2. Parse request JSON body safely
+  // 2. Enforce payload size limit and parse request JSON body safely
+  const contentLength = request.headers.get("content-length");
+  if (contentLength && parseInt(contentLength, 10) > MAX_BODY_BYTES) {
+    return NextResponse.json(
+      { success: false, error: "Payload too large" },
+      { status: 413 }
+    );
+  }
+
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    const rawText = await request.text();
+    if (rawText.length > MAX_BODY_BYTES) {
+      return NextResponse.json(
+        { success: false, error: "Payload too large" },
+        { status: 413 }
+      );
+    }
+    rawBody = JSON.parse(rawText);
   } catch {
-    await recordBotSailorFailedActivity({
-      errorSummary: "Malformed or non-JSON body received from BotSailor.",
-    });
+    try {
+      await recordBotSailorFailedActivity({
+        errorSummary: "Malformed or non-JSON body received from BotSailor.",
+      });
+    } catch (logErr) {
+      console.error("[BotSailor Webhook] Failed to record malformed JSON activity:", logErr);
+    }
 
     return NextResponse.json(
       {
@@ -103,17 +157,19 @@ export async function POST(request: NextRequest) {
     // 5. Return fast, structured JSON response
     return NextResponse.json(result, { status: 200 });
   } catch (err: unknown) {
-    const anyBody = rawBody && typeof rawBody === "object" ? (rawBody as Record<string, any>) : {};
+    const anyBody: Record<string, unknown> =
+      rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)
+        ? (rawBody as Record<string, unknown>)
+        : {};
     const errorMessage = err instanceof Error ? err.message : "Internal processing error.";
+    const errMeta = getIngestionErrorMeta(err);
 
     // PR 2.1 Requirement 3: Safe diagnostics without customer answers, secrets, or PII
     const sourceType =
-      (err as any)?.sourceType ||
-      extractExplicitSource(anyBody as any, anyBody, searchParams, request.headers) ||
+      errMeta.sourceType ||
+      extractExplicitSource(anyBody as BotSailorInboundPayload, anyBody, searchParams, request.headers) ||
       "unknown";
-    const diagnosticKeys =
-      (err as any)?.diagnosticKeys ||
-      extractDiagnosticKeys(anyBody);
+    const diagnosticKeys = errMeta.diagnosticKeys || extractDiagnosticKeys(anyBody);
 
     const topKeysStr =
       diagnosticKeys.topLevel && diagnosticKeys.topLevel.length > 0
@@ -136,10 +192,10 @@ export async function POST(request: NextRequest) {
     const isForbidden =
       errorMessage.includes("Forbidden") ||
       errorMessage.includes("not authorized to submit") ||
-      (err as any)?.statusCode === 403;
+      errMeta.statusCode === 403;
 
     const isClientError =
-      (err as any)?.statusCode === 400 ||
+      errMeta.statusCode === 400 ||
       errorMessage.includes("Missing required field") ||
       errorMessage.includes("Invalid international phone") ||
       errorMessage.includes("Invalid request body") ||
@@ -148,11 +204,15 @@ export async function POST(request: NextRequest) {
 
     const status = isForbidden ? 403 : isClientError ? 400 : 500;
 
-    await recordBotSailorFailedActivity({
-      errorSummary: errorMessage,
-      sourceType,
-      diagnosticKeys,
-    });
+    try {
+      await recordBotSailorFailedActivity({
+        errorSummary: errorMessage,
+        sourceType,
+        diagnosticKeys,
+      });
+    } catch (logErr) {
+      console.error("[BotSailor Webhook] Failed to record failed activity:", logErr);
+    }
 
     return NextResponse.json(
       {

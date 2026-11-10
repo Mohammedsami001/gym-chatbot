@@ -84,7 +84,7 @@ const ALL_TEST_PHONES = [
 // Strictly enforce synthetic prefixes before executing cleanup
 validateSyntheticTestPhones(ALL_TEST_PHONES);
 
-function makeRequest(body: Record<string, any>, queryParams: Record<string, string> = {}) {
+function makeRequest(body: Record<string, unknown>, queryParams: Record<string, string> = {}) {
   const url = new URL("http://localhost:3000/api/webhook/botsailor");
   for (const [k, v] of Object.entries(queryParams)) {
     url.searchParams.set(k, v);
@@ -581,7 +581,7 @@ async function runTestSuite() {
       // Create lead
       await POST(makeRequest({ chat_id: PHONE_7, message: "Hi" }, { source: "incoming_message" }));
 
-      let lead = await prisma.lead.findFirst({
+      const lead = await prisma.lead.findFirst({
         where: { customer: { phoneE164: PHONE_7 } },
       });
       assert(lead);
@@ -1329,7 +1329,7 @@ async function runTestSuite() {
       );
       assert.equal(resInit.status, 200);
 
-      let customer = await prisma.customer.findUnique({
+      const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_19 } },
       });
       assert.equal(customer?.name, "Alice Smith");
@@ -1656,7 +1656,7 @@ async function runTestSuite() {
       );
       assert.equal(resForm.status, 200);
 
-      let customer = await prisma.customer.findUnique({
+      const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_22 } },
         include: {
           lead: {
@@ -1709,7 +1709,7 @@ async function runTestSuite() {
       assert.equal(resInit.status, 200);
 
       // Verify customer is Asha
-      let customer = await prisma.customer.findUnique({
+      const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_23 } },
         include: { lead: { include: { enquirySessions: true } } },
       });
@@ -1840,7 +1840,7 @@ async function runTestSuite() {
         }, { source: "incoming_message" })
       );
 
-      let customer = await prisma.customer.findUnique({
+      const customer = await prisma.customer.findUnique({
         where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_25 } },
       });
       assert(customer, "Customer must be created");
@@ -1892,11 +1892,11 @@ async function runTestSuite() {
       const session = customerWithLead.lead?.enquirySessions[0];
       assert(session, "Session must exist");
 
-      const ageAnswer = session.answers.find((a: any) => a.questionKey === "age");
+      const ageAnswer = session.answers.find((a) => a.questionKey === "age");
       assert(ageAnswer, "AnswerHistory must record age answer");
       assert.equal(ageAnswer.value, 30, "AnswerHistory age value must be 30");
 
-      const genderAnswer = session.answers.find((a: any) => a.questionKey === "gender");
+      const genderAnswer = session.answers.find((a) => a.questionKey === "gender");
       assert(genderAnswer, "AnswerHistory must record gender answer");
       assert.equal(genderAnswer.value, "female", "AnswerHistory gender value must be 'female'");
 
@@ -1958,14 +1958,14 @@ async function runTestSuite() {
       session = customer?.lead?.enquirySessions[0];
       assert(session, "Session must exist");
 
-      const goalAnswers = session.answers.filter((a: any) => a.questionKey === "fitness_goal");
+      const goalAnswers = session.answers.filter((a) => a.questionKey === "fitness_goal");
       assert.equal(goalAnswers.length, 2, "Must contain exactly 2 revisions for fitness_goal in the active session");
 
-      const currentGoalAnswer = goalAnswers.find((a: any) => a.isCurrent);
+      const currentGoalAnswer = goalAnswers.find((a) => a.isCurrent);
       assert(currentGoalAnswer, "Must have a current goal answer");
       assert.equal(currentGoalAnswer.value, "Cardio", "Current goal revision must be 'Cardio'");
 
-      const supersededAnswer = goalAnswers.find((a: any) => !a.isCurrent);
+      const supersededAnswer = goalAnswers.find((a) => !a.isCurrent);
       assert(supersededAnswer, "Must have a superseded goal answer");
       assert.equal(supersededAnswer.value, "Pilates", "Superseded goal revision must be 'Pilates'");
 

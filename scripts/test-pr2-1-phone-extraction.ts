@@ -298,7 +298,7 @@ async function runPR2_1TestSuite() {
   console.log("\nTest 10: Internal subscriber ID is NOT used as phone number...");
   {
     const candidate = extractBotSailorPhoneCandidate(
-      { subscriber_id: "sub_alpha_998877" } as any,
+      { subscriber_id: "sub_alpha_998877" },
       { subscriber_id: "sub_alpha_998877", subscriber: { id: "sub_internal_555" } }
     );
     assert.equal(candidate, null, "Internal subscriber IDs must not be extracted as phone candidates");
@@ -340,7 +340,7 @@ async function runPR2_1TestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_BUTTON_CLICKED");
-    assert.equal((activity?.metadata as any)?.buttonPayload, "view_plans");
+    assert.equal((activity?.metadata as { buttonPayload?: string } | null)?.buttonPayload, "view_plans");
     console.log("  ✓ Test 11 passed: Button click ingested and logged cleanly with 0 answers.");
   }
 
