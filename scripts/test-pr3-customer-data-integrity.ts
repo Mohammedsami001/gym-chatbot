@@ -5,10 +5,12 @@ import { ensureSafeTestDatabase, validateSyntheticTestPhones } from "./test-db-s
 
 // Verify test database safety before connecting or executing test operations
 ensureSafeTestDatabase();
+process.env.BOTSAILOR_GYM_SLUG ||= "fitnessclub-test-gym";
 
 import { prisma } from "../src/lib/prisma";
 import { POST } from "../src/app/api/webhook/botsailor/route";
 import { extractFitnessGoal, findLeadForGym } from "../src/lib/gym-data";
+import { syncCustomerWithActivityDetails } from "../src/lib/botsailor/activity-matcher";
 
 const TEST_SECRET = process.env.BOTSAILOR_WEBHOOK_SECRET || "botsailor_gymflow_secret_key_2026";
 
@@ -2113,17 +2115,31 @@ async function runTestSuite() {
       });
       assert.equal(initialTrials.length, 0, "Initially 0 trial requests");
 
-      // 3. Open lead details via findLeadForGym
+      // 3. Read lead details via findLeadForGym -> must remain 100% read-only on GET
+      const initialLoadedLead = await findLeadForGym(testGym.id, lead.id);
+      assert(initialLoadedLead, "Lead must be found");
+      assert.equal(initialLoadedLead.status, "INTERESTED", "findLeadForGym must NOT mutate lead status on read");
+      assert.equal(initialLoadedLead.trialRequests.length, 0, "findLeadForGym must NOT create DB TrialRequest rows on read");
+
+      // 4. Execute explicit backfill reconciliation via syncCustomerWithActivityDetails
+      await syncCustomerWithActivityDetails(
+        initialLoadedLead.customer,
+        initialLoadedLead.activities,
+        testGym.id,
+        initialLoadedLead.enquirySessions?.[0] ?? null,
+        initialLoadedLead
+      );
+
       const loadedLead = await findLeadForGym(testGym.id, lead.id);
       assert(loadedLead, "Lead must be found");
-      assert.equal(loadedLead.status, "TRIAL_BOOKED", "Lead status must be synchronized to TRIAL_BOOKED");
-      assert.equal(loadedLead.calculatedPriority, "HIGH", "Lead priority must be synchronized to HIGH");
+      assert.equal(loadedLead.status, "TRIAL_BOOKED", "Lead status must be synchronized to TRIAL_BOOKED after backfill");
+      assert.equal(loadedLead.calculatedPriority, "HIGH", "Lead priority must be synchronized to HIGH after backfill");
       assert.equal(loadedLead.trialRequests.length, 1, "Lead trialRequests must be populated with 1 trial");
       assert.equal(loadedLead.trialRequests[0].status, "PENDING");
       assert.equal(loadedLead.trialRequests[0].requestedFor.getDate(), 11);
       assert.equal(loadedLead.trialRequests[0].requestedFor.getHours(), 14);
 
-      console.log("  ✓ Test 29 passed: findLeadForGym synchronized unpersisted trial from activity timeline to TrialRequest and TRIAL_BOOKED.");
+      console.log("  ✓ Test 29 passed: findLeadForGym remained read-only, and explicit backfill synchronized unpersisted trial to TrialRequest and TRIAL_BOOKED.");
     }
 
     // -------------------------------------------------------------------------

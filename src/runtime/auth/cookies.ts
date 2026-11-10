@@ -1,13 +1,10 @@
 import { cookies } from "next/headers";
-import { SESSION_COOKIE_NAME } from "./session";
+import { SESSION_COOKIE_NAME } from "@/lib/auth/session";
 
 /**
  * Sets an HTTP-only, secure, SameSite=Lax session cookie.
  */
-export async function setSessionCookie(
-  rawToken: string,
-  expiresAt: Date
-): Promise<void> {
+export async function setSessionCookie(rawToken: string, expiresAt: Date): Promise<void> {
   try {
     const cookieStore = await cookies();
     cookieStore.set({
@@ -52,3 +49,4 @@ export async function clearSessionCookie(): Promise<void> {
     // Fallback
   }
 }
+

@@ -8,7 +8,8 @@ import {
   recordLeadConversionAction,
   reopenLeadAction,
 } from "./actions";
-import type { LeadStatus, Priority } from "@/generated/prisma/client";
+import type { LeadStatus, Priority } from "@/types";
+import { formatDateTime as formatDate, formatCurrency } from "@/lib/ui-formatters";
 import { ArrowLeft, Check, User, Target, CalendarCheck2, Activity, ShieldCheck, X } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -75,24 +76,6 @@ export interface SerializedLeadDetail {
   }>;
   activities: SerializedActivity[];
   fitnessGoal: string;
-}
-
-function formatDate(isoDate: string) {
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(isoDate));
-}
-
-function formatCurrency(amount: number, currency: string = "INR") {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
-  }).format(amount);
 }
 
 export function LeadDetailClient({

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import "@/runtime/cache";
+import { findWhatsAppIntegrationByPhoneNumberId } from "@/repo/whatsapp-repo";
 import {
   getWhatsAppConfig,
   verifyMetaWebhookSignature,
@@ -142,10 +143,9 @@ export async function POST(request: NextRequest) {
         }
 
         // Tenant Resolution: Look up active WhatsAppIntegration by phone_number_id
-        const integration = await prisma.whatsAppIntegration.findUnique({
-          where: { phoneNumberId: receivingPhoneNumberId },
-          include: { gym: true },
-        });
+        const integration = await findWhatsAppIntegrationByPhoneNumberId(
+          receivingPhoneNumberId
+        );
 
         // Unknown or disabled integration: safely ignore
         if (!integration || !integration.isActive || integration.gym.status !== "ACTIVE") {

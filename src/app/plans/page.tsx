@@ -5,8 +5,8 @@ import {
   listAllMembershipPlansForGym,
   getMembershipPlanMetricsForGym,
   getSidebarMetricsForGym,
-} from "@/lib/gym-data";
-import { requirePageAuth } from "@/lib/auth";
+} from "@/runtime/gym-queries";
+import { requirePageAuth } from "@/runtime/auth";
 import { DashboardShell } from "@/components/dashboard";
 import { serializePlan } from "@/lib/plan-mutations";
 import { PlansManager } from "./PlansManager";

@@ -11,7 +11,7 @@ import {
 } from "@/lib/lead-mutations";
 import type { LeadStatus, Priority } from "@/generated/prisma/client";
 
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionAuth } from "@/runtime/auth";
 
 /**
  * Server Action: Update lead status

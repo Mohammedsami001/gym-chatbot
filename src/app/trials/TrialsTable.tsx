@@ -10,7 +10,7 @@ import {
   markTrialCompletedAction,
   markTrialNoShowAction,
 } from "./actions";
-import type { TrialStatus, LeadStatus } from "@/generated/prisma/client";
+import type { TrialStatus, LeadStatus } from "@/types";
 import { Search, X, CalendarCheck2, ArrowUpRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";

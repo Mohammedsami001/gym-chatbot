@@ -1,26 +1,9 @@
 import { prisma } from "./prisma";
 import { Prisma, type MembershipPlan } from "@/generated/prisma/client";
-import { parsePlanFeatures, type ParsedPlanFeatures } from "./gym-data";
+import { parsePlanFeatures } from "./gym-data";
+import type { SerializedPlan } from "@/types";
 
-export interface SerializedPlan extends ParsedPlanFeatures {
-  id: string;
-  gymId: string;
-  name: string;
-  description: string | null;
-  durationDays: number | null;
-  durationLabel: string | null;
-  price: number;
-  offerPrice: number | null;
-  currency: string;
-  trialOffer: string | null;
-  isActive: boolean;
-  version: number;
-  createdAt: string;
-  updatedAt: string;
-  formattedPrice: string;
-  formattedOfferPrice: string | null;
-  formattedUpdatedAt: string;
-}
+export type { SerializedPlan };
 
 export function formatCurrency(amount: number, currency = "INR") {
   try {

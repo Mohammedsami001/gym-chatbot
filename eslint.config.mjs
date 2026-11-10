@@ -5,15 +5,10 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // Six-layer architectural boundary enforcement (Types -> Config -> Repo -> Service -> Runtime -> UI)
+  // Strict Six-Layer Architecture Enforcement (Types -> Config -> Repo -> Service -> Runtime -> UI)
   {
     name: "gymflow/layer-types",
-    files: [
-      "src/types/**/*.{ts,tsx}",
-      "src/lib/botsailor/types.ts",
-      "src/lib/whatsapp/types.ts",
-      "src/lib/chatbot-schema.ts",
-    ],
+    files: ["src/types/**/*.{ts,tsx}", "src/lib/*/types.ts", "src/lib/chatbot-schema.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -73,11 +68,12 @@ const eslintConfig = defineConfig([
       "src/lib/botsailor/**/!(types).ts",
       "src/lib/conversation/**/!(types).ts",
       "src/lib/whatsapp/**/!(types|config).ts",
-      "src/lib/auth/password.ts",
-      "src/lib/auth/rate-limit.ts",
-      "src/lib/auth/session.ts",
+      "src/lib/auth/**/*.{ts,tsx}",
+      "src/lib/cache/**/*.{ts,tsx}",
+      "src/lib/gym-data.ts",
       "src/lib/lead-mutations.ts",
       "src/lib/plan-mutations.ts",
+      "src/lib/trial-mutations.ts",
       "src/lib/chatbot-config.ts",
     ],
     rules: {
@@ -103,8 +99,10 @@ const eslintConfig = defineConfig([
     files: [
       "src/components/**/*.{ts,tsx}",
       "src/hooks/**/*.{ts,tsx}",
-      "src/app/clients/ClientsTable.tsx",
-      "src/app/chatbot-setup/ChatbotSetupManager.tsx",
+      "src/app/**/*Client.tsx",
+      "src/app/**/*Table.tsx",
+      "src/app/**/*Manager.tsx",
+      "src/app/login/LoginForm.tsx",
     ],
     rules: {
       "no-restricted-imports": [
@@ -120,9 +118,22 @@ const eslintConfig = defineConfig([
             "@/lib/conversation/*",
             "@/lib/whatsapp/*",
             "@/lib/gym-data",
+            "@/lib/plan-mutations",
             "@/lib/auth/*",
             "@/app/simulator/*",
           ],
+        },
+      ],
+    },
+  },
+  {
+    name: "gymflow/pages-and-routes-hygiene",
+    files: ["src/app/**/page.tsx", "src/app/api/**/route.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: ["@/lib/prisma", "@/lib/botsailor/activity-matcher", "@/app/simulator/*"],
         },
       ],
     },

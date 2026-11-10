@@ -6,7 +6,7 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Current Implementation State (as of 2026-11-10)
 - **Default Branch (`main`)**: `ba062be` (includes PR #16 `feat/pr3-customer-data-integrity` merged cleanly).
-- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (stacked Stage 1 -> Stage 2A complete; starting Stage 2B).
+- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (stacked Stage 1 -> Stage 2A -> Stage 2B complete; starting Stage 3).
 - **Core Application Features**:
   - Multi-tenant dashboard authentication (scrypt + SHA-256 DB sessions + brute-force lockout).
   - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`).
@@ -24,34 +24,31 @@ This file serves as persistent session memory across AI-assisted engineering ses
    - Authored root `AGENTS.md` (preserving Next.js auto-generated rules block), `README.md`, `feature_list.json`, `agent-progress.md`, ADRs `0001`–`0006`, and structured `docs/`.
 
 4. **Stage 2A — Baseline Lint Repair, Formatting & Mechanical Architecture Enforcement (`2026-11-10`)**:
-   - Eliminated all `49` ESLint errors and `8` warnings (`npm run lint` -> `0 errors, 0 warnings`).
-   - Replaced `any` types in `src/lib/botsailor/service.ts`, `src/app/api/webhook/botsailor/route.ts`, and `scripts/test-*.ts`; fixed `ClientsTable.tsx` React 19 `react-hooks/set-state-in-effect`; added `512KB` payload ceiling and guarded error logging on `botsailor/route.ts`.
-   - Installed `prettier` (`devDependencies`), configured `.prettierrc`, `.prettierignore`, and `.editorconfig`.
-   - Added ESLint `no-restricted-imports` layer rules (`eslint.config.mjs`) and AST + cycle checker [`scripts/engineering/architecture-check.ts`](scripts/engineering/architecture-check.ts) (`0` cycles, `0` un-tracked boundary errors, `13` documented Stage 2B allowlisted items).
+   - Eliminated all `49` ESLint errors and `8` warnings (`npm run lint` -> `0 errors, 0 warnings`), installed `prettier` + `.editorconfig`, added ESLint `no-restricted-imports`, and built `scripts/engineering/architecture-check.ts`.
+5. **Stage 2B — Strict Six-Layer Boundaries, Read-Path Purity, Deduplication & Dead-Code Removal (`2026-11-10`)**:
+   - Created `src/types/`, `src/config/env.ts`, `src/repo/whatsapp-repo.ts`, `src/service/providers.ts`, `src/service/parsers/customer-fields.ts`, `src/service/leads/profile-resolver.ts`, `src/lib/ui-formatters.ts`, `src/runtime/cache.ts`, `src/runtime/gym-queries.ts`, and `src/runtime/auth/`.
+   - Reduced Stage 2B architectural allowlist to `0` (`architecture-check.ts --strict` passes across all `112` files with `0` cycles and `0` errors).
+   - Removed DB writes from GET read paths (`findLeadForGym` read-only + `getChatbotSetupStateForGym` virtual unsaved draft), added idempotent CLI `scripts/backfill-activity-sync.ts`, hardened `resolveGym` / `recordBotSailorFailedActivity`, deduplicated `parseGender` / `parseAge` / `parseButtonReplyEcho` / UI formatters / profile resolver, relocated simulator actions to `src/app/preview/actions.ts`, and deleted `10` verified dead/relocated files (`LeadsTable.tsx`, `ChatbotSimulator.tsx`, `simulator/actions.ts`, `Sidebar.tsx`, `DashboardHeader.tsx`, `team-switcher.tsx`, `nav-main.tsx`, `nav-projects.tsx`, `lib/auth/{cookies,guards}.ts`).
 
 ## Known Issues & Active Technical Debt Queue
-- **Remaining Stage 2B Architectural Exceptions (13 allowlisted edges)**: Tracked explicitly in `scripts/engineering/architecture-check.ts` (`clients/page.tsx`, `leads/[leadId]/page.tsx`, `LeadDetailClient.tsx`, `TrialsTable.tsx`, `PlansManager.tsx`, `WhatsAppPreviewClient.tsx`, `whatsapp/route.ts`, `conversation/types.ts`, `auth/{cookies,guards}.ts`, `cache/tenant-cache.ts`, `gym-data.ts`).
-- **Read-Path DB Mutations**: `findLeadForGym()` and `ensureDraftExistsForGym()` still perform DB writes during reads (`Stage 2B` target).
-- **Test DB Safety Gap**: `15` of `20` scripts in `scripts/test-*.ts` do not call `ensureSafeTestDatabase()`, and `scripts/test-deployed-botsailor.ts` defaults to production Vercel URL (`Stage 3` target).
+- **Test DB Safety Gap**: `15` of `20` scripts in `scripts/test-*.ts` do not yet call `ensureSafeTestDatabase()`, and `scripts/test-deployed-botsailor.ts` targets live Vercel URL by default (`Stage 3` target).
 - **Zero CI/CD Gates**: `.github/workflows/` does not exist yet (`Stage 3` target).
-- **Code Bloat & Dead Code**: `src/lib/botsailor/service.ts` (`~3,000` lines); duplicated parsers; unused `LeadsTable.tsx`, `ChatbotSimulator.tsx`, `components/dashboard/Sidebar.tsx`, `team-switcher.tsx`, `nav-main.tsx`, `nav-projects.tsx` (`Stage 2B` / `Stage 4` targets).
+- **Monolith Decomposition & Oversized UI Components**: `src/lib/botsailor/service.ts` (`~2,970` lines) and oversized UI Client Components (`ChatbotSetupManager.tsx`, `ClientsTable.tsx`, `PlansManager.tsx`) remain (`Stage 4` target).
 - **Local CLI Constraints**: `gh` (GitHub CLI) and `rg` (ripgrep) are not installed in this environment.
 
 ## Important Discoveries
 - Next.js `16.4` `next dev` automatically maintains the `<!-- BEGIN/END:nextjs-agent-rules -->` marker block inside `AGENTS.md` via `node_modules/next/dist/server/lib/generate-agent-files.js`; removing or editing inside those markers creates noisy dirty diffs.
 - `cn` (`^0.5.1`) is actively used by `src/lib/utils.ts` and all `src/components/ui/*` files (`shadcn-ui/cn` replacement for `clsx + tailwind-merge`), so it must NOT be uninstalled.
 - `.gitignore` previously ignored all of `docs/`, hiding architecture specs from version control.
-- Running AST architecture verification discovered 3 additional client/framework boundary violations beyond Stage 0 audit: `PlansManager.tsx -> @/lib/plan-mutations`, `TrialsTable.tsx -> @/generated/prisma/client`, and `gym-data.ts -> react`.
 
 ## Last Successful Verification
-- **Stage 2A Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
-  - `npx tsx scripts/engineering/architecture-check.ts`: Passed (`107` files scanned, `0` cycles, `0` errors, `13` tracked Stage 2B exceptions).
+- **Stage 2B Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
+  - `npx tsx scripts/engineering/architecture-check.ts --strict`: Passed (`112` files scanned, `0` cycles, `0` errors, `0` allowlisted exceptions).
   - `npx tsc --noEmit`: Passed (`0` errors).
   - `npm run lint`: Passed (`0` errors, `0` warnings).
-  - `npx prettier --check eslint.config.mjs scripts/engineering/architecture-check.ts`: Passed.
-- **Stage 1 Verification (`2026-11-10`)**:
-  - `npx prisma validate --config=prisma7.config.ts`, `npm audit --omit=dev` (`0` vulnerabilities), `npm run build` (`16/16` pages).
-- **PR 3 Data Integrity Suite (`npx tsx scripts/test-pr3-customer-data-integrity.ts`)**: Passed `33/33` assertions on `a67193a` (merged into `main` at `ba062be`).
+  - `npx tsx scripts/test-pr3-customer-data-integrity.ts`: Passed (`33/33` tests including read-only `findLeadForGym` + backfill Test 29).
+  - `npx tsx scripts/test-botsailor-webhook.ts`: Passed (multi-tenant 403 blocking & ingestion verified).
+  - `npm run build` (`prisma generate && next build`): Passed (`5.1s` compile, `12.8s` TypeScript, `16/16` pages).
 
 ## Next Recommended Task
-- **Stage 2B (`chore/harness-memory-and-docs`)**: Eliminate all `13` allowlisted boundary exceptions (`architecture-check.ts --strict` -> `0` errors), remove read-path DB mutations + add `scripts/backfill-activity-sync.ts`, remove verified dead UI files, consolidate duplicate parsers/formatters, and harden multi-tenant `resolveGym`.
+- **Stage 3 (`chore/harness-memory-and-docs`)**: Enforce `ensureSafeTestDatabase()` across all remaining `15` `scripts/test-*.ts` scripts, guard `test-deployed-botsailor.ts`, create `scripts/engineering/{health-check,test-summary,pr-readiness}.ts` + offline `scripts/unit-tests.ts`, update `package.json` workflow scripts, and add `.github/workflows/ci.yml` PR gates.

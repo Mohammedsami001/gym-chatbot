@@ -1,10 +1,21 @@
 import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import type { Prisma, Gender, Priority, LeadStatus, EnquirySessionStatus } from "@/generated/prisma/client";
+import {
+  getAuthorizedBotSailorGymSlugs,
+  getConfiguredDefaultBotSailorGymSlug,
+} from "@/config/env";
 import { normalizePhoneE164 } from "@/lib/conversation/phone";
 import { validateCustomerName } from "@/lib/conversation/question-flow";
 import { getOrCreateActiveSession } from "@/lib/conversation/session-manager";
 import { invalidateGymCache } from "@/lib/gym-data";
+import {
+  parseGender,
+  parseAge,
+  parseButtonReplyEcho,
+} from "@/service/parsers/customer-fields";
+
+export { parseGender, parseAge, parseButtonReplyEcho };
 import {
   parseAgeFromText,
   isFitnessGoalText,
@@ -122,21 +133,6 @@ export const EXCLUDED_ANSWER_KEYS = new Set([
   "menu_title",
   "menu_item",
 ]);
-
-/**
- * Detects and extracts the button title from a WhatsApp button reply echo message.
- * Formats emitted by WhatsApp transport for quick replies and buttons include:
- * "#Button Reply#Provide Details", "#button_reply#Provide Details", "#Quick Reply#...", etc.
- */
-export function parseButtonReplyEcho(rawText?: string | null): string | null {
-  if (!rawText || typeof rawText !== "string") return null;
-  const trimmed = rawText.trim();
-  const match = trimmed.match(/^#(?:button|quick)[\s_]reply[#:]\s*(.+)$/i);
-  if (match && match[1] && match[1].trim()) {
-    return match[1].trim();
-  }
-  return null;
-}
 
 export const RECOGNIZED_QUESTIONNAIRE_KEYS = new Set([
   "fitness_goal",
@@ -278,35 +274,6 @@ export function validateBotSailorSecret(providedSecret?: string | null, gymSlug?
   }
 
   return false;
-}
-
-/**
- * Normalizes gender strings into Prisma Gender enum.
- */
-export function parseGender(raw: unknown): Gender | null {
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  const val = raw.trim().toLowerCase();
-  if (val === "male" || val === "m") return "MALE";
-  if (val === "female" || val === "f") return "FEMALE";
-  if (val === "other" || val === "non_binary") return "OTHER";
-  if (val.includes("prefer") || val === "pnts") return "PREFER_NOT_TO_SAY";
-  return null;
-}
-
-/**
- * Normalizes age into a safe integer between 14 and 100.
- */
-export function parseAge(raw: unknown): number | null {
-  if (typeof raw === "number" && !isNaN(raw) && raw >= 14 && raw <= 100) {
-    return Math.floor(raw);
-  }
-  if (typeof raw === "string") {
-    const num = parseInt(raw.trim(), 10);
-    if (!isNaN(num) && num >= 14 && num <= 100) {
-      return num;
-    }
-  }
-  return null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -1834,6 +1801,7 @@ export function isLeadSubmission(parsed: ParsedBotSailorData): { isLead: boolean
 
 /**
  * Resolves the destination Gym tenant from an identifier (slug or ID) and validates authorization.
+ * Multi-tenant safe: requires explicit identifier or configured default slug when multiple active gyms exist.
  * Resolves Devin Issue 5 (Cross-Tenant Authorization Protection).
  */
 export async function resolveGym(targetGymIdentifier?: string | null, providedSecret?: string | null) {
@@ -1850,25 +1818,7 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
       throw new Error(`Invalid gym identifier: Gym '${targetGymIdentifier}' not found or inactive.`);
     }
 
-    // MULTI-TENANT AUTHORIZATION CHECK (Resolves Devin Issue 5):
-    // Ensure caller is authorized to write to this gym.
-    // Authorized if:
-    // 1. Explicitly whitelisted via BOTSAILOR_AUTHORIZED_GYMS or BOTSAILOR_GYM_SLUG, OR
-    // 2. Matches DEFAULT_GYM_SLUG or registered active tenant gyms (fitnessclub-test-gym, demo-gym), OR
-    // 3. The gym has a matching tenant-specific secret (BOTSAILOR_WEBHOOK_SECRET_<SLUG>).
-    const rawAuthorized =
-      process.env.BOTSAILOR_AUTHORIZED_GYMS ||
-      process.env.BOTSAILOR_GYM_SLUG;
-    const authorizedGymSlugs = rawAuthorized
-      ? rawAuthorized.split(",").map((s) => s.trim().toLowerCase())
-      : Array.from(
-          new Set([
-            (process.env.DEFAULT_GYM_SLUG || "fitnessclub-test-gym").toLowerCase().trim(),
-            "fitnessclub-test-gym",
-            "demo-gym",
-          ])
-        );
-
+    const authorizedGymSlugs = getAuthorizedBotSailorGymSlugs();
     const isDesignatedGym =
       authorizedGymSlugs.includes(bySlugOrId.slug.toLowerCase()) ||
       authorizedGymSlugs.includes(bySlugOrId.id.toLowerCase());
@@ -1879,7 +1829,11 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
       validateBotSailorSecret(providedSecret, bySlugOrId.slug)
     );
 
-    if (!isDesignatedGym && !hasGymSpecificSecret) {
+    const isUnambiguousSingleTenant =
+      authorizedGymSlugs.length === 0 &&
+      (await prisma.gym.count({ where: { status: "ACTIVE" } })) === 1;
+
+    if (!isDesignatedGym && !hasGymSpecificSecret && !isUnambiguousSingleTenant) {
       throw new BotSailorIngestionError(
         `Forbidden: Webhook credential is not authorized to submit leads for gym '${targetGymIdentifier}'.`,
         { statusCode: 403 }
@@ -1889,11 +1843,8 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
     return bySlugOrId;
   }
 
-  // If a default gym slug is configured in environment
-  const defaultSlug =
-    process.env.BOTSAILOR_GYM_SLUG ||
-    process.env.DEFAULT_GYM_SLUG ||
-    "fitnessclub-test-gym";
+  // If a default gym slug is explicitly configured via BOTSAILOR_GYM_SLUG or DEFAULT_GYM_SLUG
+  const defaultSlug = getConfiguredDefaultBotSailorGymSlug();
   if (defaultSlug) {
     const defaultBySlug = await prisma.gym.findFirst({
       where: {
@@ -1902,21 +1853,34 @@ export async function resolveGym(targetGymIdentifier?: string | null, providedSe
       },
       select: { id: true, name: true, slug: true },
     });
-    if (defaultBySlug) return defaultBySlug;
+    if (!defaultBySlug) {
+      throw new BotSailorIngestionError(
+        `Invalid gym identifier: Configured default gym '${defaultSlug}' not found or inactive.`,
+        { statusCode: 400 }
+      );
+    }
+    return defaultBySlug;
   }
 
-  // Fallback to the first active gym in database
-  const fallbackGym = await prisma.gym.findFirst({
+  // Without an identifier or configured default slug, only succeed for an unambiguous single active gym
+  const activeGyms = await prisma.gym.findMany({
     where: { status: "ACTIVE" },
-    orderBy: { createdAt: "asc" },
+    take: 2,
     select: { id: true, name: true, slug: true },
   });
 
-  if (!fallbackGym) {
+  if (activeGyms.length === 0) {
     throw new Error("No active gym found in the system to assign lead.");
   }
 
-  return fallbackGym;
+  if (activeGyms.length > 1) {
+    throw new BotSailorIngestionError(
+      "Missing gym identifier: Multiple active gyms exist. Specify ?gym=<slug> or set BOTSAILOR_GYM_SLUG.",
+      { statusCode: 400 }
+    );
+  }
+
+  return activeGyms[0];
 }
 
 /**
@@ -1935,11 +1899,26 @@ export async function recordBotSailorFailedActivity(params: {
   try {
     let resolvedGymId = params.gymId;
     if (!resolvedGymId) {
-      const defaultGym = await prisma.gym.findFirst({
-        where: { status: "ACTIVE" },
-        select: { id: true },
-      });
-      resolvedGymId = defaultGym?.id;
+      const defaultSlug = getConfiguredDefaultBotSailorGymSlug();
+      if (defaultSlug) {
+        const defaultGym = await prisma.gym.findFirst({
+          where: {
+            OR: [{ slug: defaultSlug }, { id: defaultSlug }],
+            status: "ACTIVE",
+          },
+          select: { id: true },
+        });
+        resolvedGymId = defaultGym?.id;
+      } else {
+        const activeGyms = await prisma.gym.findMany({
+          where: { status: "ACTIVE" },
+          take: 2,
+          select: { id: true },
+        });
+        if (activeGyms.length === 1) {
+          resolvedGymId = activeGyms[0].id;
+        }
+      }
     }
 
     if (!resolvedGymId) return;

@@ -30,69 +30,10 @@ interface ArchitectureReport {
 }
 
 /**
- * Temporary allowlist for baseline architectural debt discovered in Stage 0 Audit.
- * Scheduled for complete removal in Stage 2B. Running with `--strict` fails even on these.
+ * Explicit boundary exception registry.
+ * Stage 2B resolved all 13 baseline architectural debt items; zero exceptions remain.
  */
-const STAGE_2B_EXCEPTIONS: ReadonlyMap<string, string> = new Map([
-  // Issue 1: Types layer importing generated Prisma client enums
-  [
-    "src/lib/conversation/types.ts -> @/generated/prisma/client",
-    "Stage 2B: Move shared domain enums to src/types/ without Prisma coupling",
-  ],
-  // Issue 2: Server Pages importing activity-matcher directly
-  [
-    "src/app/clients/page.tsx -> @/lib/botsailor/activity-matcher",
-    "Stage 2B: Extract canonical customer profile mapper to Service layer",
-  ],
-  [
-    "src/app/leads/[leadId]/page.tsx -> @/lib/botsailor/activity-matcher",
-    "Stage 2B: Extract canonical customer profile mapper to Service layer",
-  ],
-  // Issue 3: Client Components importing Prisma runtime types or Service types
-  [
-    "src/app/leads/[leadId]/LeadDetailClient.tsx -> @/generated/prisma/client",
-    "Stage 2B: Use pure DTO/enum types from src/types/ in Client Components",
-  ],
-  [
-    "src/app/trials/TrialsTable.tsx -> @/generated/prisma/client",
-    "Stage 2B: Use pure DTO/enum types from src/types/ in Client Components",
-  ],
-  [
-    "src/app/plans/PlansManager.tsx -> @/lib/plan-mutations",
-    "Stage 2B: Move SerializedPlan DTO type to src/types/ out of Service module",
-  ],
-  // Issue 4: Client Component importing Server Action from redirected simulator route
-  [
-    "src/app/preview/WhatsAppPreviewClient.tsx -> @/app/simulator/actions",
-    "Stage 2B: Move active preview actions to src/app/preview/actions.ts",
-  ],
-  // Issue 5: API webhook route directly importing Prisma client
-  [
-    "src/app/api/webhook/whatsapp/route.ts -> @/lib/prisma",
-    "Stage 2B: Move WhatsApp integration lookup to Repo/Service function",
-  ],
-  // Issue 6: Next.js/React runtime globals inside src/lib/ instead of src/runtime/
-  [
-    "src/lib/cache/tenant-cache.ts -> next/cache",
-    "Stage 2B: Move Next cache provider adapter to src/runtime/cache.ts",
-  ],
-  [
-    "src/lib/gym-data.ts -> react",
-    "Stage 2B: Move React request cache wrapper to src/runtime/ or pure view-model loader",
-  ],
-  [
-    "src/lib/auth/cookies.ts -> next/headers",
-    "Stage 2B: Move cookie binding adapter to src/runtime/auth-cookies.ts",
-  ],
-  [
-    "src/lib/auth/guards.ts -> react",
-    "Stage 2B: Move React request cache & Next navigation guards to src/runtime/auth-guards.ts",
-  ],
-  [
-    "src/lib/auth/guards.ts -> next/navigation",
-    "Stage 2B: Move React request cache & Next navigation guards to src/runtime/auth-guards.ts",
-  ],
-]);
+const STAGE_2B_EXCEPTIONS: ReadonlyMap<string, string> = new Map();
 
 function toPosix(p: string): string {
   return p.split(path.sep).join("/");
@@ -143,6 +84,7 @@ export function classifyLayer(relPosixPath: string): Layer {
       "src/lib/gym-data.ts",
       "src/lib/lead-mutations.ts",
       "src/lib/plan-mutations.ts",
+      "src/lib/trial-mutations.ts",
       "src/lib/chatbot-config.ts",
     ].includes(relPosixPath)
   ) {
@@ -162,7 +104,12 @@ export function classifyLayer(relPosixPath: string): Layer {
     relPosixPath.startsWith("src/components/") ||
     relPosixPath.startsWith("src/hooks/") ||
     relPosixPath.startsWith("src/app/") ||
-    ["src/lib/utils.ts", "src/lib/priority.ts", "src/lib/lead-status.ts"].includes(relPosixPath)
+    [
+      "src/lib/utils.ts",
+      "src/lib/priority.ts",
+      "src/lib/lead-status.ts",
+      "src/lib/ui-formatters.ts",
+    ].includes(relPosixPath)
   ) {
     return "UI";
   }

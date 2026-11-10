@@ -6,9 +6,9 @@ import {
   extractFitnessGoal,
   listMembershipPlansForGym,
   getSidebarMetricsForGym,
-} from "@/lib/gym-data";
-import { matchActivityToCustomerDetails, parseGender, isFitnessGoalText } from "@/lib/botsailor/activity-matcher";
-import { requirePageAuth } from "@/lib/auth";
+} from "@/runtime/gym-queries";
+import { resolveCustomerProfileDisplay } from "@/service/leads/profile-resolver";
+import { requirePageAuth } from "@/runtime/auth";
 import { DashboardShell } from "@/components/dashboard";
 import {
   LeadDetailClient,
@@ -69,38 +69,14 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
   const latestSession = lead.enquirySessions?.[0] ?? null;
   const fitnessGoal = extractFitnessGoal(latestSession, lead.activities);
 
-  const matched = lead.activities ? matchActivityToCustomerDetails(lead.activities) : null;
-
-  const verifiedNameAns = latestSession?.answers?.find(
-    (a) => a.questionKey === "customer_name" && a.isCurrent !== false
-  );
-  const verifiedAgeAns = latestSession?.answers?.find(
-    (a) => a.questionKey === "age" && a.isCurrent !== false
-  );
-  const verifiedGenderAns = latestSession?.answers?.find(
-    (a) => a.questionKey === "gender" && a.isCurrent !== false
-  );
-
-  const verifiedName = typeof verifiedNameAns?.value === "string" ? verifiedNameAns.value.trim() : null;
-  const verifiedAge =
-    typeof verifiedAgeAns?.value === "number"
-      ? verifiedAgeAns.value
-      : typeof verifiedAgeAns?.value === "string"
-      ? parseInt(verifiedAgeAns.value, 10)
-      : null;
-  const verifiedGender = verifiedGenderAns?.value ? parseGender(verifiedGenderAns.value) : null;
-
-  let customerName = verifiedName || lead.customer.name || matched?.name || null;
-  if (customerName && isFitnessGoalText(customerName)) {
-    customerName =
-      verifiedName && !isFitnessGoalText(verifiedName)
-        ? verifiedName
-        : matched?.name && !isFitnessGoalText(matched.name)
-        ? matched.name
-        : null;
-  }
-  const customerAge = verifiedAge && !isNaN(verifiedAge) ? verifiedAge : (lead.customer.age ?? matched?.age ?? null);
-  const customerGender = verifiedGender || lead.customer.gender || matched?.gender || null;
+  const resolvedProfile = resolveCustomerProfileDisplay({
+    customer: lead.customer,
+    latestSession,
+    activities: lead.activities,
+  });
+  const customerName = resolvedProfile.name;
+  const customerAge = resolvedProfile.age;
+  const customerGender = resolvedProfile.gender;
 
   // Serialize lead for Client Component
   const serializedLead: SerializedLeadDetail = {

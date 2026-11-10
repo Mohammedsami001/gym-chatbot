@@ -6,14 +6,16 @@ import { prisma } from "@/lib/prisma";
 import {
   verifyPassword,
   createSession,
-  setSessionCookie,
-  clearSessionCookie,
   invalidateSession,
-  getSessionTokenFromCookie,
   checkAccountLock,
   recordFailedLogin,
   resetFailedLogins,
 } from "@/lib/auth";
+import {
+  setSessionCookie,
+  clearSessionCookie,
+  getSessionTokenFromCookie,
+} from "@/runtime/auth";
 
 export interface LoginActionResult {
   success: boolean;

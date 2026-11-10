@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { requirePageAuth } from "@/lib/auth";
+import { requirePageAuth } from "@/runtime/auth";
 import { DashboardShell } from "@/components/dashboard";
 import { WhatsAppPreviewClient } from "./WhatsAppPreviewClient";
 import { Skeleton } from "@/components/ui/skeleton";

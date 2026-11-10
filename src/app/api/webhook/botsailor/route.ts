@@ -1,3 +1,4 @@
+import "@/runtime/cache";
 import { NextRequest, NextResponse } from "next/server";
 import {
   BotSailorIngestionError,

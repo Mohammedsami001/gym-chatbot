@@ -6,7 +6,8 @@ import {
   updatePlanAction,
   togglePlanStatusAction,
 } from "./actions";
-import type { SerializedPlan } from "@/lib/plan-mutations";
+import type { SerializedPlan } from "@/types";
+import { formatCurrency } from "@/lib/ui-formatters";
 import { Search, X, Plus, Check, Gift } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -14,18 +15,6 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-
-function formatCurrency(amount: number, currency = "INR") {
-  try {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 0,
-    }).format(amount);
-  } catch {
-    return `${currency} ${amount}`;
-  }
-}
 
 interface PlanFormState {
   name: string;

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
-import { getCurrentGym } from "@/lib/auth";
+import { getCurrentGym } from "@/runtime/auth";
 import { LoginForm } from "./LoginForm";
 import { Dumbbell } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

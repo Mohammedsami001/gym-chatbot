@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { invalidateGymCache } from "@/lib/gym-data";
+import { invalidateGymCacheRuntime } from "@/runtime/cache";
 import { prisma } from "@/lib/prisma";
 import {
   processInboundMessage,
@@ -9,7 +9,7 @@ import {
   validateCustomerName,
   type ConversationEngineResult,
 } from "@/lib/conversation";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionAuth } from "@/runtime/auth";
 
 export interface SimulatorSendMessageResult {
   success: boolean;
@@ -27,7 +27,9 @@ export async function sendSimulatorMessageAction(params: {
     const { gymSlug, phone, text, simulateDuplicateMessageId } = params;
     const { gym } = await requireActionAuth();
     if (gymSlug && gymSlug !== gym.slug) {
-      throw new Error(`Unauthorized: You are logged into "${gym.name}" and cannot simulate messages for "${gymSlug}".`);
+      throw new Error(
+        `Unauthorized: You are logged into "${gym.name}" and cannot simulate messages for "${gymSlug}".`
+      );
     }
 
     const result = await processInboundMessage({
@@ -40,11 +42,10 @@ export async function sendSimulatorMessageAction(params: {
 
     revalidatePath("/preview");
     revalidatePath("/clients");
-    revalidatePath("/simulator");
     revalidatePath("/leads");
     revalidatePath("/trials");
     revalidatePath("/");
-    invalidateGymCache(gym.id);
+    invalidateGymCacheRuntime(gym.id);
 
     return {
       success: true,
@@ -125,7 +126,9 @@ export async function getSimulatorStateAction(params: {
     const { gymSlug, phone } = params;
     const { gym } = await requireActionAuth();
     if (gymSlug && gymSlug !== gym.slug) {
-      throw new Error(`Unauthorized: You are logged into "${gym.name}" and cannot view state for "${gymSlug}".`);
+      throw new Error(
+        `Unauthorized: You are logged into "${gym.name}" and cannot view state for "${gymSlug}".`
+      );
     }
     const phoneE164 = normalizePhoneE164(phone);
 
@@ -307,11 +310,10 @@ export async function resetSimulatorConversationAction(params: {
 
     revalidatePath("/preview");
     revalidatePath("/clients");
-    revalidatePath("/simulator");
     revalidatePath("/leads");
     revalidatePath("/trials");
     revalidatePath("/");
-    invalidateGymCache(gym.id);
+    invalidateGymCacheRuntime(gym.id);
 
     return { success: true };
   } catch (err: unknown) {
@@ -321,3 +323,4 @@ export async function resetSimulatorConversationAction(params: {
     };
   }
 }
+
