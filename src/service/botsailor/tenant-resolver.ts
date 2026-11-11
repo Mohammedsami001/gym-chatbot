@@ -5,6 +5,7 @@ import type { ParsedBotSailorData } from "@/lib/botsailor/types";
 import { getAuthorizedBotSailorGymSlugs, getConfiguredDefaultBotSailorGymSlug } from "@/config/env";
 import { invalidateGymCache } from "@/lib/gym-data";
 import { BotSailorIngestionError } from "./constants-and-errors";
+import { sanitizeErrorMessage } from "@/service/webhooks/fingerprint";
 
 /**
  * Validates the shared BotSailor webhook secret against BOTSAILOR_WEBHOOK_SECRET or gym-specific secrets.
@@ -69,8 +70,26 @@ export function isLeadSubmission(parsed: ParsedBotSailorData): {
  */
 export async function resolveGym(
   targetGymIdentifier?: string | null,
-  providedSecret?: string | null
+  providedSecret?: string | null,
+  options?: { verifiedGymId?: string }
 ) {
+  if (options?.verifiedGymId) {
+    const verifiedGym = await prisma.gym.findFirst({
+      where: {
+        id: options.verifiedGymId,
+        status: "ACTIVE",
+      },
+      select: { id: true, name: true, slug: true },
+    });
+    if (!verifiedGym) {
+      throw new BotSailorIngestionError(
+        `Invalid gym identifier: Verified gym '${options.verifiedGymId}' not found or inactive.`,
+        { statusCode: 400 }
+      );
+    }
+    return verifiedGym;
+  }
+
   if (targetGymIdentifier) {
     const bySlugOrId = await prisma.gym.findFirst({
       where: {
@@ -191,17 +210,19 @@ export async function recordBotSailorFailedActivity(params: {
 
     if (!resolvedGymId) return;
 
+    const safeSummary = sanitizeErrorMessage(params.errorSummary);
+
     await prisma.activityEvent.create({
       data: {
         gymId: resolvedGymId,
         type: "BOTSAILOR_WEBHOOK_FAILED",
-        description: `BotSailor webhook error: ${params.errorSummary}`,
+        description: `BotSailor webhook error: ${safeSummary}`,
         metadata: {
           source: "BOTSAILOR",
           status: "FAILED",
           phoneE164: params.phoneE164 || "unknown",
           sourceType: params.sourceType || "unknown",
-          errorSummary: params.errorSummary,
+          errorSummary: safeSummary,
           diagnosticKeys: params.diagnosticKeys
             ? (params.diagnosticKeys as Prisma.InputJsonValue)
             : undefined,

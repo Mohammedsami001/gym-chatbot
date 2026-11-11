@@ -6,6 +6,7 @@ import {
   parseBotSailorPayload,
   ingestBotSailorSubmission,
   recordBotSailorFailedActivity,
+  resolveGym,
   extractExplicitSource,
   extractDiagnosticKeys,
 } from "@/lib/botsailor/service";
@@ -14,6 +15,17 @@ import {
   MAX_WEBHOOK_BODY_BYTES,
   readBoundedUtf8Body,
 } from "@/runtime/http/read-bounded-body";
+import {
+  beginWebhookEventProcessing,
+  markWebhookEventFailed,
+  markWebhookEventSuccess,
+  recordImmediateFailedWebhookEvent,
+} from "@/service/webhooks/lifecycle";
+import {
+  extractDeliveryHeaderNonce,
+  sanitizeErrorMessage,
+} from "@/service/webhooks/fingerprint";
+import { classifyWebhookFailure } from "@/config/webhook";
 
 interface ErrorWithIngestionMeta {
   sourceType?: BotSailorSource;
@@ -49,31 +61,38 @@ function getIngestionErrorMeta(err: unknown): ErrorWithIngestionMeta {
   return {};
 }
 
-/**
- * Extracts authentication secret from request headers or query parameters.
- * Note on query authentication (Resolves Devin Issue 6):
- * Header authentication (X-BotSailor-Secret, Authorization: Bearer) is checked first and preferred.
- * Query string authentication (?secret=... or ?token=...) is supported specifically because
- * BotSailor's incoming webhook interface only accepts a single URL field without custom header inputs.
- * All query credentials are scrubbed from diagnostic logs and error reporting.
- */
 function extractProvidedSecret(request: NextRequest, searchParams: URLSearchParams): string | null {
-  // 1. Check custom headers (preferred)
   const headerSecret =
     request.headers.get("x-botsailor-secret") || request.headers.get("x-webhook-secret");
   if (headerSecret) return headerSecret;
 
-  // 2. Check Authorization: Bearer <token>
   const authHeader = request.headers.get("authorization");
   if (authHeader && authHeader.startsWith("Bearer ")) {
     return authHeader.slice(7).trim();
   }
 
-  // 3. Fallback to query parameter for single-URL providers like BotSailor
   const querySecret = searchParams.get("secret") || searchParams.get("token");
   if (querySecret) return querySecret;
 
   return null;
+}
+
+function sanitizeSafeQueryParams(searchParams: URLSearchParams): Record<string, string> {
+  const safe: Record<string, string> = {};
+  for (const [key, val] of searchParams.entries()) {
+    const lower = key.toLowerCase();
+    if (lower === "secret" || lower === "token" || lower.includes("password")) {
+      continue;
+    }
+    safe[key] = val;
+  }
+  return safe;
+}
+
+function extractBodyGymIdentifier(anyBody: Record<string, unknown>): string | null {
+  const candidate =
+    anyBody.gym_slug || anyBody.gymSlug || anyBody.gym_id || anyBody.gymId || anyBody.gym || null;
+  return typeof candidate === "string" && candidate.trim() ? candidate.trim() : null;
 }
 
 /**
@@ -95,14 +114,13 @@ export async function GET() {
 
 /**
  * POST /api/webhook/botsailor
- * Secure endpoint for receiving BotSailor WhatsApp chatbot lead submissions.
+ * Authenticated, size-bounded, idempotent BotSailor webhook endpoint with persistent lifecycle & recovery.
  */
 export async function POST(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const requestedGym =
     searchParams.get("gym") || searchParams.get("gym_slug") || searchParams.get("gym_id");
 
-  // 1. Security Check: Validate secret from headers or query params
   const providedSecret = extractProvidedSecret(request, searchParams);
   const isAuthorized = validateBotSailorSecret(providedSecret, requestedGym);
 
@@ -116,9 +134,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 2. Enforce streaming UTF-8 byte ceiling and parse request JSON body safely
   const bodyRead = await readBoundedUtf8Body(request, MAX_WEBHOOK_BODY_BYTES);
   if (!bodyRead.ok) {
+    await recordImmediateFailedWebhookEvent({
+      gymId: null,
+      provider: "BOTSAILOR",
+      sourceType: "unknown",
+      eventType: "PAYLOAD_TOO_LARGE",
+      error: new Error(bodyRead.error),
+      failureCategory: "VALIDATION",
+    });
     return NextResponse.json(
       { success: false, error: bodyRead.error },
       { status: bodyRead.status }
@@ -129,13 +154,17 @@ export async function POST(request: NextRequest) {
   try {
     rawBody = JSON.parse(bodyRead.rawText);
   } catch {
-    try {
-      await recordBotSailorFailedActivity({
-        errorSummary: "Malformed or non-JSON body received from BotSailor.",
-      });
-    } catch (logErr) {
-      console.error("[BotSailor Webhook] Failed to record malformed JSON activity:", logErr);
-    }
+    await recordBotSailorFailedActivity({
+      errorSummary: "Malformed or non-JSON body received from BotSailor.",
+    });
+    await recordImmediateFailedWebhookEvent({
+      gymId: null,
+      provider: "BOTSAILOR",
+      sourceType: "unknown",
+      eventType: "MALFORMED_JSON",
+      error: new Error("Malformed or non-JSON body received from BotSailor."),
+      failureCategory: "VALIDATION",
+    });
 
     return NextResponse.json(
       {
@@ -146,24 +175,162 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 3. Validate & Map BotSailor payload fields
+  const anyBody: Record<string, unknown> =
+    rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)
+      ? (rawBody as Record<string, unknown>)
+      : {};
+  const bodyGym = extractBodyGymIdentifier(anyBody);
+
+  // Reject conflicting tenant identifiers between URL query param and unverified body payload
+  if (requestedGym && bodyGym && requestedGym.trim().toLowerCase() !== bodyGym.toLowerCase()) {
+    const mismatchMsg =
+      "Forbidden: Conflicting gym identifiers between webhook query parameter and payload body.";
+    const diag = extractDiagnosticKeys(anyBody);
+    await recordImmediateFailedWebhookEvent({
+      gymId: null,
+      provider: "BOTSAILOR",
+      sourceType: extractExplicitSource(anyBody as BotSailorInboundPayload, anyBody, searchParams, request.headers) || "unknown",
+      eventType: "GYM_MISMATCH",
+      error: new Error(mismatchMsg),
+      failureCategory: "AUTH",
+      diagnosticKeys: diag,
+    });
+    await recordBotSailorFailedActivity({
+      errorSummary: mismatchMsg,
+      diagnosticKeys: diag,
+    });
+    return NextResponse.json({ success: false, error: mismatchMsg }, { status: 403 });
+  }
+
+  let activeEventId: string | null = null;
+  let activeAttemptCount = 1;
+  let resolvedGymId: string | null = null;
+
+  if (requestedGym) {
+    try {
+      const preGym = await resolveGym(requestedGym, providedSecret);
+      resolvedGymId = preGym.id;
+    } catch {
+      // Let standard ingestion error flow classify invalid or forbidden gym identifiers cleanly
+    }
+  }
+
   try {
     const parsedData = parseBotSailorPayload(rawBody, searchParams, request.headers);
 
-    // 4. Ingest lead with atomic concurrency safety and tenant authorization checks
-    const result = await ingestBotSailorSubmission(parsedData, providedSecret);
+    const gym = await resolveGym(parsedData.targetGymIdentifier, providedSecret);
+    resolvedGymId = gym.id;
 
-    // 5. Return fast, structured JSON response
+    const diagKeys = extractDiagnosticKeys(anyBody);
+    const headerNonce = extractDeliveryHeaderNonce(request.headers);
+    const headerSource =
+      request.headers.get("x-botsailor-source") || request.headers.get("x-source") || null;
+
+    const lockResult = await beginWebhookEventProcessing({
+      gymId: gym.id,
+      provider: "BOTSAILOR",
+      sourceType: parsedData.sourceType,
+      eventType: parsedData.eventType,
+      providerEventId: parsedData.eventId,
+      phoneE164: parsedData.phoneE164,
+      conversationId: parsedData.conversationId,
+      subscriberId: parsedData.subscriberId,
+      eventTimestamp: parsedData.eventTimestamp,
+      deliveryHeaderNonce: headerNonce,
+      isRepeatableWithoutDiscriminator:
+        parsedData.eventType === "INCOMING_MESSAGE" || parsedData.eventType === "BUTTON_CLICK",
+      semanticPayload: {
+        messageText: parsedData.messageText,
+        buttonTitle: parsedData.buttonTitle,
+        buttonPayload: parsedData.buttonPayload,
+        isMenuSelection: parsedData.isMenuSelection,
+        menuTitle: parsedData.menuTitle,
+        submittedAnswers: parsedData.submittedAnswers,
+        trialBooking: parsedData.trialBooking,
+      },
+      diagnosticKeys: diagKeys,
+      replayPayload: {
+        kind: "botsailor_webhook_v1",
+        gymId: gym.id,
+        queryParams: sanitizeSafeQueryParams(searchParams),
+        headerSource,
+        rawBody: parsedData.rawPayload,
+      },
+    });
+
+    if (lockResult.decision === "DUPLICATE_PROCESSED") {
+      return NextResponse.json(
+        {
+          success: true,
+          status: "skipped",
+          action: "skipped",
+          message: `Duplicate BotSailor webhook event acknowledged cleanly without reprocessing.`,
+          reason: "Duplicate webhook event already processed.",
+          gymId: gym.id,
+          gymName: gym.name,
+          customerPhone: parsedData.phoneE164,
+          answersCount: 0,
+          eventType: parsedData.eventType,
+          sourceType: parsedData.sourceType,
+          webhookEventId: lockResult.event.id,
+        },
+        { status: 200 }
+      );
+    }
+
+    if (lockResult.decision === "DUPLICATE_IN_FLIGHT") {
+      return NextResponse.json(
+        {
+          success: true,
+          status: "skipped",
+          action: "skipped",
+          message: "Concurrent duplicate BotSailor webhook delivery ignored while processing.",
+          reason: "Duplicate webhook event is currently in-flight.",
+          gymId: gym.id,
+          gymName: gym.name,
+          customerPhone: parsedData.phoneE164,
+          answersCount: 0,
+          eventType: parsedData.eventType,
+          sourceType: parsedData.sourceType,
+        },
+        { status: 200 }
+      );
+    }
+
+    if (lockResult.decision === "DUPLICATE_NON_RETRYABLE_FAILURE") {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            lockResult.event.errorMessage ||
+            "Webhook event previously failed permanently and cannot be retried.",
+          webhookEventId: lockResult.event.id,
+        },
+        { status: 400 }
+      );
+    }
+
+    activeEventId = lockResult.event.id;
+    activeAttemptCount = lockResult.event.attemptCount;
+
+    const result = await ingestBotSailorSubmission(parsedData, providedSecret, {
+      verifiedGymId: gym.id,
+    });
+
+    await markWebhookEventSuccess({
+      eventId: activeEventId,
+      customerId: result.customerId,
+      leadId: result.leadId,
+      sessionId: result.sessionId,
+      phoneE164: result.customerPhone,
+    });
+
     return NextResponse.json(result, { status: 200 });
   } catch (err: unknown) {
-    const anyBody: Record<string, unknown> =
-      rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)
-        ? (rawBody as Record<string, unknown>)
-        : {};
-    const errorMessage = err instanceof Error ? err.message : "Internal processing error.";
+    const rawErrorMessage = err instanceof Error ? err.message : "Internal processing error.";
+    const safeErrorMessage = sanitizeErrorMessage(rawErrorMessage);
     const errMeta = getIngestionErrorMeta(err);
 
-    // PR 2.1 Requirement 3: Safe diagnostics without customer answers, secrets, or PII
     const sourceType =
       errMeta.sourceType ||
       extractExplicitSource(
@@ -190,38 +357,68 @@ export async function POST(request: NextRequest) {
     const nestedStr = nestedParts.length > 0 ? `; nested: ${nestedParts.join("; ")}` : "";
 
     console.error(
-      `[BotSailor Webhook] Ingestion error [source=${sourceType}]: ${errorMessage} (keys: [${topKeysStr}]${nestedStr})`
+      `[BotSailor Webhook] Ingestion error [source=${sourceType}]: ${safeErrorMessage} (keys: [${topKeysStr}]${nestedStr})`
     );
 
     const isForbidden =
-      errorMessage.includes("Forbidden") ||
-      errorMessage.includes("not authorized to submit") ||
+      rawErrorMessage.includes("Forbidden") ||
+      rawErrorMessage.includes("not authorized to submit") ||
       errMeta.statusCode === 403;
 
     const isClientError =
       errMeta.statusCode === 400 ||
-      errorMessage.includes("Missing required field") ||
-      errorMessage.includes("Invalid international phone") ||
-      errorMessage.includes("Invalid request body") ||
-      errorMessage.includes("not found") ||
-      errorMessage.includes("Invalid gym identifier");
+      rawErrorMessage.includes("Missing required field") ||
+      rawErrorMessage.includes("Invalid international phone") ||
+      rawErrorMessage.includes("Invalid request body") ||
+      rawErrorMessage.includes("not found") ||
+      rawErrorMessage.includes("Invalid gym identifier");
 
     const status = isForbidden ? 403 : isClientError ? 400 : 500;
 
-    try {
-      await recordBotSailorFailedActivity({
-        errorSummary: errorMessage,
-        sourceType,
+    if (activeEventId) {
+      await markWebhookEventFailed({
+        eventId: activeEventId,
+        attemptCount: activeAttemptCount,
+        error: err,
         diagnosticKeys,
       });
-    } catch (logErr) {
-      console.error("[BotSailor Webhook] Failed to record failed activity:", logErr);
+    } else {
+      const preClassification = classifyWebhookFailure(err);
+      await recordImmediateFailedWebhookEvent({
+        gymId: resolvedGymId,
+        provider: "BOTSAILOR",
+        sourceType,
+        eventType: isForbidden
+          ? "AUTHORIZATION_ERROR"
+          : isClientError
+            ? "VALIDATION_ERROR"
+            : "INGESTION_ERROR",
+        error: err,
+        failureCategory: isForbidden
+          ? "AUTH"
+          : isClientError
+            ? "VALIDATION"
+            : preClassification.category === "TRANSIENT"
+              ? "PERMANENT"
+              : preClassification.category === "AUTH"
+                ? "AUTH"
+                : "PERMANENT",
+        diagnosticKeys,
+        rawSemanticSeed: diagnosticKeys,
+      });
     }
+
+    await recordBotSailorFailedActivity({
+      gymId: resolvedGymId ?? undefined,
+      errorSummary: safeErrorMessage,
+      sourceType,
+      diagnosticKeys,
+    });
 
     return NextResponse.json(
       {
         success: false,
-        error: errorMessage,
+        error: safeErrorMessage,
       },
       { status }
     );

@@ -1,5 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma, InboundWhatsAppMessage } from "@/generated/prisma/client";
+import { STALE_WEBHOOK_LOCK_MS } from "@/config/webhook";
+import { isWebhookUniqueConstraintError } from "@/repo/webhook-repo";
+import { sanitizeErrorMessage } from "@/service/webhooks/fingerprint";
 import type { ConversationEngineResult } from "./types";
 
 /**
@@ -66,17 +69,12 @@ export async function checkAndRecordInboundMessage(params: {
     providerMessageId ||
     `sim_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
-  // 1. Check if message already exists
-  const existing = await txOrPrisma.inboundWhatsAppMessage.findUnique({
-    where: {
-      integrationId_providerMessageId: {
-        integrationId: integration.id,
-        providerMessageId: msgId,
-      },
-    },
-  });
+  const now = new Date();
+  const staleCutoff = new Date(now.getTime() - STALE_WEBHOOK_LOCK_MS);
 
-  if (existing) {
+  const handleExisting = async (
+    existing: InboundWhatsAppMessage
+  ): Promise<InboundCheckResult> => {
     if (existing.status === "PROCESSED" && existing.payload) {
       const payloadObj = existing.payload as Record<string, unknown>;
       const cached = payloadObj.cachedResult as ConversationEngineResult | undefined;
@@ -91,7 +89,11 @@ export async function checkAndRecordInboundMessage(params: {
       }
     }
 
-    if (existing.status === "PROCESSING") {
+    const isFreshProcessing =
+      existing.status === "PROCESSING" &&
+      (existing.lockedAt ?? existing.receivedAt).getTime() >= staleCutoff.getTime();
+
+    if (isFreshProcessing) {
       return {
         isDuplicate: true,
         cachedResult: {
@@ -113,27 +115,106 @@ export async function checkAndRecordInboundMessage(params: {
         },
       };
     }
-  }
 
-  // 2. Register new incoming message in PROCESSING state
-  const created = await txOrPrisma.inboundWhatsAppMessage.create({
-    data: {
-      gymId,
-      integrationId: integration.id,
-      providerMessageId: msgId,
-      senderPhoneE164,
-      providerTimestamp: providerTimestamp ? new Date(providerTimestamp) : new Date(),
-      status: "PROCESSING",
-      payload: {
-        inboundText,
+    // Reclaim FAILED, RECEIVED, or stale PROCESSING record atomically
+    const reclaimed = await txOrPrisma.inboundWhatsAppMessage.updateMany({
+      where: {
+        id: existing.id,
+        status: existing.status,
+      },
+      data: {
+        status: "PROCESSING",
+        lockedAt: now,
+        attemptCount: { increment: 1 },
+        errorMessage: null,
+      },
+    });
+
+    if (reclaimed.count !== 1) {
+      return {
+        isDuplicate: true,
+        cachedResult: {
+          success: true,
+          messages: [
+            {
+              text: "Your message is currently being processed. Please wait a moment.",
+            },
+          ],
+          customerId: "",
+          leadId: "",
+          leadStatus: "NEW",
+          calculatedPriority: "MEDIUM",
+          sessionId: "",
+          sessionStatus: "ACTIVE",
+          currentQuestionKey: null,
+          isCompleted: false,
+          isIdempotentReplay: true,
+        },
+      };
+    }
+
+    const updatedRecord = await txOrPrisma.inboundWhatsAppMessage.findUniqueOrThrow({
+      where: { id: existing.id },
+    });
+
+    return {
+      isDuplicate: false,
+      messageRecord: updatedRecord,
+    };
+  };
+
+  // 1. Check if message already exists
+  const existing = await txOrPrisma.inboundWhatsAppMessage.findUnique({
+    where: {
+      integrationId_providerMessageId: {
+        integrationId: integration.id,
+        providerMessageId: msgId,
       },
     },
   });
 
-  return {
-    isDuplicate: false,
-    messageRecord: created,
-  };
+  if (existing) {
+    return handleExisting(existing);
+  }
+
+  // 2. Register new incoming message in PROCESSING state with atomic P2002 race handling
+  try {
+    const created = await txOrPrisma.inboundWhatsAppMessage.create({
+      data: {
+        gymId,
+        integrationId: integration.id,
+        providerMessageId: msgId,
+        senderPhoneE164,
+        providerTimestamp: providerTimestamp ? new Date(providerTimestamp) : new Date(),
+        status: "PROCESSING",
+        lockedAt: now,
+        attemptCount: 1,
+        payload: {
+          inboundText,
+        },
+      },
+    });
+
+    return {
+      isDuplicate: false,
+      messageRecord: created,
+    };
+  } catch (err) {
+    if (isWebhookUniqueConstraintError(err)) {
+      const raced = await txOrPrisma.inboundWhatsAppMessage.findUnique({
+        where: {
+          integrationId_providerMessageId: {
+            integrationId: integration.id,
+            providerMessageId: msgId,
+          },
+        },
+      });
+      if (raced) {
+        return handleExisting(raced);
+      }
+    }
+    throw err;
+  }
 }
 
 /**
@@ -150,6 +231,8 @@ export async function markInboundMessageProcessed(params: {
     where: { id: messageRecordId },
     data: {
       status: "PROCESSED",
+      lockedAt: null,
+      errorMessage: null,
       processedAt: new Date(),
       payload: {
         cachedResult: result as unknown as Prisma.InputJsonValue,
@@ -172,7 +255,8 @@ export async function markInboundMessageFailed(params: {
     where: { id: messageRecordId },
     data: {
       status: "FAILED",
-      errorMessage: error,
+      lockedAt: null,
+      errorMessage: sanitizeErrorMessage(error),
     },
   });
 }

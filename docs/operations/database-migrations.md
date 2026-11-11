@@ -7,6 +7,7 @@ GymFlow manages PostgreSQL DDL strictly through Prisma ORM 7 (`prisma/migrations
 - `20261023182023_add_application_models` — Core CRM, questionnaire, session, answer revision, plan, trial, activity, and Meta Cloud API transport tables
 - `20261024123909_add_gym_account_and_session` — Dashboard authentication tables (`GymAccount`, `DashboardSession`)
 - `20261111005000_enquiry_session_lifecycle` — `EnquirySession.lastCustomerActivityAt` backfill, `[status, lastCustomerActivityAt]` index, legacy multi-active archival, and partial unique active constraint (`EnquirySession_gymId_customerId_active_key`)
+- `20261111214500_webhook_reliability_and_recovery` — `InboundWhatsAppMessage` lease/attempt tracking (`lockedAt`, `attemptCount`, `updatedAt`) plus durable `WebhookEvent` (with `[tenantScopeKey, provider, dedupeKey]` uniqueness and partial `PROCESSING` in-flight lock `WebhookEvent_inflight_lock_key`) and `WebhookRecoveryAttempt` audit trail tables
 
 ## Safe Migration Commands
 - **Validate Schema Syntax**:

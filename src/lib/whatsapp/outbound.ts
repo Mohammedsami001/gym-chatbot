@@ -17,6 +17,7 @@ export interface SendOutboundMessagesParams {
 export interface SendOutboundMessagesResult {
   totalSent: number;
   totalFailed: number;
+  hasTransientFailure: boolean;
   messageIds: string[];
   errors: string[];
 }
@@ -59,6 +60,7 @@ export async function sendOutboundWhatsAppMessages(
     return {
       totalSent: 0,
       totalFailed: messages.length,
+      hasTransientFailure: false,
       messageIds: [],
       errors: [`WhatsApp integration for gym ${integration.gymId} is disabled.`],
     };
@@ -68,6 +70,7 @@ export async function sendOutboundWhatsAppMessages(
   const result: SendOutboundMessagesResult = {
     totalSent: 0,
     totalFailed: 0,
+    hasTransientFailure: false,
     messageIds: [],
     errors: [],
   };
@@ -131,6 +134,9 @@ export async function sendOutboundWhatsAppMessages(
       });
     } else {
       result.totalFailed++;
+      if (sendRes.isTransient) {
+        result.hasTransientFailure = true;
+      }
       const errStr = sendRes.error || "Unknown error sending WhatsApp message";
       result.errors.push(errStr);
 

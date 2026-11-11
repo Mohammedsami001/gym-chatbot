@@ -49,6 +49,17 @@ import {
   computeSessionInactivityCutoff,
   SESSION_INACTIVITY_TIMEOUT_MS,
 } from "../src/config/session";
+import {
+  classifyWebhookFailure,
+  computeWebhookRetryDelayMs,
+  MAX_WEBHOOK_RETRY_BACKOFF_MS,
+} from "../src/config/webhook";
+import {
+  deriveWebhookIdentity,
+  maskPhoneForDisplay,
+  sanitizeErrorMessage,
+  sanitizeWebhookPayloadForStorage,
+} from "../src/service/webhooks/fingerprint";
 import { verifyCronBearerToken } from "../src/runtime/auth/cron";
 import { getPrismaClient } from "../src/lib/prisma";
 import { MAX_WEBHOOK_BODY_BYTES, readBoundedUtf8Body } from "../src/runtime/http/read-bounded-body";
@@ -509,6 +520,139 @@ test("Multi-session profile and goal resolvers preserve prior summary cleanly wi
   assert.equal(resolvedProfile.name, "Rohan Verma");
   assert.equal(resolvedProfile.age, 27);
   assert.equal(resolvedProfile.gender, "MALE");
+});
+
+test("Webhook identity prefers provider ID, fingerprints deterministically, and separates scopes", () => {
+  const withIdA = deriveWebhookIdentity({
+    tenantScopeKey: "gym_1",
+    provider: "BOTSAILOR",
+    eventType: "INCOMING_MESSAGE",
+    providerEventId: "evt_abc_123",
+    phoneE164: "+919876508001",
+    semanticPayload: { a: 1, b: 2 },
+  });
+  const withIdB = deriveWebhookIdentity({
+    tenantScopeKey: "gym_1",
+    provider: "BOTSAILOR",
+    eventType: "INCOMING_MESSAGE",
+    providerEventId: "evt_abc_123",
+    phoneE164: "+919876508001",
+    semanticPayload: { b: 2, a: 1 },
+  });
+  assert.equal(withIdA.dedupeKey, withIdB.dedupeKey);
+  assert.equal(withIdA.fingerprint, withIdB.fingerprint);
+  assert.ok(withIdA.dedupeKey?.startsWith("pid:INCOMING_MESSAGE:"));
+
+  const differentTenant = deriveWebhookIdentity({
+    tenantScopeKey: "gym_2",
+    provider: "BOTSAILOR",
+    eventType: "INCOMING_MESSAGE",
+    providerEventId: "evt_abc_123",
+    phoneE164: "+919876508001",
+    semanticPayload: { a: 1, b: 2 },
+  });
+  assert.notEqual(differentTenant.fingerprint, withIdA.fingerprint);
+
+  const fpWithTs1 = deriveWebhookIdentity({
+    tenantScopeKey: "gym_1",
+    provider: "BOTSAILOR",
+    eventType: "INCOMING_MESSAGE",
+    phoneE164: "+919876508001",
+    eventTimestamp: "2026-11-11T10:00:00.000Z",
+    semanticPayload: { messageText: "Yes" },
+    isRepeatableWithoutDiscriminator: true,
+  });
+  const fpWithTs2 = deriveWebhookIdentity({
+    tenantScopeKey: "gym_1",
+    provider: "BOTSAILOR",
+    eventType: "INCOMING_MESSAGE",
+    phoneE164: "+919876508001",
+    eventTimestamp: "2026-11-11T10:00:05.000Z",
+    semanticPayload: { messageText: "Yes" },
+    isRepeatableWithoutDiscriminator: true,
+  });
+  assert.ok(fpWithTs1.dedupeKey?.startsWith("fp:INCOMING_MESSAGE:"));
+  assert.notEqual(fpWithTs1.dedupeKey, fpWithTs2.dedupeKey);
+
+  const repeatableButton = deriveWebhookIdentity({
+    tenantScopeKey: "gym_1",
+    provider: "BOTSAILOR",
+    eventType: "BUTTON_CLICK",
+    phoneE164: "+919876508001",
+    semanticPayload: { buttonTitle: "Provide Details" },
+    isRepeatableWithoutDiscriminator: true,
+  });
+  assert.equal(repeatableButton.dedupeKey, null);
+});
+
+test("Webhook failure classifier & backoff separate transient vs permanent failures safely", () => {
+  assert.equal(
+    classifyWebhookFailure({ code: "P1001", message: "Can't reach database" }).category,
+    "TRANSIENT"
+  );
+  assert.equal(
+    classifyWebhookFailure({ statusCode: 503, message: "Service unavailable" }).isRetryable,
+    true
+  );
+  assert.equal(
+    classifyWebhookFailure({ statusCode: 400, message: "Missing required field: phone" }).category,
+    "VALIDATION"
+  );
+  assert.equal(
+    classifyWebhookFailure({ statusCode: 400, message: "Missing required field: phone" })
+      .isRetryable,
+    false
+  );
+  assert.equal(
+    classifyWebhookFailure({ statusCode: 401, message: "Unauthorized" }).category,
+    "AUTH"
+  );
+  assert.equal(
+    classifyWebhookFailure({ statusCode: 403, message: "Forbidden" }).isRetryable,
+    false
+  );
+
+  const d1 = computeWebhookRetryDelayMs(1, {
+    baseDelayMs: 1000,
+    maxDelayMs: 5000,
+    jitterRandom: 0,
+  });
+  const d2 = computeWebhookRetryDelayMs(2, {
+    baseDelayMs: 1000,
+    maxDelayMs: 5000,
+    jitterRandom: 0.5,
+  });
+  const dCap = computeWebhookRetryDelayMs(10, {
+    baseDelayMs: 1000,
+    maxDelayMs: 5000,
+    jitterRandom: 0,
+  });
+  assert.equal(d1, 1000);
+  assert.equal(d2, 2200);
+  assert.equal(dCap, 5000);
+  assert.ok(
+    computeWebhookRetryDelayMs(10, { jitterRandom: 1 }) <=
+      Math.round(MAX_WEBHOOK_RETRY_BACKOFF_MS * 1.2)
+  );
+});
+
+test("Webhook sanitizers redact secrets, Bearer headers, DB URLs, and customer phones", () => {
+  const scrubbedErr = sanitizeErrorMessage(
+    "POST https://app.example.com/api/webhook/botsailor?secret=super_secret_key&gym=test failed with Bearer eyJhbGciOiJIUzI1NiJ9 and postgresql://admin:my_pass@db.neon.tech/neondb"
+  );
+  assert.ok(!scrubbedErr.includes("super_secret_key"));
+  assert.ok(!scrubbedErr.includes("eyJhbGciOiJIUzI1NiJ9"));
+  assert.ok(!scrubbedErr.includes("my_pass"));
+  assert.ok(scrubbedErr.includes("[REDACTED]"));
+
+  const scrubbedPayload = sanitizeWebhookPayloadForStorage({
+    phone: "+919876508001",
+    secret: "secret_123",
+    headers: { authorization: "Bearer abc", access_token: "xyz" },
+  }) as Record<string, unknown>;
+  assert.equal(scrubbedPayload.secret, "[REDACTED]");
+  assert.equal((scrubbedPayload.headers as Record<string, unknown>).access_token, "[REDACTED]");
+  assert.equal(maskPhoneForDisplay("+919876508001"), "+91****8001");
 });
 
 async function main() {

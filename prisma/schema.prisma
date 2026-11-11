@@ -71,6 +71,37 @@ enum OutboundMessageStatus {
   FAILED
 }
 
+enum WebhookProvider {
+  BOTSAILOR
+  META_CLOUD
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  SUCCESS
+  FAILED
+}
+
+enum WebhookFailureCategory {
+  TRANSIENT
+  PERMANENT
+  AUTH
+  VALIDATION
+}
+
+enum WebhookRecoveryTrigger {
+  AUTO_RETRY
+  MANUAL_STAFF_RETRY
+}
+
+enum WebhookRecoveryStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+  SKIPPED_CONCURRENT
+}
+
 model Gym {
   id        String    @id @default(cuid())
   name      String
@@ -89,6 +120,7 @@ model Gym {
   activities            ActivityEvent[]
   inboundMessages       InboundWhatsAppMessage[]
   outboundMessages      OutboundWhatsAppMessage[]
+  webhookEvents         WebhookEvent[]
   account               GymAccount?
   sessions              DashboardSession[]
 }
@@ -310,6 +342,9 @@ model InboundWhatsAppMessage {
   senderPhoneE164   String
   providerTimestamp DateTime?
   receivedAt        DateTime             @default(now())
+  lockedAt          DateTime?
+  attemptCount      Int                  @default(1)
+  updatedAt         DateTime             @default(now()) @updatedAt
   status            InboundMessageStatus @default(RECEIVED)
   payload           Json
   processedAt       DateTime?
@@ -321,6 +356,65 @@ model InboundWhatsAppMessage {
   @@unique([integrationId, providerMessageId])
   @@index([gymId, status, receivedAt])
   @@index([integrationId, providerTimestamp])
+}
+
+model WebhookEvent {
+  id               String                  @id @default(cuid())
+  gymId            String?
+  tenantScopeKey   String                  @default("__unresolved__")
+  provider         WebhookProvider
+  sourceType       String
+  eventType        String
+  providerEventId  String?
+  fingerprint      String
+  dedupeKey        String?
+  phoneE164        String?
+  customerId       String?
+  leadId           String?
+  sessionId        String?
+  status           WebhookEventStatus      @default(RECEIVED)
+  failureCategory  WebhookFailureCategory?
+  isRetryable      Boolean                 @default(false)
+  attemptCount     Int                     @default(0)
+  maxAttempts      Int                     @default(5)
+  receivedAt       DateTime                @default(now())
+  lockedAt         DateTime?
+  lastAttemptAt    DateTime?
+  nextRetryAt      DateTime?
+  processedAt      DateTime?
+  exhaustedAt      DateTime?
+  updatedAt        DateTime                @updatedAt
+  errorCode        String?
+  errorMessage     String?
+  diagnosticKeys   Json?
+  sanitizedPayload Json?
+
+  gym              Gym?                     @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  recoveryAttempts WebhookRecoveryAttempt[]
+
+  @@unique([tenantScopeKey, provider, dedupeKey], map: "WebhookEvent_scope_provider_dedupeKey_key")
+  @@unique([tenantScopeKey, provider, eventType, fingerprint], map: "WebhookEvent_inflight_lock_key", where: { status: "PROCESSING" })
+  @@index([status, isRetryable, nextRetryAt])
+  @@index([gymId, status, receivedAt])
+  @@index([gymId, phoneE164])
+}
+
+model WebhookRecoveryAttempt {
+  id                   String                 @id @default(cuid())
+  webhookEventId       String
+  gymId                String?
+  triggerType          WebhookRecoveryTrigger
+  triggeredByAccountId String?
+  attemptNumber        Int
+  status               WebhookRecoveryStatus
+  errorMessage         String?
+  startedAt            DateTime               @default(now())
+  finishedAt           DateTime?
+
+  webhookEvent WebhookEvent @relation(fields: [webhookEventId], references: [id], onDelete: Cascade)
+
+  @@index([webhookEventId, startedAt])
+  @@index([gymId, startedAt])
 }
 
 model OutboundWhatsAppMessage {

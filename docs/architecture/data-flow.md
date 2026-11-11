@@ -10,9 +10,12 @@
 
 ```mermaid
 flowchart TD
-    Req["POST /api/webhook/botsailor\n(<= 512 KB ceiling)"] --> Auth{"validateBotSailorSecret()\nHeader / Bearer / Query"}
-    Auth -- Invalid --> R401["HTTP 401 Unauthorized"]
-    Auth -- Valid --> Parse["parseBotSailorPayload()\nClassify source, extract phone & answers"]
+    Req["POST /api/webhook/botsailor\n(<= 512 KB UTF-8 stream)"] --> Auth{"resolveBotSailorGym()\nSecret + Slug Match"}
+    Auth -- Invalid / Mismatch --> R401["HTTP 401/403 (AUTH WebhookEvent)"]
+    Auth -- Valid --> Lock{"beginWebhookEventProcessing()\nProvider ID / Canonical SHA-256 Lock"}
+    Lock -- Duplicate --> SkipDup["HTTP 200 skipped (no timer reset)"]
+    Lock -- Concurrent PROCESSING --> Conflict["HTTP 409 Conflict"]
+    Lock -- Acquired --> Parse["normalizeBotSailorWebhookPayload()\nClassify source, extract phone & answers"]
     Parse --> Qual{"isLeadSubmission()\nValid E.164 Phone & Customer Event?"}
     Qual -- Non-Customer / Missing Phone --> Skip["Log BOTSAILOR_WEBHOOK_SKIPPED (no session change)"]
     Qual -- Valid --> Tx["prisma.$transaction (with P2002 / P2034 concurrency retry)"]
@@ -21,7 +24,7 @@ flowchart TD
     Lead --> Sess["Resolve ACTIVE session (inline 24h expiry -> ABANDONED) or create fresh session"]
     Sess --> Answers["Persist AnswerHistory (with isCurrent revisions)"]
     Answers --> Trial["Persist TrialRequest ONLY if explicit trial key/flag OR incoming date + unconsumed trial intent"]
-    Trial --> Act["Record ActivityEvent (with 15s #Button Reply# echo dedup)"]
+    Trial --> Act["Record ActivityEvent & markWebhookEventSuccess()"]
     Act --> Cache["invalidateGymCache(gymId)"]
 ```
 
@@ -34,14 +37,13 @@ Key integrity protections enforced in `src/service/botsailor/` & `src/lib/botsai
 
 ![GymFlow WhatsApp Interaction Flow](../diagrams/whatsapp-flow.svg)
 
-1. Verify `content-length` and exact raw body bytes (`<= 512 KB`), then validate `X-Hub-Signature-256` HMAC-SHA256 using `crypto.timingSafeEqual`.
-2. Route delivery status callbacks (`sent`, `delivered`, `read`, `failed`) to `updateOutboundMessageStatus()`, enforcing monotonic status priority (`PENDING/FAILED < SENT < DELIVERED < READ`).
-3. For inbound messages, resolve active `WhatsAppIntegration` by `phone_number_id`, normalize phone E.164, lock `InboundWhatsAppMessage` by `[integrationId, providerMessageId]` (`idempotency.ts`), run `processInboundMessage()` (`engine.ts`), persist `OutboundWhatsAppMessage` outbox records (`outbound.ts`), dispatch via Meta Graph API (`adapter.ts`), and invalidate tenant cache.
+1. Read bounded UTF-8 body (`<= 512 KB`), verify `X-Hub-Signature-256` HMAC-SHA256 using `crypto.timingSafeEqual`, and persist malformed JSON or oversized payloads as permanent `WebhookEvent` failures.
+2. Route delivery status callbacks (`sent`, `delivered`, `read`, `failed`) through `beginWebhookEventProcessing()` (`providerEventId = ${id}:${status}:${timestamp}`) to `updateOutboundMessageStatus()`, enforcing monotonic status priority (`PENDING/FAILED < SENT < DELIVERED < READ`) without modifying `lastCustomerActivityAt`.
+3. For inbound messages, resolve active `WhatsAppIntegration` by `phone_number_id`, normalize phone E.164, acquire durable `WebhookEvent` + atomic `InboundWhatsAppMessage` (`idempotency.ts`, handling `P2002` and stale lock reclaim), run `processInboundMessage()` (`engine.ts`), persist `OutboundWhatsAppMessage` outbox records (`outbound.ts`), dispatch via Meta Graph API (`adapter.ts`), surface transient failures via `TransientWebhookError` for retry recovery, and invalidate tenant cache.
 
-## 4. Enquiry Session Abandonment & Returning Customer Lifecycle (`GET /api/cron/abandon-sessions`)
-1. Vercel Cron (`0 2 * * *` via [`vercel.json`](../../vercel.json)) calls `/api/cron/abandon-sessions` with `Authorization: Bearer <CRON_SECRET>` validated in constant time ([`src/runtime/auth/cron.ts`](../../src/runtime/auth/cron.ts)).
-2. [`abandonInactiveSessions()`](../../src/service/sessions/abandonment.ts) batches eligible `ACTIVE` sessions where `lastCustomerActivityAt <= now - 24h`, atomically transitioning them via conditional `updateMany` to `ABANDONED` (`abandonedAt = now`), leaving `Customer`, `Lead` status, `lastCustomerActivityAt`, and historical `AnswerHistory`/`ActivityEvent` rows intact while writing `ENQUIRY_SESSION_ABANDONED`.
-3. Every genuine incoming message (BotSailor or Meta Cloud API) also executes [`resolveActiveSessionForCustomerTx()`](../../src/service/sessions/lifecycle.ts) inline so exact 24h abandonment is enforced immediately even between scheduled cron ticks, and returning customers seamlessly start a fresh `ACTIVE` session on their existing `Customer` and permanent `Lead`.
+## 4. Scheduled Session Abandonment & Webhook Retry Recovery (`vercel.json`)
+1. `GET /api/cron/abandon-sessions` (`0 2 * * *`): Validated via `verifyCronBearerToken` (`CRON_SECRET`), [`abandonInactiveSessions()`](../../src/service/sessions/abandonment.ts) batches eligible `ACTIVE` sessions where `lastCustomerActivityAt <= now - 24h`, atomically transitioning them via conditional `updateMany` to `ABANDONED` (`abandonedAt = now`) alongside inline 24h expiry inside [`resolveActiveSessionForCustomerTx()`](../../src/service/sessions/lifecycle.ts).
+2. `GET/POST /api/cron/retry-webhooks` (`0 3 * * *`): Validated via `verifyCronBearerToken` (`CRON_SECRET`), [`processDueWebhookRetries()`](../../src/service/webhooks/retry.ts) claims due retryable `FAILED` `WebhookEvent` records (`TRANSIENT`, `nextRetryAt <= now`, `attemptCount < maxAttempts`) via compare-and-swap lock, replays redacted envelopes (`executeStoredWebhookEnvelope()`), records `WebhookRecoveryAttempt` (`AUTO_RETRY`), and enforces bounded exponential backoff + exhaustion (`MAX_WEBHOOK_RETRY_ATTEMPTS = 5`). Staff can inspect failed events and trigger immediate `MANUAL_STAFF_RETRY` via `/api/admin/webhooks/events` and [`src/service/webhooks/recovery.ts`](../../src/service/webhooks/recovery.ts) (dashboard `/settings` panel planned for PR7).
 
 ## 5. Read-Path Purity & Explicit Backfill
 `findLeadForGym()` (`src/lib/gym-data.ts`) and `getChatbotSetupStateForGym()` (`src/lib/chatbot-config.ts`) execute pure reads without database writes on GET/RSC loads. Legacy un-synced activity timelines are reconciled explicitly out-of-band via `npx tsx scripts/backfill-activity-sync.ts [--apply]`.

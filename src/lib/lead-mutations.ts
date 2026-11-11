@@ -494,6 +494,13 @@ export async function deleteLeadAndCustomerInDb({
       },
     });
 
+    await tx.webhookEvent.deleteMany({
+      where: {
+        gymId,
+        phoneE164: customerPhone,
+      },
+    });
+
     // 2b. Remove questionnaire answers & recommendations for this client's sessions
     if (sessionIds.length > 0) {
       await tx.answerHistory.deleteMany({
