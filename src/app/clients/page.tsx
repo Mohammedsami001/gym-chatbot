@@ -32,6 +32,7 @@ async function ClientsContent() {
     const resolvedProfile = resolveCustomerProfileDisplay({
       customer: lead.customer,
       latestSession,
+      sessions: lead.enquirySessions,
       activities: lead.activities,
     });
     const customerName = resolvedProfile.name;
@@ -75,7 +76,7 @@ async function ClientsContent() {
         age: customerAge,
         gender: customerGender,
       },
-      fitnessGoal: extractFitnessGoal(latestSession, lead.activities),
+      fitnessGoal: extractFitnessGoal(lead.enquirySessions, lead.activities),
       latestTrial,
       answers,
     };

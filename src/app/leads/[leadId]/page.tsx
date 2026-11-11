@@ -65,11 +65,12 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
 
   const effectivePriority = lead.priorityOverride ?? lead.calculatedPriority;
   const latestSession = lead.enquirySessions?.[0] ?? null;
-  const fitnessGoal = extractFitnessGoal(latestSession, lead.activities);
+  const fitnessGoal = extractFitnessGoal(lead.enquirySessions, lead.activities);
 
   const resolvedProfile = resolveCustomerProfileDisplay({
     customer: lead.customer,
     latestSession,
+    sessions: lead.enquirySessions,
     activities: lead.activities,
   });
   const customerName = resolvedProfile.name;
@@ -110,6 +111,9 @@ async function LeadDetailContent({ params }: LeadDetailProps) {
       id: s.id,
       status: s.status,
       startedAt: s.startedAt.toISOString(),
+      lastCustomerActivityAt: s.lastCustomerActivityAt.toISOString(),
+      abandonedAt: s.abandonedAt ? s.abandonedAt.toISOString() : null,
+      completedAt: s.completedAt ? s.completedAt.toISOString() : null,
       answers: s.answers.map((a) => ({
         id: a.id,
         questionKey: a.questionKey,

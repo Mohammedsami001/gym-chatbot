@@ -80,4 +80,6 @@ export interface ActiveSessionContext {
   config: QuestionnaireConfig;
   versionNumber: number;
   currentAnswers: Record<string, unknown>;
+  isNewSession?: boolean;
+  restartedAfterAbandonment?: boolean;
 }

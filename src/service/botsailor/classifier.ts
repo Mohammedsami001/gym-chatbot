@@ -174,6 +174,26 @@ export function resolveBotSailorClassification(
     .toLowerCase()
     .trim();
   const rawAction = (body.action || anyBody.action || "").toString().toLowerCase().trim();
+  const rawStatus = (body.status || anyBody.status || "").toString().toLowerCase().trim();
+  const rawDirection = (
+    anyBody.direction ||
+    anyBody.message_direction ||
+    anyBody.msg_direction ||
+    ""
+  )
+    .toString()
+    .toLowerCase()
+    .trim();
+  const rawSenderType = (
+    anyBody.sender_type ||
+    anyBody.sender ||
+    anyBody.author_type ||
+    anyBody.actor_type ||
+    ""
+  )
+    .toString()
+    .toLowerCase()
+    .trim();
 
   const isExplicitSubmissionEvent =
     [
@@ -227,24 +247,19 @@ export function resolveBotSailorClassification(
       ["yes", "true", "booked"].includes(body.custom_fields.trial.toLowerCase()))
   );
 
-  if (isExplicitSubmissionEvent || hasDedicatedAnswers || isTrialBookingSignal) {
-    return {
-      eventType: "CUSTOMER_DETAILS_SUBMISSION",
-      sourceType: explicitSource || "customer_details",
-    };
-  }
-
-  if (explicitSource) {
-    if (explicitSource === "customer_details") {
-      return { eventType: "CUSTOMER_DETAILS_SUBMISSION", sourceType: "customer_details" };
-    }
-    if (explicitSource === "button_click") {
-      return { eventType: "BUTTON_CLICK", sourceType: "button_click" };
-    }
-    if (explicitSource === "incoming_message") {
-      return { eventType: "INCOMING_MESSAGE", sourceType: "incoming_message" };
-    }
-  }
+  const isOutgoingBotSignal =
+    anyBody.from_me === true ||
+    anyBody.is_from_me === true ||
+    anyBody.fromMe === true ||
+    anyBody.isFromMe === true ||
+    ["outbound", "outgoing"].includes(rawDirection) ||
+    ["bot", "assistant", "system", "auto_reply", "operator", "agent"].includes(rawSenderType) ||
+    ["message_sent", "outgoing_message", "outbound_message", "bot_message", "bot_reply"].includes(
+      rawEvent
+    ) ||
+    ["message_sent", "outgoing_message", "outbound_message", "bot_message", "bot_reply"].includes(
+      rawAction
+    );
 
   const rawMessageText =
     body.message ||
@@ -272,6 +287,64 @@ export function resolveBotSailorClassification(
     rawAction === "button_click" ||
     isButtonEcho
   );
+
+  const isStatusReceiptSignal =
+    [
+      "message_status",
+      "delivery_status",
+      "status_callback",
+      "status_update",
+      "delivery_receipt",
+      "read_receipt",
+      "message_delivered",
+      "message_read",
+      "message_failed",
+    ].includes(rawEvent) ||
+    [
+      "message_status",
+      "delivery_status",
+      "status_update",
+      "delivery_receipt",
+      "read_receipt",
+    ].includes(rawAction) ||
+    (Array.isArray(anyBody.statuses) && anyBody.statuses.length > 0 && !anyBody.messages) ||
+    (["sent", "delivered", "read", "failed", "undelivered"].includes(rawStatus) &&
+      !isExplicitSubmissionEvent &&
+      !hasDedicatedAnswers &&
+      !isTrialBookingSignal &&
+      !hasButtonSignal &&
+      !explicitSource);
+
+  if (
+    (isOutgoingBotSignal || isStatusReceiptSignal) &&
+    !hasDedicatedAnswers &&
+    !isTrialBookingSignal
+  ) {
+    return {
+      eventType: "NON_CUSTOMER_EVENT",
+      sourceType: "non_customer",
+    };
+  }
+
+  if (isExplicitSubmissionEvent || hasDedicatedAnswers || isTrialBookingSignal) {
+    return {
+      eventType: "CUSTOMER_DETAILS_SUBMISSION",
+      sourceType: explicitSource || "customer_details",
+    };
+  }
+
+  if (explicitSource) {
+    if (explicitSource === "customer_details") {
+      return { eventType: "CUSTOMER_DETAILS_SUBMISSION", sourceType: "customer_details" };
+    }
+    if (explicitSource === "button_click") {
+      return { eventType: "BUTTON_CLICK", sourceType: "button_click" };
+    }
+    if (explicitSource === "incoming_message") {
+      return { eventType: "INCOMING_MESSAGE", sourceType: "incoming_message" };
+    }
+  }
+
   if (hasButtonSignal) {
     return {
       eventType: "BUTTON_CLICK",

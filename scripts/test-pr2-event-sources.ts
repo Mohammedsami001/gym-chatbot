@@ -562,20 +562,19 @@ async function runPR2TestSuite() {
       where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_10 } },
       include: { lead: { include: { enquirySessions: { include: { answers: true } } } } },
     });
-    assert(customer, "Customer identity established");
-    assert(customer.lead, "Lead must exist");
-    const session10 = customer.lead.enquirySessions[0];
-    assert(session10, "Session must exist");
-    assert.equal(session10.answers.length, 0, "No answers created for unknown event");
-    assert.equal(session10.status, "ACTIVE", "Session remains ACTIVE");
+    assert.equal(customer, null, "Unclassified UNKNOWN event must NOT create Customer/Lead/Session");
 
     const activity = await prisma.activityEvent.findFirst({
-      where: { customerId: customer.id },
+      where: {
+        gymId: testGym.id,
+        type: "BOTSAILOR_UNKNOWN_EVENT",
+        metadata: { path: ["phoneE164"], equals: PHONE_10 },
+      },
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_UNKNOWN_EVENT");
 
-    console.log("  ✓ Test 10 passed: Unclassified payload safely handled as BOTSAILOR_UNKNOWN_EVENT with status skipped.");
+    console.log("  ✓ Test 10 passed: Unclassified payload safely logged as BOTSAILOR_UNKNOWN_EVENT without creating spurious Customer/Session.");
   }
 
   // -------------------------------------------------------------------------

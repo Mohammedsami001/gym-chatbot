@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "lastUpdated": "2026-11-10",
+  "lastUpdated": "2026-11-11",
   "features": [
     {
       "id": "FEAT-DASHBOARD-AUTH",
@@ -212,6 +212,39 @@
       "dependencies": [],
       "knownLimitations": [
         "In-memory Map invalidation is per serverless Lambda instance; concurrent Vercel instances observe up to 30-60s TTL lag"
+      ]
+    },
+    {
+      "id": "FEAT-ENQUIRY-SESSION-LIFECYCLE",
+      "name": "Enquiry Session Lifecycle, 24h Abandonment & Returning Customer Continuity",
+      "category": "product",
+      "description": "Multi-session EnquirySession lifecycle with dedicated customer-only lastCustomerActivityAt timestamps, PostgreSQL partial unique active-session locking, inline 24h expiry, daily Hobby-compatible Vercel cron abandonment (/api/cron/abandon-sessions), non-customer event filtering, and isolated multi-session history preservation.",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "First valid customer message creates Customer, permanent Lead, and ACTIVE EnquirySession with lastCustomerActivityAt",
+        "Customer-originated interactions extend lastCustomerActivityAt; outgoing bot messages, delivery/read receipts, UNKNOWN payloads, retries, dashboard visits, and staff actions do not",
+        "ACTIVE sessions inactive >= 24h transition idempotently to ABANDONED via /api/cron/abandon-sessions and inline inbound expiry guards without marking Leads LOST or mutating historical answers/events",
+        "Returning customers after abandonment reuse existing Customer/Lead and start a fresh ACTIVE session with isolated AnswerHistory rows",
+        "Partial unique index and concurrency retry ensure at most one ACTIVE session per (gymId, customerId)"
+      ],
+      "docs": [
+        "docs/architecture/database-architecture.md",
+        "docs/architecture/data-flow.md",
+        "docs/integrations/botsailor-integration.md",
+        "docs/operations/deployment.md",
+        "docs/decisions/architecture-decisions/0007-enquiry-session-lifecycle-and-abandonment.md"
+      ],
+      "tests": [
+        "scripts/test-pr4-session-lifecycle.ts",
+        "scripts/unit-tests.ts"
+      ],
+      "dependencies": [
+        "FEAT-BOTSAILOR-INTEGRITY",
+        "FEAT-WHATSAPP-CLOUD-ENGINE",
+        "FEAT-LEAD-LIFECYCLE"
+      ],
+      "knownLimitations": [
+        "BotSailor integration is inbound-webhook-only; external welcome flow re-triggering depends on BotSailor flow configuration supplemented by GymFlow session-restart webhook response fields"
       ]
     },
     {

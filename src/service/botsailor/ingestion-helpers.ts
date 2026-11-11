@@ -26,6 +26,7 @@ export async function resolveConversationalTrialBooking(params: {
       where: {
         customerId: existingCustomerId,
         createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+        OR: [{ sessionId: null }, { session: { is: { status: { not: "ABANDONED" } } } }],
       },
       orderBy: { createdAt: "desc" },
       take: 15,

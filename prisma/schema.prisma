@@ -1,6 +1,7 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -182,6 +183,7 @@ model EnquirySession {
   status                 EnquirySessionStatus @default(ACTIVE)
   currentQuestionKey     String?
   startedAt              DateTime             @default(now())
+  lastCustomerActivityAt DateTime             @default(now())
   completedAt            DateTime?
   abandonedAt            DateTime?
   updatedAt              DateTime             @updatedAt
@@ -197,6 +199,8 @@ model EnquirySession {
 
   @@index([gymId, customerId, status])
   @@index([leadId, startedAt])
+  @@index([status, lastCustomerActivityAt])
+  @@unique([gymId, customerId], map: "EnquirySession_gymId_customerId_active_key", where: { status: "ACTIVE" })
 }
 
 model AnswerHistory {

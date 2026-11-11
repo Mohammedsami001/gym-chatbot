@@ -18,10 +18,10 @@ export interface ProfileAnswerInput {
 }
 
 export interface ProfileActivityInput {
-  type: string;
-  description: string | null;
+  type?: string;
+  description?: string | null;
   metadata?: unknown;
-  createdAt?: Date;
+  createdAt?: Date | string;
 }
 
 export interface ResolvedCustomerProfileDisplay {
@@ -30,10 +30,79 @@ export interface ResolvedCustomerProfileDisplay {
   gender: string | null;
 }
 
+function findAnswerAcrossSessions(
+  sessions: Array<{ answers?: ProfileAnswerInput[] } | null | undefined>,
+  matcher: (questionKey: string) => boolean
+): ProfileAnswerInput | undefined {
+  for (const session of sessions) {
+    const answers = session?.answers ?? [];
+    if (answers.length === 0) continue;
+    const currentPool = answers.filter((a) => a.isCurrent !== false);
+    const pool = currentPool.length > 0 ? currentPool : answers;
+    const found = pool.find((a) => matcher(a.questionKey));
+    if (found && found.value !== null && found.value !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Extracts fitness goal from a session (or ordered list of sessions, newest first),
+ * falling back cleanly to timeline activities without copying old AnswerHistory rows.
+ */
+export function extractGoalFromSessionList(
+  sessionOrSessions?:
+    { answers?: ProfileAnswerInput[] } | Array<{ answers?: ProfileAnswerInput[] }> | null,
+  activities?: ProfileActivityInput[] | null
+): string {
+  const sessionList = Array.isArray(sessionOrSessions)
+    ? sessionOrSessions
+    : sessionOrSessions
+      ? [sessionOrSessions]
+      : [];
+
+  const goalAnswer = findAnswerAcrossSessions(sessionList, (rawKey) => {
+    const key = rawKey.toLowerCase();
+    return (
+      key === "goal" ||
+      key === "fitness_goal" ||
+      key === "fitnessgoal" ||
+      key === "primary_goal" ||
+      key.includes("goal")
+    );
+  });
+
+  if (goalAnswer && goalAnswer.value !== null && goalAnswer.value !== undefined) {
+    if (typeof goalAnswer.value === "string") {
+      return goalAnswer.value;
+    }
+
+    if (typeof goalAnswer.value === "object" && goalAnswer.value !== null) {
+      const obj = goalAnswer.value as Record<string, unknown>;
+      if (typeof obj.goal === "string") return obj.goal;
+      if (typeof obj.value === "string") return obj.value;
+      if (typeof obj.label === "string") return obj.label;
+      if (Array.isArray(goalAnswer.value)) return goalAnswer.value.join(", ");
+    }
+
+    return String(goalAnswer.value);
+  }
+
+  if (activities && activities.length > 0) {
+    const matched = matchActivityToCustomerDetails(activities);
+    if (matched.fitnessGoal) {
+      return matched.fitnessGoal;
+    }
+  }
+
+  return "Not provided";
+}
+
 /**
  * Canonical profile display resolver shared across /clients and /leads/[leadId].
  * Precedence:
- * 1. Verified current AnswerHistory answers
+ * 1. Verified current AnswerHistory answers (newest session first across sessions)
  * 2. Persisted Customer demographics
  * 3. Matched timeline activity fallback
  * Strictly rejects fitness-goal keywords from masquerading as customer names.
@@ -41,20 +110,19 @@ export interface ResolvedCustomerProfileDisplay {
 export function resolveCustomerProfileDisplay(params: {
   customer: ProfileCustomerInput;
   latestSession?: { answers?: ProfileAnswerInput[] } | null;
+  sessions?: Array<{ answers?: ProfileAnswerInput[] }> | null;
   activities?: ProfileActivityInput[] | null;
 }): ResolvedCustomerProfileDisplay {
-  const { customer, latestSession, activities } = params;
+  const { customer, latestSession, sessions, activities } = params;
   const matched =
     activities && activities.length > 0 ? matchActivityToCustomerDetails(activities) : null;
 
-  const answers = latestSession?.answers ?? [];
-  const verifiedNameAns = answers.find(
-    (a) => a.questionKey === "customer_name" && a.isCurrent !== false
-  );
-  const verifiedAgeAns = answers.find((a) => a.questionKey === "age" && a.isCurrent !== false);
-  const verifiedGenderAns = answers.find(
-    (a) => a.questionKey === "gender" && a.isCurrent !== false
-  );
+  const orderedSessions =
+    sessions && sessions.length > 0 ? sessions : latestSession ? [latestSession] : [];
+
+  const verifiedNameAns = findAnswerAcrossSessions(orderedSessions, (k) => k === "customer_name");
+  const verifiedAgeAns = findAnswerAcrossSessions(orderedSessions, (k) => k === "age");
+  const verifiedGenderAns = findAnswerAcrossSessions(orderedSessions, (k) => k === "gender");
 
   const verifiedName =
     typeof verifiedNameAns?.value === "string" && verifiedNameAns.value.trim()

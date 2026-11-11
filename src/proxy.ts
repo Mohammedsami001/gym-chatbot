@@ -19,8 +19,9 @@ export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
 
-  // 1. Meta WhatsApp Webhook MUST remain completely open and separate
-  if (pathname.startsWith("/api/webhook")) {
+  // 1. Webhook & Cron API routes must bypass browser login cookie redirects
+  //    (each route enforces its own signature / Bearer secret verification).
+  if (pathname.startsWith("/api/webhook") || pathname.startsWith("/api/cron")) {
     return NextResponse.next();
   }
 
