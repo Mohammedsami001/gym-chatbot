@@ -13,12 +13,14 @@ GymFlow deploys continuously to **Vercel** using Next.js 16 (`build` script: `pr
    - `DATABASE_URL` (pooled Neon string) & `DIRECT_URL` (direct Neon string)
    - `NEXT_PUBLIC_APP_URL`
    - `BOTSAILOR_WEBHOOK_SECRET`, `BOTSAILOR_AUTHORIZED_GYMS`, `DEFAULT_GYM_SLUG`
-   - `CRON_SECRET` (required for `/api/cron/abandon-sessions` Vercel Cron authentication)
+   - `CRON_SECRET` (required for `/api/cron/abandon-sessions` and `/api/cron/retry-webhooks` Vercel Cron authentication)
    - `WHATSAPP_TOKEN_ENCRYPTION_KEY`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` (if Meta Cloud API channel is enabled)
 
 ## Vercel & Next.js Specifics
 - **Webhook & Cron Routes Excluded from Auth Redirects**: `src/proxy.ts` immediately forwards `/api/webhook/*` and `/api/cron/*` without requiring a `gymflow_session` cookie (routes verify their own secrets/signatures).
-- **Scheduled Session Abandonment (`vercel.json`)**: Uses a Vercel Hobby-compatible daily schedule (`0 2 * * *` -> `GET /api/cron/abandon-sessions`) backed by inline 24-hour inactivity expiry checks on every incoming customer message so exact 24h timeouts never depend on cron polling cadence alone.
+- **Scheduled Session Abandonment & Webhook Retries (`vercel.json`)**:
+  - `0 2 * * *` -> `GET /api/cron/abandon-sessions`: Vercel Hobby-compatible daily session abandonment sweep backed by inline 24-hour inactivity expiry checks on every incoming customer message.
+  - `0 3 * * *` -> `GET/POST /api/cron/retry-webhooks`: Vercel Hobby-compatible daily automated retry sweep for transient `FAILED` `WebhookEvent` records within bounded exponential backoff (`MAX_WEBHOOK_RETRY_ATTEMPTS = 5`), complemented by authenticated staff manual recovery endpoints under `/api/admin/webhooks/events`.
 - **Dynamic Server Components**: Every authenticated dashboard page calls `await connection()` inside `<Suspense>`, preventing Next.js 16 `cacheComponents` prerender errors during build.
 - **Postinstall Client Generation**: `"postinstall": "prisma generate"` in `package.json` ensures `@prisma/client` types and binaries exist cleanly inside `src/generated/prisma` on fresh Vercel build containers.
 - **Redirects (`next.config.ts`)**: `/leads` redirects to `/clients`; `/simulator` redirects to `/preview`.

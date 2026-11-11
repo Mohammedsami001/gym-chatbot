@@ -248,6 +248,41 @@
       ]
     },
     {
+      "id": "FEAT-WEBHOOK-RELIABILITY",
+      "name": "Webhook Reliability, Idempotency, Exponential Retries & Staff Recovery",
+      "category": "product",
+      "description": "Cross-provider persistent WebhookEvent and WebhookRecoveryAttempt lifecycle supporting BotSailor and Meta Cloud API (inbound messages and delivery/read statuses), atomic concurrent duplicate protection, failure classification, bounded exponential backoff with jitter via Vercel Cron (/api/cron/retry-webhooks), and tenant-isolated staff inspection/manual recovery APIs and recovery services (PR7 UI foundation).",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "Duplicate provider event IDs and canonical SHA-256 semantic fingerprints deduplicate cleanly without mutating Customer/Lead/Session/lastCustomerActivityAt while preserving legitimate repeated customer messages and button clicks",
+        "Partial unique in-flight PROCESSING lock (WebhookEvent_inflight_lock_key) and atomic compare-and-swap InboundWhatsAppMessage reclaim block concurrent duplicate processing",
+        "Transient failures (DB/network timeouts and upstream Meta 429/5xx send failures) record redacted payloads and schedule bounded exponential backoff with jitter up to 5 attempts; permanent validation/auth failures never enter infinite retry loops",
+        "Hobby-compatible Vercel Cron (/api/cron/retry-webhooks) and tenant-isolated staff recovery APIs/actions replay eligible failed events with simultaneous-retry locking and WebhookRecoveryAttempt audit trails without leaking credentials or unmasked PII"
+      ],
+      "docs": [
+        "docs/architecture/database-architecture.md",
+        "docs/architecture/data-flow.md",
+        "docs/integrations/whatsapp-webhooks.md",
+        "docs/integrations/botsailor-integration.md",
+        "docs/operations/incident-response.md",
+        "docs/operations/database-migrations.md",
+        "docs/operations/deployment.md",
+        "docs/decisions/architecture-decisions/0008-webhook-idempotency-retry-and-recovery.md"
+      ],
+      "tests": [
+        "scripts/test-pr5-webhook-reliability.ts",
+        "scripts/unit-tests.ts"
+      ],
+      "dependencies": [
+        "FEAT-BOTSAILOR-INTEGRITY",
+        "FEAT-WHATSAPP-CLOUD-ENGINE",
+        "FEAT-ENQUIRY-SESSION-LIFECYCLE"
+      ],
+      "knownLimitations": [
+        "Vercel Hobby plan limits scheduled retry cron execution to daily (0 3 * * *); immediate recovery between cron ticks relies on authenticated staff manual retry APIs/actions (/settings UI dashboard integration planned for PR7)"
+      ]
+    },
+    {
       "id": "HARNESS-STAGE-0",
       "name": "Stage 0: Baseline Repository Audit & Gap Analysis",
       "category": "harness",

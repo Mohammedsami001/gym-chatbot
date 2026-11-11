@@ -26,10 +26,15 @@ GymFlow uses **Neon PostgreSQL** accessed through **Prisma ORM 7.10.1** with `@p
 - **`MembershipPlan`**: Plan offerings with `Decimal(10, 2)` `price`/`offerPrice`, `durationDays`, `benefits` JSON (`{ facilities, benefits }` or array), `isActive`.
 - **`RecommendationSnapshot`**: Frozen snapshot of scored plan recommendation (`planSnapshot` JSON, `reason`, `isExactMatch`) tied to an `EnquirySession`.
 
-### WhatsApp Transport & Idempotency
+### WhatsApp Transport, Webhook Reliability & Recovery
 - **`WhatsAppIntegration`**: Per-gym Meta Cloud config (`phoneNumberId` unique, `encryptedToken` AES-256-GCM ciphertext, `isActive`).
-- **`InboundWhatsAppMessage`**: Webhook lock table deduplicated on `@@unique([integrationId, providerMessageId])` (`RECEIVED` $\to$ `PROCESSING` $\to$ `PROCESSED` | `FAILED`).
+- **`InboundWhatsAppMessage`**: Meta Cloud inbound message lock table deduplicated on `@@unique([integrationId, providerMessageId])` with atomic compare-and-swap lock leasing (`RECEIVED` $\to$ `PROCESSING` $\to$ `PROCESSED` | `FAILED`, `lockedAt`, `attemptCount`) so transient failures or stale locks reclaim cleanly.
 - **`OutboundWhatsAppMessage`**: Transactional outbox keyed by unique `idempotencyKey` (`PENDING` $\to$ `SENT` $\to$ `DELIVERED` $\to$ `READ` | `FAILED`).
+- **`WebhookEvent`**: Cross-provider durable reliability, idempotency, and recovery record (`BOTSAILOR`, `META_CLOUD`). Enforces:
+  - Tenant-scoped duplicate prevention via `@@unique([tenantScopeKey, provider, dedupeKey])` where `tenantScopeKey = gymId ?? "__unresolved__"` and `dedupeKey` prioritizes provider event IDs (`pid:...`) over semantic canonical SHA-256 fingerprints (`fp:...`).
+  - Partial unique in-flight concurrency lock `WebhookEvent_inflight_lock_key` on `([tenantScopeKey, provider, eventType, fingerprint]) WHERE ("status" = 'PROCESSING')`, preventing duplicate concurrent processing even when sequential repeatable messages omit `dedupeKey`.
+  - Lifecycle (`RECEIVED`, `PROCESSING`, `SUCCESS`, `FAILED`), failure category (`TRANSIENT`, `VALIDATION`, `AUTH`, `PERMANENT`), attempt counters, bounded backoff timestamps (`nextRetryAt`, `exhaustedAt`), secret-redacted diagnostic/replay storage (`sanitizedPayload`), and client-deletion cascade/purge alignment.
+- **`WebhookRecoveryAttempt`**: Immutable audit log (`AUTO_RETRY`, `MANUAL_STAFF_RETRY`) tied to `WebhookEvent` (`onDelete: Cascade`), recording `STARTED`, `SUCCEEDED`, `FAILED`, or `SKIPPED_CONCURRENT`, staff actor ID (`triggeredByAccountId`), and sanitized error details.
 
 ## Schema Invariants
 - Never expose `Prisma.Decimal` directly from Server Components to Client Components without converting via `Number(...)` (e.g., `serializePlan` in `src/lib/plan-mutations.ts`).

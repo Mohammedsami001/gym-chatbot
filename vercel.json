@@ -4,7 +4,10 @@
     {
       "path": "/api/cron/abandon-sessions",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/retry-webhooks",
+      "schedule": "0 3 * * *"
     }
   ]
 }
-

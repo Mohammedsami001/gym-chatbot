@@ -8,6 +8,7 @@ const INTEGRATION_SUITES = [
   "scripts/test-pr2-event-sources.ts",
   "scripts/test-pr3-customer-data-integrity.ts",
   "scripts/test-pr4-session-lifecycle.ts",
+  "scripts/test-pr5-webhook-reliability.ts",
   "scripts/test-chatbot-setup.ts",
   "scripts/test-auth-and-authorization.ts",
   "scripts/test-whatsapp-integration.ts",

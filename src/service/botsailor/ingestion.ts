@@ -64,9 +64,10 @@ function buildSkippedResult(params: {
  */
 export async function ingestBotSailorSubmission(
   parsed: ParsedBotSailorData,
-  providedSecret?: string | null
+  providedSecret?: string | null,
+  options?: { verifiedGymId?: string }
 ): Promise<BotSailorIngestResult> {
-  const gym = await resolveGym(parsed.targetGymIdentifier, providedSecret);
+  const gym = await resolveGym(parsed.targetGymIdentifier, providedSecret, options);
   const { phoneE164, messageText, subscriberId } = parsed;
 
   const qualification = isLeadSubmission(parsed);

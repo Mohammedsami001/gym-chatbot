@@ -23,3 +23,10 @@
 
 ## 4. Database Lockout / Transaction Retries
 - `ingestBotSailorSubmission()` runs up to `3` conflict retries on unique-key races. Persistent transaction errors under burst traffic require checking Neon compute limits and Prisma connection pooling (`DATABASE_URL` `-pooler` vs `DIRECT_URL`).
+
+## 5. Failed Webhook Recovery & Retry Exhaustion (`WebhookEvent`)
+- **Symptoms**: Customers report missed replies or failed BotSailor/Meta bookings after transient PostgreSQL/network or upstream Meta Graph API (`429`/`5xx`) outages.
+- **Inspecting Failures Safely**:
+  - Staff can list failed events (with masked phone numbers, redacted error messages, attempt counts, and `WebhookRecoveryAttempt` audit logs) via authenticated `GET /api/admin/webhooks/events?status=FAILED` or [`listWebhookEventsForGym`](../../src/service/webhooks/recovery.ts) (Settings UI recovery panel + Server Actions planned in PR7 under `/settings`).
+  - Automatic retries skip `VALIDATION`, `AUTH`, and `PERMANENT` failures to avoid infinite retry loops and only retry `TRANSIENT` events up to `MAX_WEBHOOK_RETRY_ATTEMPTS = 5` via Vercel Cron (`0 3 * * *` -> `/api/cron/retry-webhooks`).
+- **Manual Staff Replay**: Once underlying outages are resolved, trigger `POST /api/admin/webhooks/events/<eventId>/retry` (or `retryWebhookEventForGym` from PR7 Server Actions) as an authenticated staff account for that gym. Compare-and-swap locking (`WebhookEvent_inflight_lock_key`) guarantees concurrent manual/cron retries cannot double-execute, and all attempts append a `WebhookRecoveryAttempt` + `ActivityEvent` audit record.

@@ -11,8 +11,9 @@
 | [0005](./architecture-decisions/0005-in-memory-generational-tenant-cache.md) | In-Memory Generational Tenant Cache with Promise Coalescing | Accepted | 2026-11-01 (Rec. 2026-11-10) | **Reconstructed** from `src/lib/cache/tenant-cache.ts`, `src/lib/gym-data.ts` |
 | [0006](./architecture-decisions/0006-six-layer-dependency-harness.md) | Six-Layer One-Way Dependency Harness for GymFlow | Accepted | 2026-11-10 | **New Decision** (Stage 1 Proposed; Enforced in Stage 2B) |
 | [0007](./architecture-decisions/0007-enquiry-session-lifecycle-and-abandonment.md) | Enquiry Session Lifecycle & Dual 24-Hour Abandonment Strategy | Accepted | 2026-11-11 | **New Decision** (PR4 Session Lifecycle) |
+| [0008](./architecture-decisions/0008-webhook-idempotency-retry-and-recovery.md) | Persistent Webhook Idempotency, Bounded Retries & Staff Recovery | Accepted | 2026-11-11 | **New Decision** (PR5 Webhook Reliability) |
 
 ## Creating New ADRs
-1. Increment the numeric prefix (`0007-<slug>.md`).
+1. Increment the numeric prefix (`0008-<slug>.md`).
 2. Document Context, Problem, Options Considered, Decision, Consequences, Date, and Related Implementation.
 3. Register the entry in this index.

@@ -1,7 +1,11 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { clearSessionCookie, getSessionTokenFromCookie } from "./cookies";
-import { verifySessionToken, type SessionVerificationResult } from "@/lib/auth/session";
+import {
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+  type SessionVerificationResult,
+} from "@/lib/auth/session";
 export { assertGymOwnership } from "@/lib/auth/ownership";
 
 /**
@@ -29,6 +33,38 @@ export async function requirePageAuth(callbackPath?: string): Promise<SessionVer
     redirect(`/login${searchParams}`);
   }
   return auth;
+}
+
+function extractCookieValueFromHeader(
+  cookieHeader: string | null,
+  cookieName: string
+): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const eqIndex = part.indexOf("=");
+    if (eqIndex === -1) continue;
+    const key = part.slice(0, eqIndex).trim();
+    if (key === cookieName) {
+      return decodeURIComponent(part.slice(eqIndex + 1).trim());
+    }
+  }
+  return null;
+}
+
+/**
+ * Guard for authenticated JSON API endpoints.
+ * Returns null instead of redirecting so routes can return structured 401 JSON responses.
+ */
+export async function requireApiAuth(request?: Request): Promise<SessionVerificationResult | null> {
+  const fromNextCookies = await getCurrentGym();
+  if (fromNextCookies) return fromNextCookies;
+
+  const rawToken = extractCookieValueFromHeader(
+    request?.headers.get("cookie") ?? null,
+    SESSION_COOKIE_NAME
+  );
+  if (!rawToken) return null;
+  return verifySessionToken(rawToken);
 }
 
 /**
