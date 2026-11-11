@@ -1,6 +1,12 @@
-import type { EnquirySessionStatus, Gender, Lead, Prisma } from "@/generated/prisma/client";
+import type { Gender, Lead, Prisma } from "@/generated/prisma/client";
 import type { ParsedBotSailorData } from "@/lib/botsailor/types";
-import { getOrCreateActiveSession } from "@/lib/conversation/session-manager";
+import { resolveTargetQuestionnaireVersion } from "@/lib/conversation/session-manager";
+import { computeSessionInactivityCutoff } from "@/config/session";
+import {
+  isSessionInactivityExpired,
+  resolveActiveSessionForCustomerTx,
+  type ResolvedActiveSessionTxResult,
+} from "@/service/sessions/lifecycle";
 import {
   isCustomerNameText,
   isFitnessGoalText,
@@ -10,7 +16,8 @@ import { parseAgeFromText, parseGender } from "@/service/parsers/customer-fields
 
 export async function inspectCustomerVerificationState(
   tx: Prisma.TransactionClient,
-  customerId: string | undefined
+  customerId: string | undefined,
+  now: Date = new Date()
 ) {
   if (!customerId) {
     return {
@@ -21,9 +28,47 @@ export async function inspectCustomerVerificationState(
     };
   }
 
-  const verifiedFormSessionFilter = {
-    session: {
+  const cutoff = computeSessionInactivityCutoff(now);
+
+  // Scope form protection strictly to the current non-abandoned, non-expired session
+  // so abandoned or >24h-old completed sessions never lock out fresh returning answers.
+  const latestCurrentSession = await tx.enquirySession.findFirst({
+    where: {
       customerId,
+      status: { not: "ABANDONED" },
+      NOT: {
+        status: "ACTIVE",
+        lastCustomerActivityAt: { lte: cutoff },
+      },
+    },
+    orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      status: true,
+      completedAt: true,
+      lastCustomerActivityAt: true,
+    },
+  });
+
+  if (
+    !latestCurrentSession ||
+    (latestCurrentSession.status === "COMPLETED" &&
+      isSessionInactivityExpired(
+        latestCurrentSession.completedAt ?? latestCurrentSession.lastCustomerActivityAt,
+        now
+      ))
+  ) {
+    return {
+      hasVerifiedCustomerName: false,
+      hasVerifiedFormGoal: false,
+      hasVerifiedFormAge: false,
+      hasVerifiedFormGender: false,
+    };
+  }
+
+  const verifiedFormSessionFilter = {
+    sessionId: latestCurrentSession.id,
+    session: {
       OR: [
         { status: "COMPLETED" as const },
         {
@@ -44,7 +89,7 @@ export async function inspectCustomerVerificationState(
     await Promise.all([
       tx.answerHistory.findFirst({
         where: {
-          session: { customerId },
+          sessionId: latestCurrentSession.id,
           questionKey: "customer_name",
           isCurrent: true,
         },
@@ -166,40 +211,30 @@ export async function resolveOrCreateSessionInTx(params: {
   customerId: string;
   leadId: string;
   eventType: string;
-}): Promise<{ id: string; status: EnquirySessionStatus }> {
-  const { tx, gymId, customerId, leadId, eventType } = params;
+  now?: Date;
+}): Promise<ResolvedActiveSessionTxResult> {
+  const { tx, gymId, customerId, leadId, eventType, now = new Date() } = params;
 
-  const activeSession = await tx.enquirySession.findFirst({
+  const existingActive = await tx.enquirySession.findFirst({
     where: { gymId, customerId, status: "ACTIVE" },
-    orderBy: { startedAt: "desc" },
-    include: {
-      questionnaireVersion: true,
-      answers: { where: { isCurrent: true } },
-    },
+    orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+    select: { questionnaireVersionId: true },
   });
 
-  if (activeSession) {
-    return activeSession;
-  }
+  const versionRecord = existingActive?.questionnaireVersionId
+    ? null
+    : await resolveTargetQuestionnaireVersion(gymId, tx);
 
-  const latestCompletedSession = await tx.enquirySession.findFirst({
-    where: { gymId, customerId, status: "COMPLETED" },
-    orderBy: { startedAt: "desc" },
-    include: {
-      questionnaireVersion: true,
-      answers: { where: { isCurrent: true } },
-    },
+  return resolveActiveSessionForCustomerTx({
+    tx,
+    gymId,
+    customerId,
+    leadId,
+    questionnaireVersionId: existingActive?.questionnaireVersionId ?? versionRecord?.id ?? null,
+    now,
+    allowCompletedReuse: eventType !== "CUSTOMER_DETAILS_SUBMISSION",
+    touchCustomerActivity: true,
   });
-
-  if (latestCompletedSession && eventType !== "CUSTOMER_DETAILS_SUBMISSION") {
-    return latestCompletedSession;
-  }
-
-  const sessionContext = await getOrCreateActiveSession(gymId, customerId, leadId, tx);
-  if (!sessionContext.session) {
-    throw new Error("Failed to resolve enquiry session.");
-  }
-  return sessionContext.session;
 }
 
 export async function upsertPendingTrialInTx(params: {

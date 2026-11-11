@@ -15,7 +15,8 @@ BotSailor connects WhatsApp chatbot flows to GymFlow via `POST /api/webhook/bots
    - `"Select Plan"` $\to$ escalates to `HIGH` priority
    - `#Button Reply#<Title>` echoes deduplicate cleanly against genuine button clicks within a `15,000ms` correlation window.
 3. **`customer_details` (`CUSTOMER_DETAILS_SUBMISSION`)**: Explicit questionnaire submissions (`answers`, `input_data`, `form_data`, `variables`, root fields, or explicit `?source=customer_details` flow payloads). Empty questionnaire submissions log clean event descriptions without `(0 answers recorded)`.
-4. **`UNKNOWN`**: Recorded diagnostically as `BOTSAILOR_UNKNOWN_EVENT` (`status: skipped`) without altering demographics or completing sessions.
+4. **`NON_CUSTOMER_EVENT` & Retries**: Outgoing bot echoes (`from_me`, `direction: "outbound"`, `sender_type: "bot"`), delivery/read status callbacks (`message_status`, `read_receipt`, `status: "delivered" | "read"`), and duplicate `eventId` deliveries are logged/acknowledged as `status: skipped` without creating `Customer`/`Lead`/`EnquirySession` rows or extending `lastCustomerActivityAt`.
+5. **`UNKNOWN`**: Recorded diagnostically as `BOTSAILOR_UNKNOWN_EVENT` (`status: skipped`) without creating an `ACTIVE` `EnquirySession`, extending `lastCustomerActivityAt`, altering demographics, or completing sessions.
 
 ## Data Integrity & Conversational Matching Invariants
 - **Phone Normalization**: Extracts and validates strict E.164 integers across compound IDs (e.g., BotSailor subscriber IDs like `919967337892-484383` via [`phone-extractor.ts`](../../src/service/botsailor/phone-extractor.ts)). Phone keys (`EXCLUDED_ANSWER_KEYS`) are never recorded as questionnaire answers.
@@ -27,5 +28,10 @@ BotSailor connects WhatsApp chatbot flows to GymFlow via `POST /api/webhook/bots
   - Conversational booking requires both an explicit date message (`parseDateFromText`, e.g., `2026-11-11`) and an **unconsumed** trial intent strictly after any prior `BOTSAILOR_TRIAL_REQUESTED` event. Follow-up date messages after booking never overwrite pending trials.
   - Closed leads (`LOST`, `CONVERTED`, or `closedAt !== null`) are never reopened automatically.
 
+- **Session Lifecycle & Returning Customers** ([`src/service/sessions/lifecycle.ts`](../../src/service/sessions/lifecycle.ts)):
+  - Genuine customer messages, button clicks, menu selections, and form submissions keep the current `ACTIVE` session open and advance `lastCustomerActivityAt` unless the session has been inactive for `>= 24 hours`, in which case it is atomically marked `ABANDONED` and a fresh `ACTIVE` session starts for the returning customer on their existing `Customer` & permanent `Lead`.
+  - BotSailor integration is inbound-webhook-only (no outbound BotSailor trigger client exists in GymFlow); GymFlow returns `sessionId`, `sessionStatus`, `isNewSession`, and `restartedAfterAbandonment` in the webhook JSON response while BotSailor's external flow builder orchestrates welcome/menu replies.
+  - Abandoned-session trial clicks never carry over into a new session's conversational trial resolution, and historical `AnswerHistory` rows remain strictly scoped per `sessionId`.
+
 ## Verification
-Verified by `33/33` tests in [`scripts/test-pr3-customer-data-integrity.ts`](../../scripts/test-pr3-customer-data-integrity.ts) plus [`scripts/test-botsailor-webhook.ts`](../../scripts/test-botsailor-webhook.ts) and [`scripts/unit-tests.ts`](../../scripts/unit-tests.ts).
+Verified by `17/17` scenarios in [`scripts/test-pr4-session-lifecycle.ts`](../../scripts/test-pr4-session-lifecycle.ts), `33/33` tests in [`scripts/test-pr3-customer-data-integrity.ts`](../../scripts/test-pr3-customer-data-integrity.ts), [`scripts/test-pr2-event-sources.ts`](../../scripts/test-pr2-event-sources.ts), [`scripts/test-botsailor-webhook.ts`](../../scripts/test-botsailor-webhook.ts), and [`scripts/unit-tests.ts`](../../scripts/unit-tests.ts).

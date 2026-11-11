@@ -20,6 +20,7 @@ All runtime, migration, and test environment variables used across GymFlow are v
 | `WHATSAPP_GRAPH_API_VERSION` | Meta Cloud API | Optional (def: `v22.0`) | `whatsapp/config.ts` | Meta Graph API version path segment. |
 | `WHATSAPP_API_BASE_URL` | Meta Cloud API | Optional | `whatsapp/config.ts` | Defaults to `https://graph.facebook.com`. |
 | `WHATSAPP_SYSTEM_ACCESS_TOKEN` | Meta Cloud API | Optional | `whatsapp/config.ts`, `outbound.ts` | Server-level Meta token fallback when per-gym `encryptedToken` is empty. |
+| `CRON_SECRET` | Background Cron | Prod (Vercel Cron) | `src/config/session.ts`, `src/runtime/auth/cron.ts` | Bearer token validated via `timingSafeEqual` on `/api/cron/abandon-sessions`. |
 | `TEST_DATABASE_URL` | Testing Safety | Automated Tests | `scripts/test-db-safety.ts`, `prisma.ts` | Dedicated Neon test branch or local Postgres URL overriding `DATABASE_URL` in protected test scripts. |
 | `ALLOW_DEV_DB_TESTING` | Testing Safety | Local Test Fallback | `scripts/test-db-safety.ts` | Must equal `"true"` to test locally without `TEST_DATABASE_URL` (`ALLOW_TEST_ON_DEV` is legacy alias). |
 | `BOTSAILOR_WEBHOOK_URL`, `TEST_PHONE` | CLI Test Script | Script-Only (`test-deployed-botsailor.ts`) | `scripts/test-deployed-botsailor.ts` | Overrides target webhook URL (`localhost` default) / test phone for manual smoke checks. |

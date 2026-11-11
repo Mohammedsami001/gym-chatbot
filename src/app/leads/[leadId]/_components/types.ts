@@ -41,6 +41,9 @@ export interface SerializedLeadDetail {
     id: string;
     status: string;
     startedAt: string;
+    lastCustomerActivityAt?: string;
+    abandonedAt?: string | null;
+    completedAt?: string | null;
     answers: Array<{
       id: string;
       questionKey: string;

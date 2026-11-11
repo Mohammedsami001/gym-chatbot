@@ -118,12 +118,14 @@ export type BotSailorSource =
   | "incoming_message"
   | "button_click"
   | "customer_details"
+  | "non_customer"
   | "unknown";
 
 export type BotSailorEventType =
   | "INCOMING_MESSAGE"
   | "BUTTON_CLICK"
   | "CUSTOMER_DETAILS_SUBMISSION"
+  | "NON_CUSTOMER_EVENT"
   | "UNKNOWN";
 
 export interface NormalizedBotSailorEvent {
@@ -180,6 +182,10 @@ export interface BotSailorIngestResult {
   answersCount?: number;
   eventType?: BotSailorEventType;
   sourceType?: BotSailorSource;
+  sessionId?: string;
+  sessionStatus?: "ACTIVE" | "COMPLETED" | "ABANDONED";
+  isNewSession?: boolean;
+  restartedAfterAbandonment?: boolean;
 }
 
 export interface BotSailorRecentEvent {

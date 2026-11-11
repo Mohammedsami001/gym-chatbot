@@ -40,7 +40,16 @@ import {
 } from "../src/lib/whatsapp/crypto";
 import { sendWhatsAppCloudApiMessage } from "../src/lib/whatsapp/adapter";
 import { sanitizeLogContext } from "../src/service/providers";
-import { resolveCustomerProfileDisplay } from "../src/service/leads/profile-resolver";
+import {
+  extractGoalFromSessionList,
+  resolveCustomerProfileDisplay,
+} from "../src/service/leads/profile-resolver";
+import { isSessionInactivityExpired } from "../src/service/sessions/lifecycle";
+import {
+  computeSessionInactivityCutoff,
+  SESSION_INACTIVITY_TIMEOUT_MS,
+} from "../src/config/session";
+import { verifyCronBearerToken } from "../src/runtime/auth/cron";
 import { getPrismaClient } from "../src/lib/prisma";
 import { MAX_WEBHOOK_BODY_BYTES, readBoundedUtf8Body } from "../src/runtime/http/read-bounded-body";
 
@@ -384,6 +393,122 @@ test("readBoundedUtf8Body rejects oversized Unicode streams by byte count before
     assert.equal(validRes.rawText, validUnicode);
     assert.equal(validRes.byteLength, Buffer.byteLength(validUnicode, "utf8"));
   }
+});
+
+test("Session inactivity boundary expires cleanly at >= 24h and stays active < 24h", () => {
+  const now = new Date("2026-11-11T12:00:00.000Z");
+  const cutoff = computeSessionInactivityCutoff(now);
+  assert.equal(now.getTime() - cutoff.getTime(), SESSION_INACTIVITY_TIMEOUT_MS);
+
+  const justUnder24h = new Date(cutoff.getTime() + 1);
+  const exact24h = new Date(cutoff.getTime());
+  const over24h = new Date(cutoff.getTime() - 60_000);
+
+  assert.equal(isSessionInactivityExpired(justUnder24h, now), false);
+  assert.equal(isSessionInactivityExpired(exact24h, now), true);
+  assert.equal(isSessionInactivityExpired(over24h, now), true);
+});
+
+test("BotSailor classifier isolates outbound bot messages and delivery/read receipts as NON_CUSTOMER_EVENT", () => {
+  const outboundBot = resolveBotSailorClassification(
+    { phone: "+919876500001", message: "Welcome to Apex Fitness!" },
+    {
+      phone: "+919876500001",
+      message: "Welcome to Apex Fitness!",
+      from_me: true,
+      direction: "outbound",
+    }
+  );
+  assert.equal(outboundBot.eventType, "NON_CUSTOMER_EVENT");
+
+  const botSender = resolveBotSailorClassification(
+    { phone: "+919876500001", text: "Select your goal" },
+    { phone: "+919876500001", text: "Select your goal", sender_type: "bot", event: "message_sent" }
+  );
+  assert.equal(botSender.eventType, "NON_CUSTOMER_EVENT");
+
+  const deliveryReceipt = resolveBotSailorClassification(
+    { phone: "+919876500001", status: "delivered" },
+    { phone: "+919876500001", status: "delivered", event: "message_status" }
+  );
+  assert.equal(deliveryReceipt.eventType, "NON_CUSTOMER_EVENT");
+
+  const readReceiptWithEcho = resolveBotSailorClassification(
+    { phone: "+919876500001", message: "Welcome!" },
+    { phone: "+919876500001", message: "Welcome!", status: "read", event: "read_receipt" }
+  );
+  assert.equal(readReceiptWithEcho.eventType, "NON_CUSTOMER_EVENT");
+
+  const validGreeting = resolveBotSailorClassification(
+    { phone: "+919876500001", message: "Hi" },
+    { phone: "+919876500001", message: "Hi" }
+  );
+  assert.equal(validGreeting.eventType, "INCOMING_MESSAGE");
+});
+
+test("verifyCronBearerToken validates CRON_SECRET with constant-time failure modes", () => {
+  const prevSecret = process.env.CRON_SECRET;
+  try {
+    delete process.env.CRON_SECRET;
+    const unconfiguredReq = new Request("http://localhost/api/cron/abandon-sessions", {
+      headers: { authorization: "Bearer test_cron_secret_123" },
+    });
+    const unconfiguredRes = verifyCronBearerToken(unconfiguredReq);
+    assert.equal(unconfiguredRes.authorized, false);
+    assert.equal(unconfiguredRes.statusCode, 500);
+
+    process.env.CRON_SECRET = "cron_secret_alpha_beta_gamma";
+    const missingAuthReq = new Request("http://localhost/api/cron/abandon-sessions");
+    assert.equal(verifyCronBearerToken(missingAuthReq).statusCode, 401);
+
+    const wrongAuthReq = new Request("http://localhost/api/cron/abandon-sessions", {
+      headers: { authorization: "Bearer wrong_secret" },
+    });
+    assert.equal(verifyCronBearerToken(wrongAuthReq).statusCode, 401);
+
+    const validAuthReq = new Request("http://localhost/api/cron/abandon-sessions", {
+      headers: { authorization: "Bearer cron_secret_alpha_beta_gamma" },
+    });
+    const validRes = verifyCronBearerToken(validAuthReq);
+    assert.equal(validRes.authorized, true);
+    assert.equal(validRes.statusCode, 200);
+  } finally {
+    if (prevSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = prevSecret;
+  }
+});
+
+test("Multi-session profile and goal resolvers preserve prior summary cleanly without overriding newer session", () => {
+  const goalFromFallbackSession = extractGoalFromSessionList(
+    [
+      { answers: [] },
+      { answers: [{ questionKey: "primary_goal", value: "Weight Loss", isCurrent: true }] },
+    ],
+    []
+  );
+  assert.equal(goalFromFallbackSession, "Weight Loss");
+
+  const goalFromNewestSession = extractGoalFromSessionList(
+    [
+      { answers: [{ questionKey: "fitness_goal", value: "Muscle Building", isCurrent: true }] },
+      { answers: [{ questionKey: "primary_goal", value: "Weight Loss", isCurrent: true }] },
+    ],
+    []
+  );
+  assert.equal(goalFromNewestSession, "Muscle Building");
+
+  const resolvedProfile = resolveCustomerProfileDisplay({
+    customer: { name: "Rohan", age: 27, gender: "MALE" },
+    latestSession: { answers: [] },
+    sessions: [
+      { answers: [] },
+      { answers: [{ questionKey: "customer_name", value: "Rohan Verma", isCurrent: true }] },
+    ],
+    activities: [],
+  });
+  assert.equal(resolvedProfile.name, "Rohan Verma");
+  assert.equal(resolvedProfile.age, 27);
+  assert.equal(resolvedProfile.gender, "MALE");
 });
 
 async function main() {

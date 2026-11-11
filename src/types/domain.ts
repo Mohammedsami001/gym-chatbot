@@ -14,6 +14,23 @@ export type TrialStatus =
 
 export type EnquirySessionStatus = "ACTIVE" | "COMPLETED" | "ABANDONED";
 
+export type SessionLifecycleAction =
+  | "CREATED_FIRST_SESSION"
+  | "REUSED_ACTIVE_SESSION"
+  | "RESTARTED_AFTER_ABANDONMENT"
+  | "RESTARTED_AFTER_COMPLETION"
+  | "REUSED_COMPLETED_SESSION";
+
+export interface AbandonExpiredSessionsResult {
+  success: boolean;
+  cutoffAt: string;
+  evaluatedCount: number;
+  abandonedCount: number;
+  skippedCount: number;
+  affectedGymIds: string[];
+  abandonedSessionIds: string[];
+}
+
 export interface ParsedPlanFeatures {
   facilities: string[];
   benefits: string[];

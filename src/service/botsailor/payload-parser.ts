@@ -239,7 +239,10 @@ export function parseBotSailorPayload(
         })
       : {};
 
-  const trialBooking = extractTrialBookingFromPayload(body, anyBody, freshCustomFields);
+  const trialBooking =
+    eventType === "NON_CUSTOMER_EVENT"
+      ? null
+      : extractTrialBookingFromPayload(body, anyBody, freshCustomFields);
 
   const targetGymIdentifier =
     body.gym_slug ||

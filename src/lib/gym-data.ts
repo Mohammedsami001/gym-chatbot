@@ -3,9 +3,7 @@ import {
   getOrSetTenantCache,
   invalidateTenantCache,
 } from "@/lib/cache/tenant-cache";
-import {
-  matchActivityToCustomerDetails,
-} from "@/lib/botsailor/activity-matcher";
+import { extractGoalFromSessionList } from "@/service/leads/profile-resolver";
 
 /**
  * Server-side data access for gym-owned records with multi-tenant caching.
@@ -54,7 +52,7 @@ export async function listLeadsForGym(gymId: string) {
           },
           enquirySessions: {
             orderBy: { startedAt: "desc" },
-            take: 1,
+            take: 5,
             include: {
               answers: {
                 where: { isCurrent: true },
@@ -207,7 +205,7 @@ export async function getDashboardOverviewData(
               },
               enquirySessions: {
                 orderBy: { startedAt: "desc" },
-                take: 1,
+                take: 5,
                 select: {
                   answers: {
                     where: { isCurrent: true },
@@ -237,7 +235,6 @@ export async function getDashboardOverviewData(
         }
 
         const recentLeads: RecentEnquiryLead[] = rawRecentLeads.map((lead) => {
-          const latestSession = lead.enquirySessions?.[0];
           const rawTrial = lead.trialRequests?.[0];
 
           return {
@@ -248,7 +245,7 @@ export async function getDashboardOverviewData(
             createdAt: lead.createdAt,
             updatedAt: lead.updatedAt,
             customer: lead.customer,
-            fitnessGoal: extractFitnessGoal(latestSession),
+            fitnessGoal: extractFitnessGoal(lead.enquirySessions),
             latestTrial: rawTrial
               ? {
                   id: rawTrial.id,
@@ -315,57 +312,21 @@ export async function getSidebarMetricsForGym(gymId: string): Promise<SidebarMet
 }
 
 export function extractFitnessGoal(
-  session?: {
-    answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
-  } | null,
+  sessionOrSessions?:
+    | {
+        answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
+      }
+    | Array<{
+        answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
+      }>
+    | null,
   activities?: Array<{
     description?: string | null;
     metadata?: unknown;
     createdAt?: Date | string;
   }> | null
 ): string {
-  if (session && session.answers && session.answers.length > 0) {
-    // Prefer current answers (filter out superseded historical revisions)
-    const currentAnswers = session.answers.filter((a) => a.isCurrent !== false);
-    const candidatePool = currentAnswers.length > 0 ? currentAnswers : session.answers;
-
-    const goalAnswer = candidatePool.find((a) => {
-      const key = a.questionKey.toLowerCase();
-      return (
-        key === "goal" ||
-        key === "fitness_goal" ||
-        key === "fitnessgoal" ||
-        key === "primary_goal" ||
-        key.includes("goal")
-      );
-    });
-
-    if (goalAnswer && goalAnswer.value !== null && goalAnswer.value !== undefined) {
-      if (typeof goalAnswer.value === "string") {
-        return goalAnswer.value;
-      }
-
-      if (typeof goalAnswer.value === "object" && goalAnswer.value !== null) {
-        const obj = goalAnswer.value as Record<string, unknown>;
-        if (typeof obj.goal === "string") return obj.goal;
-        if (typeof obj.value === "string") return obj.value;
-        if (typeof obj.label === "string") return obj.label;
-        if (Array.isArray(goalAnswer.value)) return goalAnswer.value.join(", ");
-      }
-
-      return String(goalAnswer.value);
-    }
-  }
-
-  // Fallback: match from activity timeline if not in session answers
-  if (activities && activities.length > 0) {
-    const matched = matchActivityToCustomerDetails(activities);
-    if (matched.fitnessGoal) {
-      return matched.fitnessGoal;
-    }
-  }
-
-  return "Not provided";
+  return extractGoalFromSessionList(sessionOrSessions, activities);
 }
 
 export async function findLeadForGym(gymId: string, leadId: string) {

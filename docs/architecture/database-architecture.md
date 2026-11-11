@@ -21,8 +21,8 @@ GymFlow uses **Neon PostgreSQL** accessed through **Prisma ORM 7.10.1** with `@p
 
 ### Questionnaire & Conversion Flows
 - **`QuestionnaireVersion`**: Per-gym versioned configs (`DRAFT`, `PUBLISHED`, `ARCHIVED`), unique `[gymId, version]`.
-- **`EnquirySession`**:Tracks customer session lifecycle (`ACTIVE`, `COMPLETED`, `ABANDONED`) and `currentQuestionKey`.
-- **`AnswerHistory`**: Immutable revisioned answer log (`@@unique([sessionId, questionKey, revision])`). Current answers carry `isCurrent = true`; edits mark prior rows `isCurrent = false` and increment `revision`.
+- **`EnquirySession`**: Tracks customer enquiry session lifecycle (`ACTIVE`, `COMPLETED`, `ABANDONED`), `currentQuestionKey`, `startedAt`, `lastCustomerActivityAt` (advanced exclusively by genuine customer-originated interactions), `completedAt`, and `abandonedAt`. Indexed on `[gymId, customerId, status]`, `[leadId, startedAt]`, and `[status, lastCustomerActivityAt]`, plus a Prisma 7 filtered partial unique index `EnquirySession_gymId_customerId_active_key` (`WHERE ("status" = 'ACTIVE')`) guaranteeing at most one `ACTIVE` session per `(gymId, customerId)`.
+- **`AnswerHistory`**: Immutable revisioned answer log (`@@unique([sessionId, questionKey, revision])`). Current answers carry `isCurrent = true`; edits mark prior rows `isCurrent = false` and increment `revision`. Each session's answers remain isolated to its own `sessionId`.
 - **`MembershipPlan`**: Plan offerings with `Decimal(10, 2)` `price`/`offerPrice`, `durationDays`, `benefits` JSON (`{ facilities, benefits }` or array), `isActive`.
 - **`RecommendationSnapshot`**: Frozen snapshot of scored plan recommendation (`planSnapshot` JSON, `reason`, `isExactMatch`) tied to an `EnquirySession`.
 

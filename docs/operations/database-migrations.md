@@ -6,6 +6,7 @@ GymFlow manages PostgreSQL DDL strictly through Prisma ORM 7 (`prisma/migrations
 - `20261023181333_init` — Base enums (`GymStatus`, `Gender`)
 - `20261023182023_add_application_models` — Core CRM, questionnaire, session, answer revision, plan, trial, activity, and Meta Cloud API transport tables
 - `20261024123909_add_gym_account_and_session` — Dashboard authentication tables (`GymAccount`, `DashboardSession`)
+- `20261111005000_enquiry_session_lifecycle` — `EnquirySession.lastCustomerActivityAt` backfill, `[status, lastCustomerActivityAt]` index, legacy multi-active archival, and partial unique active constraint (`EnquirySession_gymId_customerId_active_key`)
 
 ## Safe Migration Commands
 - **Validate Schema Syntax**:

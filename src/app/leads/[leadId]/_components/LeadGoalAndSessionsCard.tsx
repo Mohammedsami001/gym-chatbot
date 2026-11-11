@@ -54,6 +54,23 @@ export function LeadGoalAndSessionsCard({
                     <span>{session.status.replace(/_/g, " ")}</span>
                     <span>{formatDate(session.startedAt)}</span>
                   </div>
+                  {(session.abandonedAt ||
+                    session.completedAt ||
+                    session.lastCustomerActivityAt) && (
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-zinc-500">
+                      {session.lastCustomerActivityAt && (
+                        <span>
+                          Last customer activity: {formatDate(session.lastCustomerActivityAt)}
+                        </span>
+                      )}
+                      {session.abandonedAt && (
+                        <span>Abandoned: {formatDate(session.abandonedAt)}</span>
+                      )}
+                      {session.completedAt && (
+                        <span>Completed: {formatDate(session.completedAt)}</span>
+                      )}
+                    </div>
+                  )}
                   {session.answers.length > 0 && (
                     <div className="mt-2 space-y-1 text-zinc-700 pt-1.5 border-t border-zinc-200/50">
                       {session.answers.map((a) => (

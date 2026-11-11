@@ -4,9 +4,9 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ---
 
-## Current Implementation State (as of 2026-11-10)
-- **Default Branch (`main`)**: `ba062be` (includes PR #16 `feat/pr3-customer-data-integrity` merged cleanly).
-- **Active Harness Initiative Branch**: `chore/harness-memory-and-docs` (all Stages 0–6 complete; stacked on `main` at `ba062be`, ready for PR review & merge).
+## Current Implementation State (as of 2026-11-11)
+- **Default Branch (`main`)**: `0ee6147` (includes PR #16 + PR #17 `chore/harness-memory-and-docs` merged cleanly).
+- **Active Feature Branch**: `feat/pr4-enquiry-session-lifecycle` (branched cleanly from `main` at `0ee6147`).
 - **Core Application Features**:
   - Multi-tenant dashboard authentication (scrypt + SHA-256 DB sessions + brute-force lockout).
   - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`).
@@ -51,6 +51,12 @@ This file serves as persistent session memory across AI-assisted engineering ses
     - Cached [`getPrismaClient()`](src/lib/prisma.ts) unconditionally in production as well as dev/test (keyed by sanitized `DATABASE_URL`) and added `$disconnect()` cleanup on runtime connection-string switches so production queries reuse one singleton pool cleanly.
     - Hardened [`parseGender()`](src/service/parsers/customer-fields.ts) to require explicit complete opt-out phrases (`prefer not to say`, `prefer_not_to_say`, `pnts`, etc.) instead of `val.includes("prefer")` so conversational preferences (`"I prefer evenings"`) never overwrite customer gender.
     - Replaced buffered `rawText.length` checks across both [`botsailor/route.ts`](src/app/api/webhook/botsailor/route.ts) and [`whatsapp/route.ts`](src/app/api/webhook/whatsapp/route.ts) with streaming UTF-8 byte enforcement via [`readBoundedUtf8Body()`](src/runtime/http/read-bounded-body.ts).
+11. **PR4 — Enquiry Session Lifecycle (`feat/pr4-enquiry-session-lifecycle`, `2026-11-11`)**:
+    - Migrated [`EnquirySession`](prisma/schema.prisma) via [`20261111005000_enquiry_session_lifecycle`](prisma/migrations/20261111005000_enquiry_session_lifecycle/migration.sql) adding `lastCustomerActivityAt`, `[status, lastCustomerActivityAt]` cron index, and Prisma 7 `partialIndexes` partial unique active lock `EnquirySession_gymId_customerId_active_key` (`WHERE ("status" = 'ACTIVE')`).
+    - Implemented shared lifecycle engine ([`src/service/sessions/lifecycle.ts`](src/service/sessions/lifecycle.ts)) and idempotent batch abandonment sweeper ([`src/service/sessions/abandonment.ts`](src/service/sessions/abandonment.ts)), paired with Hobby-compatible Vercel Cron ([`vercel.json`](vercel.json) -> [`/api/cron/abandon-sessions`](src/app/api/cron/abandon-sessions/route.ts) guarded by [`verifyCronBearerToken`](src/runtime/auth/cron.ts) and exempted from cookie redirects in [`src/proxy.ts`](src/proxy.ts)).
+    - Hardened BotSailor ([`classifier.ts`](src/service/botsailor/classifier.ts), [`ingestion.ts`](src/service/botsailor/ingestion.ts), [`ingestion-persistence.ts`](src/service/botsailor/ingestion-persistence.ts), [`ingestion-helpers.ts`](src/service/botsailor/ingestion-helpers.ts)) and Meta WhatsApp ([`session-manager.ts`](src/lib/conversation/session-manager.ts), [`customer-lead.ts`](src/lib/conversation/customer-lead.ts)) to filter non-customer events (`NON_CUSTOMER_EVENT`, `UNKNOWN`, `eventId` retries, button echoes, delivery/read receipts), execute inline 24h expiry, prevent stale abandoned-session trial carryover, and handle concurrent webhooks via `P2002`/`P2034` retries.
+    - Extended multi-session profile/goal summary resolution ([`profile-resolver.ts`](src/service/leads/profile-resolver.ts), [`gym-data.ts`](src/lib/gym-data.ts)) and [`LeadGoalAndSessionsCard.tsx`](src/app/leads/[leadId]/_components/LeadGoalAndSessionsCard.tsx) without copying historical `AnswerHistory` rows across sessions.
+    - Verified all `17` scenarios in [`scripts/test-pr4-session-lifecycle.ts`](scripts/test-pr4-session-lifecycle.ts), updated PR2 `Test 10` (`UNKNOWN` non-session invariant), and added PR4 unit coverage in [`scripts/unit-tests.ts`](scripts/unit-tests.ts).
 
 ## Known Issues & Active Technical Debt Queue
 - **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused `package.json` dependencies (`@neondatabase/serverless`, `server-only`) and `4` unused shadcn/ui primitives.
@@ -63,9 +69,9 @@ This file serves as persistent session memory across AI-assisted engineering ses
 - ESM static `import` hoisting executes `import { prisma }` BEFORE top-level calls; lazy `Proxy` initialization in `src/lib/prisma.ts` resolves both `TEST_DATABASE_URL` override timing and DB-free offline unit tests cleanly.
 
 ## Last Successful Verification
-- **Devin PR Review Fix Verification (`2026-11-10` on `chore/harness-memory-and-docs`)**:
-  - `npm run pr-check`: All `11` gates passed (`format:check`, `test:arch`, `code-health`, `docs-check`, `test:db-safety`, `typecheck`, `lint`, `prisma validate`, `unit-tests` [`10/10`], `npm audit --omit=dev` [`0` vulnerabilities], `npm run build`).
-  - `npx tsx scripts/test-botsailor-webhook.ts` & `npx tsx scripts/engineering/test-summary.ts --integration --match=test-pr` passed against `TEST_DATABASE_URL`, including regression tests for production Prisma singleton caching, preference messages not overwriting gender, and oversized Unicode byte-limit `413` rejection.
+- **PR4 — Enquiry Session Lifecycle (`2026-11-11` on `feat/pr4-enquiry-session-lifecycle`)**:
+  - `npm run pr-check`: Executed after final edits covering formatting, strict architecture/cycle boundaries, code-health, docs consistency, test DB safety, `tsc`, `eslint`, `prisma validate`, `unit-tests`, `npm audit --omit=dev`, and `next build`.
+  - Self-contained integration suites: `test-pr1-1-data-integrity.ts`, `test-pr2-1-phone-extraction.ts`, `test-pr2-event-sources.ts`, `test-pr3-customer-data-integrity.ts`, `test-pr4-session-lifecycle.ts` (`17/17` scenarios), `test-botsailor-webhook.ts`, `test-delete-client.ts`, `test-tenant-isolation.ts`, and `test-cache-and-performance.ts`.
 
 ## Next Recommended Task
-- Open a PR from `chore/harness-memory-and-docs` targeting `main` via GitHub UI (`gh` is not installed locally), wait for `.github/workflows/ci.yml` + review checks, and squash/merge cleanly.
+- Review `git diff main...HEAD`, verify `CRON_SECRET` is configured in Vercel project environment variables alongside `vercel.json`, push `feat/pr4-enquiry-session-lifecycle`, and open a Pull Request against `main`.
