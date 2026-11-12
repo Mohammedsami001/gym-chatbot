@@ -23,6 +23,7 @@ import { getPriorityBadgeStyle } from "@/lib/priority";
 import {
   CLIENT_STATUS_LABELS,
   CLIENT_TRIAL_STATUS_LABELS,
+  ENQUIRY_PROGRESS_LABELS,
   getClientInitials,
   type LeadStatusType,
   type PriorityType,
@@ -104,8 +105,42 @@ export function ClientDetailSheet({
                   >
                     {CLIENT_STATUS_LABELS[selectedClient.status]}
                   </Badge>
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] font-medium bg-zinc-50 text-zinc-600 border-zinc-200"
+                  >
+                    {ENQUIRY_PROGRESS_LABELS[selectedClient.enquiryProgress] ||
+                      selectedClient.enquiryProgress}
+                  </Badge>
                 </div>
               </div>
+
+              {selectedClient.followUpRequired && (
+                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                      <span>Follow-up Required</span>
+                      {selectedClient.followUpStatus && (
+                        <span className="text-[10px] font-mono uppercase text-amber-700">
+                          ({selectedClient.followUpStatus})
+                        </span>
+                      )}
+                    </div>
+                    {selectedClient.followUpNotes && (
+                      <p className="mt-1 text-[11px] text-amber-800">
+                        {selectedClient.followUpNotes}
+                      </p>
+                    )}
+                  </div>
+                  <Link
+                    href={`/leads/${selectedClient.id}`}
+                    className="shrink-0 text-[11px] font-semibold text-amber-900 underline hover:text-amber-950"
+                  >
+                    Manage →
+                  </Link>
+                </div>
+              )}
 
               {feedback && (
                 <div

@@ -8,6 +8,9 @@ import {
   recordLeadConversionInDb,
   reopenLeadInDb,
   deleteLeadAndCustomerInDb,
+  createFollowUpInDb,
+  completeFollowUpInDb,
+  updateFollowUpInDb,
 } from "@/lib/lead-mutations";
 import type { LeadStatus, Priority } from "@/generated/prisma/client";
 
@@ -204,6 +207,130 @@ export async function deleteLeadAction(leadId: string) {
         error instanceof Error
           ? error.message
           : "An unexpected error occurred while deleting the client.",
+    };
+  }
+}
+
+/**
+ * Server Action: Create or schedule a follow-up for a lead
+ */
+export async function createFollowUpAction(
+  leadId: string,
+  params?: {
+    scheduledAt?: string | null;
+    notes?: string | null;
+  }
+) {
+  try {
+    const { gym, account } = await requireActionAuth();
+    const result = await createFollowUpInDb({
+      gymId: gym.id,
+      leadId,
+      scheduledAt: params?.scheduledAt,
+      notes: params?.notes,
+      staffAccountId: account?.id ?? null,
+    });
+
+    if (result.success) {
+      revalidatePath(`/leads/${leadId}`);
+      revalidatePath("/leads");
+      revalidatePath("/clients");
+      revalidatePath("/");
+      invalidateGymCache(gym.id);
+    }
+
+    return result;
+  } catch (error) {
+    console.error("Failed to create follow-up:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while creating the follow-up.",
+    };
+  }
+}
+
+/**
+ * Server Action: Mark a lead's follow-up as completed
+ */
+export async function completeFollowUpAction(
+  leadId: string,
+  params?: {
+    followUpId?: string | null;
+    notes?: string | null;
+  }
+) {
+  try {
+    const { gym, account } = await requireActionAuth();
+    const result = await completeFollowUpInDb({
+      gymId: gym.id,
+      leadId,
+      followUpId: params?.followUpId,
+      notes: params?.notes,
+      staffAccountId: account?.id ?? null,
+    });
+
+    if (result.success) {
+      revalidatePath(`/leads/${leadId}`);
+      revalidatePath("/leads");
+      revalidatePath("/clients");
+      revalidatePath("/");
+      invalidateGymCache(gym.id);
+    }
+
+    return result;
+  } catch (error) {
+    console.error("Failed to complete follow-up:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while completing the follow-up.",
+    };
+  }
+}
+
+/**
+ * Server Action: Update follow-up schedule date or notes
+ */
+export async function updateFollowUpAction(
+  leadId: string,
+  followUpId: string,
+  params: {
+    scheduledAt?: string | null;
+    notes?: string | null;
+  }
+) {
+  try {
+    const { gym } = await requireActionAuth();
+    const result = await updateFollowUpInDb({
+      gymId: gym.id,
+      leadId,
+      followUpId,
+      scheduledAt: params.scheduledAt,
+      notes: params.notes,
+    });
+
+    if (result.success) {
+      revalidatePath(`/leads/${leadId}`);
+      revalidatePath("/leads");
+      revalidatePath("/clients");
+      revalidatePath("/");
+      invalidateGymCache(gym.id);
+    }
+
+    return result;
+  } catch (error) {
+    console.error("Failed to update follow-up:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while updating the follow-up.",
     };
   }
 }

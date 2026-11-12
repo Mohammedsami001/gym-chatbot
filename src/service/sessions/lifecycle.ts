@@ -1,6 +1,7 @@
 import { computeSessionInactivityCutoff, SESSION_INACTIVITY_TIMEOUT_MS } from "@/config/session";
 import { Prisma, type EnquirySession } from "@/generated/prisma/client";
 import type { SessionLifecycleAction } from "@/types";
+import { createAutomaticAbandonmentFollowUpInTx } from "@/service/leads/followup-service";
 
 export function isPrismaUniqueConstraintError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
@@ -124,6 +125,15 @@ export async function expireSessionIfInactiveInTx(
         abandonedAt: abandonedAt.toISOString(),
       },
     },
+  });
+
+  await createAutomaticAbandonmentFollowUpInTx({
+    tx,
+    gymId: session.gymId,
+    leadId: session.leadId,
+    customerId: session.customerId,
+    sessionId: session.id,
+    abandonedAt,
   });
 
   return { abandoned: true };
@@ -277,6 +287,7 @@ export async function resolveActiveSessionForCustomerTx(
       leadId,
       questionnaireVersionId,
       status: "ACTIVE",
+      progress: "GREETING_ONLY",
       currentQuestionKey: initialQuestionKey,
       startedAt: now,
       lastCustomerActivityAt: now,

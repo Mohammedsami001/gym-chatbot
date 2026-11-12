@@ -1,15 +1,8 @@
 import { prisma } from "@/lib/prisma";
-import type {
-  InboundMessagePayload,
-  ConversationEngineResult,
-  OutboundMessage,
-} from "./types";
+import type { InboundMessagePayload, ConversationEngineResult, OutboundMessage } from "./types";
 import { normalizePhoneE164 } from "./phone";
 import { resolveCustomerAndLead } from "./customer-lead";
-import {
-  getOrCreateActiveSession,
-  updateSessionCurrentQuestion,
-} from "./session-manager";
+import { getOrCreateActiveSession, updateSessionCurrentQuestion } from "./session-manager";
 import {
   findNextApplicableQuestion,
   formatQuestionPrompt,
@@ -43,14 +36,7 @@ import {
 export async function processInboundMessage(
   payload: InboundMessagePayload
 ): Promise<ConversationEngineResult> {
-  const {
-    gymId,
-    fromPhone,
-    text,
-    providerMessageId,
-    providerTimestamp,
-    integrationId,
-  } = payload;
+  const { gymId, fromPhone, text, providerMessageId, providerTimestamp, integrationId } = payload;
 
   if (!gymId) {
     throw new Error("gymId is required to process conversation.");
@@ -87,17 +73,10 @@ export async function processInboundMessage(
 
   try {
     // 4. Resolve or create Customer and primary Lead (scoped to gym)
-    const { customer, lead } = await resolveCustomerAndLead(
-      gym.id,
-      phoneE164
-    );
+    const { customer, lead } = await resolveCustomerAndLead(gym.id, phoneE164);
 
     // 5. Resolve or create Active EnquirySession (scoped to gym & customer)
-    const context = await getOrCreateActiveSession(
-      gym.id,
-      customer.id,
-      lead.id
-    );
+    const context = await getOrCreateActiveSession(gym.id, customer.id, lead.id);
 
     // 6. Check for Global Commands (BACK, START OVER, DELETE, PLANS, JOIN, TRIAL)
     const detected = detectCommand(text);
@@ -157,14 +136,8 @@ export async function processInboundMessage(
     let updatedAnswers = { ...context.currentAnswers };
 
     // Case A: Fresh Session (currentQuestionKey is null and no answers yet)
-    if (
-      !context.session.currentQuestionKey &&
-      Object.keys(updatedAnswers).length === 0
-    ) {
-      const firstApplicable = findNextApplicableQuestion(
-        context.config,
-        updatedAnswers
-      );
+    if (!context.session.currentQuestionKey && Object.keys(updatedAnswers).length === 0) {
+      const firstApplicable = findNextApplicableQuestion(context.config, updatedAnswers);
 
       if (!firstApplicable) {
         // No enabled questions configured
@@ -199,20 +172,10 @@ export async function processInboundMessage(
       const welcomeText = `${context.config.settings.welcomeMessage}\n\n_${context.config.settings.introDescription}_`;
       outMessages.push({ text: welcomeText });
 
-      await updateSessionCurrentQuestion(
-        context.session.id,
-        firstApplicable.key
-      );
+      await updateSessionCurrentQuestion(context.session.id, firstApplicable.key);
 
-      const applicableList = getApplicableQuestions(
-        context.config,
-        updatedAnswers
-      );
-      const qPrompt = formatQuestionPrompt(
-        firstApplicable,
-        1,
-        applicableList.length
-      );
+      const applicableList = getApplicableQuestions(context.config, updatedAnswers);
+      const qPrompt = formatQuestionPrompt(firstApplicable, 1, applicableList.length);
       outMessages.push(qPrompt);
 
       const result: ConversationEngineResult = {
@@ -278,7 +241,9 @@ export async function processInboundMessage(
         let errorMsg: OutboundMessage;
         if (isNameQuestion(currentQ)) {
           errorMsg = {
-            text: valResult.errorMessage || "Please enter your name so we can personalize your experience.",
+            text:
+              valResult.errorMessage ||
+              "Please enter your name so we can personalize your experience.",
           };
         } else {
           const prompt = formatQuestionPrompt(currentQ);
@@ -323,19 +288,33 @@ export async function processInboundMessage(
       });
 
       // Find next question
-      const nextQ = findNextApplicableQuestion(
-        context.config,
-        updatedAnswers,
-        currentQ.key
-      );
+      const nextQ = findNextApplicableQuestion(context.config, updatedAnswers, currentQ.key);
 
       if (nextQ) {
         // Advance cursor to next question
         await updateSessionCurrentQuestion(context.session.id, nextQ.key);
-        const applicableList = getApplicableQuestions(
-          context.config,
-          updatedAnswers
-        );
+        await prisma.enquirySession.update({
+          where: { id: context.session.id },
+          data: { progress: "DETAILS_PENDING" },
+        });
+
+        if (
+          lead.status === "NEW" ||
+          lead.calculatedPriority === "LOW" ||
+          lead.enquiryProgress === "GREETING_ONLY" ||
+          lead.enquiryProgress === "EXPLORING_MEMBERSHIP"
+        ) {
+          await prisma.lead.update({
+            where: { id: lead.id },
+            data: {
+              ...(lead.status === "NEW" ? { status: "INTERESTED" } : {}),
+              ...(lead.calculatedPriority === "LOW" ? { calculatedPriority: "MEDIUM" } : {}),
+              enquiryProgress: "DETAILS_PENDING",
+            },
+          });
+        }
+
+        const applicableList = getApplicableQuestions(context.config, updatedAnswers);
         const nextIdx = applicableList.findIndex((q) => q.key === nextQ.key) + 1;
 
         const nextPrompt = formatQuestionPrompt(
@@ -426,8 +405,7 @@ export async function processInboundMessage(
     }
     return defaultResult;
   } catch (err: unknown) {
-    const errorMsg =
-      err instanceof Error ? err.message : "Internal conversation engine error";
+    const errorMsg = err instanceof Error ? err.message : "Internal conversation engine error";
     if (messageRecord) {
       await markInboundMessageFailed({
         messageRecordId: messageRecord.id,

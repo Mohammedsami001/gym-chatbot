@@ -95,7 +95,11 @@ function makeMetaReq(payload: unknown, signatureOverride?: string): NextRequest 
   const rawBody = JSON.stringify(payload);
   const sig =
     signatureOverride ??
-    "sha256=" + crypto.createHmac("sha256", process.env.WHATSAPP_APP_SECRET || TEST_WHATSAPP_SECRET).update(rawBody).digest("hex");
+    "sha256=" +
+      crypto
+        .createHmac("sha256", process.env.WHATSAPP_APP_SECRET || TEST_WHATSAPP_SECRET)
+        .update(rawBody)
+        .digest("hex");
   return new NextRequest("http://localhost:3000/api/webhook/whatsapp", {
     method: "POST",
     headers: {
@@ -106,7 +110,13 @@ function makeMetaReq(payload: unknown, signatureOverride?: string): NextRequest 
   });
 }
 
-function makeMetaInboundPayload(phoneNumberId: string, fromPhone: string, msgId: string, text: string, tsSec = 1794340000) {
+function makeMetaInboundPayload(
+  phoneNumberId: string,
+  fromPhone: string,
+  msgId: string,
+  text: string,
+  tsSec = 1794340000
+) {
   return {
     object: "whatsapp_business_account",
     entry: [
@@ -150,6 +160,7 @@ async function cleanupTestGyms() {
     await prisma.outboundWhatsAppMessage.deleteMany({ where: { gymId: g.id } });
     await prisma.inboundWhatsAppMessage.deleteMany({ where: { gymId: g.id } });
     await prisma.enquirySession.deleteMany({ where: { gymId: g.id } });
+    await prisma.followUp.deleteMany({ where: { gymId: g.id } });
     await prisma.lead.deleteMany({ where: { gymId: g.id } });
     await prisma.customer.deleteMany({ where: { gymId: g.id } });
     await prisma.whatsAppIntegration.deleteMany({ where: { gymId: g.id } });
@@ -267,10 +278,7 @@ async function main() {
     assert.equal(r1b.status, 200);
     assert.equal((await r1b.json()).status, "skipped");
 
-    assert.equal(
-      await prisma.customer.count({ where: { gymId: gymA.id, phoneE164: P1_BS } }),
-      1
-    );
+    assert.equal(await prisma.customer.count({ where: { gymId: gymA.id, phoneE164: P1_BS } }), 1);
     assert.equal(
       await prisma.activityEvent.count({
         where: { gymId: gymA.id, customer: { phoneE164: P1_BS } },
@@ -288,7 +296,11 @@ async function main() {
     await whatsappPost(makeMetaReq(metaMsgPayload));
     const sentBeforeDup = mockSentPayloads.length;
     await whatsappPost(makeMetaReq(metaMsgPayload));
-    assert.equal(mockSentPayloads.length, sentBeforeDup, "Meta duplicate wamid must not send extra replies");
+    assert.equal(
+      mockSentPayloads.length,
+      sentBeforeDup,
+      "Meta duplicate wamid must not send extra replies"
+    );
     assert.equal(
       await prisma.inboundWhatsAppMessage.count({
         where: { integrationId: integrationA.id, providerMessageId: "wamid.pr5.dup.1" },
@@ -345,7 +357,11 @@ async function main() {
     }
     const concBodies = await Promise.all(concResults.map((r) => r.json()));
     const createdOrUpdated = concBodies.filter((b) => b.status === "success");
-    assert.equal(createdOrUpdated.length, 1, "Only one concurrent delivery executes domain ingestion");
+    assert.equal(
+      createdOrUpdated.length,
+      1,
+      "Only one concurrent delivery executes domain ingestion"
+    );
     assert.equal(
       await prisma.enquirySession.count({
         where: { customer: { gymId: gymA.id, phoneE164: P3_CONC }, status: "ACTIVE" },
@@ -357,25 +373,46 @@ async function main() {
     // -----------------------------------------------------------------------
     // 4 & 5. Legitimate repeated messages & repeated button clicks preserved
     // -----------------------------------------------------------------------
-    console.log("4 & 5. Legitimate repeated messages & intentional repeated button clicks preserved...");
+    console.log(
+      "4 & 5. Legitimate repeated messages & intentional repeated button clicks preserved..."
+    );
     await botsailorPost(
-      makeBotSailorReq({ phone: P4_REPEAT_MSG, message: "Yes", timestamp: "2026-11-11T11:00:00.000Z" })
+      makeBotSailorReq({
+        phone: P4_REPEAT_MSG,
+        message: "Yes",
+        timestamp: "2026-11-11T11:00:00.000Z",
+      })
     );
     const repMsg2 = await botsailorPost(
-      makeBotSailorReq({ phone: P4_REPEAT_MSG, message: "Yes", timestamp: "2026-11-11T11:00:05.000Z" })
+      makeBotSailorReq({
+        phone: P4_REPEAT_MSG,
+        message: "Yes",
+        timestamp: "2026-11-11T11:00:05.000Z",
+      })
     );
     assert.equal((await repMsg2.json()).status, "success");
 
     await botsailorPost(
-      makeBotSailorReq({ phone: P5_REPEAT_BTN, button_text: "Provide Details", button_payload: "provide_details" })
+      makeBotSailorReq({
+        phone: P5_REPEAT_BTN,
+        button_text: "Provide Details",
+        button_payload: "provide_details",
+      })
     );
     const repBtn2 = await botsailorPost(
-      makeBotSailorReq({ phone: P5_REPEAT_BTN, button_text: "Provide Details", button_payload: "provide_details" })
+      makeBotSailorReq({
+        phone: P5_REPEAT_BTN,
+        button_text: "Provide Details",
+        button_payload: "provide_details",
+      })
     );
     assert.equal((await repBtn2.json()).status, "success");
     assert.equal(
       await prisma.activityEvent.count({
-        where: { customer: { gymId: gymA.id, phoneE164: P5_REPEAT_BTN }, type: "BOTSAILOR_BUTTON_CLICKED" },
+        where: {
+          customer: { gymId: gymA.id, phoneE164: P5_REPEAT_BTN },
+          type: "BOTSAILOR_BUTTON_CLICKED",
+        },
       }),
       2
     );
@@ -406,7 +443,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // 7 & 8. Transient DB / Graph API failures -> FAILED -> automatic retry recovery
     // -----------------------------------------------------------------------
-    console.log("7 & 8. Transient failure recording & automated retry recovery (BotSailor + Meta)...");
+    console.log(
+      "7 & 8. Transient failure recording & automated retry recovery (BotSailor + Meta)..."
+    );
     const lockBs = await beginWebhookEventProcessing({
       gymId: gymA.id,
       provider: "BOTSAILOR",
@@ -419,7 +458,11 @@ async function main() {
         kind: "botsailor_webhook_v1",
         gymId: gymA.id,
         queryParams: { gym: GYM_A_SLUG },
-        rawBody: { phone: P7_8_TRANSIENT_BS, message: "Weight Loss", event_id: "bs_transient_evt_7" },
+        rawBody: {
+          phone: P7_8_TRANSIENT_BS,
+          message: "Weight Loss",
+          event_id: "bs_transient_evt_7",
+        },
       },
     });
     assert.equal(lockBs.decision, "ACQUIRED");
@@ -430,7 +473,9 @@ async function main() {
       retryTimingOptions: { baseDelayMs: 1, maxDelayMs: 5, jitterRandom: 0 },
     });
 
-    const failedBsRec = await prisma.webhookEvent.findUniqueOrThrow({ where: { id: lockBs.event.id } });
+    const failedBsRec = await prisma.webhookEvent.findUniqueOrThrow({
+      where: { id: lockBs.event.id },
+    });
     assert.equal(failedBsRec.status, "FAILED");
     assert.equal(failedBsRec.failureCategory, "TRANSIENT");
     assert.equal(failedBsRec.isRetryable, true);
@@ -453,7 +498,12 @@ async function main() {
     // First make adapter return isTransient by testing webhook event directly:
     const metaTransientRes = await whatsappPost(
       makeMetaReq(
-        makeMetaInboundPayload(integrationA.phoneNumberId, P8_TRANSIENT_META, "wamid.pr5.meta.retry.8", "Hi")
+        makeMetaInboundPayload(
+          integrationA.phoneNumberId,
+          P8_TRANSIENT_META,
+          "wamid.pr5.meta.retry.8",
+          "Hi"
+        )
       )
     );
     assert.equal(metaTransientRes.status, 200);
@@ -484,7 +534,10 @@ async function main() {
     );
     assert.equal(retryCronRes.status, 200);
     const retryCronJson = await retryCronRes.json();
-    assert.ok(retryCronJson.succeededCount >= 2, "Cron retry runner recovers both BotSailor & Meta events");
+    assert.ok(
+      retryCronJson.succeededCount >= 2,
+      "Cron retry runner recovers both BotSailor & Meta events"
+    );
 
     const recoveredBs = await prisma.webhookEvent.findUniqueOrThrow({
       where: { id: lockBs.event.id },
@@ -566,7 +619,10 @@ async function main() {
     });
     assert.equal(exhaustedRow.status, "FAILED");
     assert.equal(exhaustedRow.isRetryable, false);
-    assert.ok(exhaustedRow.exhaustedAt, "exhaustedAt stamped when attemptCount reaches maxAttempts");
+    assert.ok(
+      exhaustedRow.exhaustedAt,
+      "exhaustedAt stamped when attemptCount reaches maxAttempts"
+    );
 
     const retryAfterExhaust = await processDueWebhookRetries({ gymId: gymA.id });
     assert.equal(retryAfterExhaust.evaluatedCount, 0, "Exhausted events never retry automatically");
@@ -588,7 +644,11 @@ async function main() {
         kind: "botsailor_webhook_v1",
         gymId: gymA.id,
         queryParams: { gym: GYM_A_SLUG },
-        rawBody: { phone: P11_12_RECOVER, message: "Body building", event_id: "bs_manual_recover_11" },
+        rawBody: {
+          phone: P11_12_RECOVER,
+          message: "Body building",
+          event_id: "bs_manual_recover_11",
+        },
       },
     });
     assert.equal(recLock.decision, "ACQUIRED");
@@ -607,7 +667,10 @@ async function main() {
     assert.equal(listRes.status, 200);
     const listJson = await listRes.json();
     assert.ok(
-      listJson.events.some((e: { id: string; maskedPhone: string | null }) => e.id === recLock.event.id && e.maskedPhone?.includes("****")),
+      listJson.events.some(
+        (e: { id: string; maskedPhone: string | null }) =>
+          e.id === recLock.event.id && e.maskedPhone?.includes("****")
+      ),
       "Admin inspection surfaces failed event with masked phone"
     );
 
@@ -624,8 +687,16 @@ async function main() {
         triggeredByAccountId: accountA.id,
       }),
     ]);
-    assert.equal(concManual.filter((r) => r.success).length, 1, "Exact 1 manual recovery succeeds under race");
-    assert.equal(concManual.filter((r) => !r.success).length, 1, "Second concurrent recovery blocked safely");
+    assert.equal(
+      concManual.filter((r) => r.success).length,
+      1,
+      "Exact 1 manual recovery succeeds under race"
+    );
+    assert.equal(
+      concManual.filter((r) => !r.success).length,
+      1,
+      "Second concurrent recovery blocked safely"
+    );
     assert.ok(
       await prisma.activityEvent.findFirst({
         where: { gymId: gymA.id, type: "WEBHOOK_RECOVERY_SUCCEEDED" },
@@ -637,9 +708,12 @@ async function main() {
     // -----------------------------------------------------------------------
     // 13 & 14. Webhook/Cron/Admin auth failures & invalid payloads
     // -----------------------------------------------------------------------
-    console.log("13 & 14. Authentication guards (401/403) & invalid payload validation (400/413)...");
+    console.log(
+      "13 & 14. Authentication guards (401/403) & invalid payload validation (400/413)..."
+    );
     assert.equal(
-      (await botsailorPost(makeBotSailorReq({ phone: P1_BS, message: "Hi" }, { secret: "wrong" }))).status,
+      (await botsailorPost(makeBotSailorReq({ phone: P1_BS, message: "Hi" }, { secret: "wrong" })))
+        .status,
       401
     );
     assert.equal(
@@ -651,14 +725,19 @@ async function main() {
       401
     );
     assert.equal(
-      (await adminListEventsGet(new NextRequest("http://localhost:3000/api/admin/webhooks/events"))).status,
+      (await adminListEventsGet(new NextRequest("http://localhost:3000/api/admin/webhooks/events")))
+        .status,
       401
     );
     assert.equal(
-      (await adminRetryEventPost(
-        new NextRequest("http://localhost:3000/api/admin/webhooks/events/fake/retry", { method: "POST" }),
-        { params: Promise.resolve({ eventId: "fake" }) }
-      )).status,
+      (
+        await adminRetryEventPost(
+          new NextRequest("http://localhost:3000/api/admin/webhooks/events/fake/retry", {
+            method: "POST",
+          }),
+          { params: Promise.resolve({ eventId: "fake" }) }
+        )
+      ).status,
       401
     );
     assert.equal(
@@ -666,9 +745,14 @@ async function main() {
       400
     );
     assert.equal(
-      (await botsailorPost(
-        makeBotSailorReq({ phone: P1_BS, message: "Hi", gym_slug: GYM_B_SLUG }, { gymSlug: GYM_A_SLUG })
-      )).status,
+      (
+        await botsailorPost(
+          makeBotSailorReq(
+            { phone: P1_BS, message: "Hi", gym_slug: GYM_B_SLUG },
+            { gymSlug: GYM_A_SLUG }
+          )
+        )
+      ).status,
       403,
       "Conflicting query vs body gym slug rejected with 403"
     );
@@ -679,7 +763,10 @@ async function main() {
     // -----------------------------------------------------------------------
     console.log("15. Tenant isolation on WebhookEvent inspection & recovery...");
     const resGymB = await botsailorPost(
-      makeBotSailorReq({ phone: P15_GYM_B, message: "Hi" }, { gymSlug: GYM_B_SLUG, secret: SECRET_GYM_B })
+      makeBotSailorReq(
+        { phone: P15_GYM_B, message: "Hi" },
+        { gymSlug: GYM_B_SLUG, secret: SECRET_GYM_B }
+      )
     );
     assert.equal(resGymB.status, 200);
 
@@ -699,13 +786,25 @@ async function main() {
     console.log("17. Meta Cloud API end-to-end inbound & delivery receipt regression...");
     const metaReg1 = await whatsappPost(
       makeMetaReq(
-        makeMetaInboundPayload(integrationA.phoneNumberId, P17_META_REG, "wamid.pr5.meta.reg.1", "Hi", 1794341001)
+        makeMetaInboundPayload(
+          integrationA.phoneNumberId,
+          P17_META_REG,
+          "wamid.pr5.meta.reg.1",
+          "Hi",
+          1794341001
+        )
       )
     );
     assert.equal(metaReg1.status, 200);
     const metaReg2 = await whatsappPost(
       makeMetaReq(
-        makeMetaInboundPayload(integrationA.phoneNumberId, P17_META_REG, "wamid.pr5.meta.reg.2", "Neha Singh", 1794341002)
+        makeMetaInboundPayload(
+          integrationA.phoneNumberId,
+          P17_META_REG,
+          "wamid.pr5.meta.reg.2",
+          "Neha Singh",
+          1794341002
+        )
       )
     );
     assert.equal(metaReg2.status, 200);
@@ -782,7 +881,10 @@ async function main() {
     const nehaWebhookEventsBeforeDelete = await prisma.webhookEvent.count({
       where: { gymId: gymA.id, phoneE164: P17_META_REG },
     });
-    assert.ok(nehaWebhookEventsBeforeDelete >= 2, "Expected inbound WebhookEvents recorded for Neha");
+    assert.ok(
+      nehaWebhookEventsBeforeDelete >= 2,
+      "Expected inbound WebhookEvents recorded for Neha"
+    );
 
     const delRes = await deleteLeadAndCustomerInDb({
       gymId: gymA.id,
@@ -812,4 +914,3 @@ main().catch((err) => {
   console.error("[test-pr5-webhook-reliability] FAILED:", err);
   process.exit(1);
 });
-

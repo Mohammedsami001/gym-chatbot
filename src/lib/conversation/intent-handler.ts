@@ -1,10 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma, LeadStatus } from "@/generated/prisma/client";
-import type {
-  ActiveSessionContext,
-  OutboundMessage,
-  ConversationEngineResult,
-} from "./types";
+import type { ActiveSessionContext, OutboundMessage, ConversationEngineResult } from "./types";
 import {
   findPreviousApplicableQuestion,
   formatQuestionPrompt,
@@ -21,13 +17,7 @@ import { createTrialRequest } from "./trial-service";
 import { listMembershipPlansForGym } from "@/lib/gym-data";
 
 export type RecognizedCommand =
-  | "BACK"
-  | "STARTOVER"
-  | "DELETE"
-  | "PLANS"
-  | "JOIN"
-  | "TRIAL"
-  | "NONE";
+  "BACK" | "STARTOVER" | "DELETE" | "PLANS" | "JOIN" | "TRIAL" | "NONE";
 
 /**
  * Detects whether the user's message is a global command.
@@ -38,20 +28,10 @@ export function detectCommand(text: string): RecognizedCommand {
   if (clean === "back" || clean === "previous") {
     return "BACK";
   }
-  if (
-    clean === "start over" ||
-    clean === "startover" ||
-    clean === "restart" ||
-    clean === "reset"
-  ) {
+  if (clean === "start over" || clean === "startover" || clean === "restart" || clean === "reset") {
     return "STARTOVER";
   }
-  if (
-    clean === "delete" ||
-    clean === "delete my data" ||
-    clean === "privacy" ||
-    clean === "gdpr"
-  ) {
+  if (clean === "delete" || clean === "delete my data" || clean === "privacy" || clean === "gdpr") {
     return "DELETE";
   }
   if (
@@ -109,15 +89,7 @@ export async function handleGlobalCommand(params: {
   leadId: string;
   txOrPrisma?: Prisma.TransactionClient | typeof prisma;
 }): Promise<ConversationEngineResult | null> {
-  const {
-    command,
-    context,
-    gymId,
-    gymName,
-    customerId,
-    leadId,
-    txOrPrisma = prisma,
-  } = params;
+  const { command, context, gymId, gymName, customerId, leadId, txOrPrisma = prisma } = params;
 
   const currentLead = await txOrPrisma.lead.findUniqueOrThrow({
     where: { id: leadId },
@@ -190,11 +162,7 @@ export async function handleGlobalCommand(params: {
     const msgs: OutboundMessage[] = [{ text: `_Session restarted._\n\n${welcome}` }];
 
     if (firstQ) {
-      await updateSessionCurrentQuestion(
-        freshSession.session.id,
-        firstQ.key,
-        txOrPrisma
-      );
+      await updateSessionCurrentQuestion(freshSession.session.id, firstQ.key, txOrPrisma);
       msgs.push(formatQuestionPrompt(firstQ));
     }
 
@@ -217,8 +185,7 @@ export async function handleGlobalCommand(params: {
     const privacyNotice =
       context.config.settings.privacyNotice ||
       "We respect your privacy. All your data is securely stored and handled according to our data retention policy.";
-    const privacyUrl =
-      context.config.settings.privacyPolicyUrl || "https://example.com/privacy";
+    const privacyUrl = context.config.settings.privacyPolicyUrl || "https://example.com/privacy";
 
     return {
       success: true,
@@ -260,13 +227,40 @@ export async function handleGlobalCommand(params: {
 
     planText += "_(Reply to continue your questionnaire, or type JOIN to express interest)_";
 
+    let updatedLeadStatus = currentLead.status;
+    let updatedPriority = currentLead.calculatedPriority;
+
+    if (currentLead.status !== "CONVERTED" && currentLead.status !== "LOST") {
+      const newStatus = currentLead.status === "NEW" ? "INTERESTED" : currentLead.status;
+      const newPriority =
+        currentLead.calculatedPriority === "LOW" ? "MEDIUM" : currentLead.calculatedPriority;
+
+      if (newStatus !== currentLead.status || newPriority !== currentLead.calculatedPriority) {
+        const updated = await txOrPrisma.lead.update({
+          where: { id: leadId },
+          data: {
+            status: newStatus,
+            calculatedPriority: newPriority,
+            enquiryProgress: "EXPLORING_MEMBERSHIP",
+          },
+        });
+        updatedLeadStatus = updated.status;
+        updatedPriority = updated.calculatedPriority;
+      }
+    }
+
+    await txOrPrisma.enquirySession.update({
+      where: { id: context.session.id },
+      data: { progress: "EXPLORING_MEMBERSHIP" },
+    });
+
     return {
       success: true,
       messages: [{ text: planText, quickReplies: ["JOIN", "TRIAL", "BACK"] }],
       customerId,
       leadId,
-      leadStatus: currentLead.status,
-      calculatedPriority: currentLead.calculatedPriority,
+      leadStatus: updatedLeadStatus,
+      calculatedPriority: updatedPriority,
       sessionId: context.session.id,
       sessionStatus: context.session.status,
       currentQuestionKey: context.session.currentQuestionKey,
@@ -286,6 +280,7 @@ export async function handleGlobalCommand(params: {
         data: {
           status: "INTERESTED",
           calculatedPriority: "HIGH",
+          enquiryProgress: "EXPLORING_MEMBERSHIP",
         },
       });
       updatedLeadStatus = updated.status;
@@ -374,14 +369,7 @@ export async function handleQuestionnaireCompletion(params: {
   leadId: string;
   txOrPrisma?: Prisma.TransactionClient | typeof prisma;
 }): Promise<ConversationEngineResult> {
-  const {
-    context,
-    gymId,
-    gymName,
-    customerId,
-    leadId,
-    txOrPrisma = prisma,
-  } = params;
+  const { context, gymId, gymName, customerId, leadId, txOrPrisma = prisma } = params;
 
   // 1. Mark session COMPLETED
   await markSessionCompleted(context.session.id, gymId, customerId, leadId, txOrPrisma);
@@ -453,6 +441,33 @@ export async function handleQuestionnaireCompletion(params: {
   completionText += `• Reply *TRIAL* to book a free trial pass\n`;
   completionText += `• Reply *PLANS* to view all membership packages\n`;
   completionText += `• Reply *START OVER* to restart`;
+
+  if (!trialBooked) {
+    const existingLead = await txOrPrisma.lead.findUnique({
+      where: { id: leadId },
+      select: { status: true, calculatedPriority: true },
+    });
+
+    const updatedLeadData: Prisma.LeadUpdateInput = {
+      enquiryProgress: "DETAILS_SUBMITTED",
+    };
+    if (existingLead?.status === "NEW") {
+      updatedLeadData.status = "INTERESTED";
+    }
+    if (existingLead?.calculatedPriority === "LOW") {
+      updatedLeadData.calculatedPriority = "MEDIUM";
+    }
+
+    await txOrPrisma.lead.update({
+      where: { id: leadId },
+      data: updatedLeadData,
+    });
+
+    await txOrPrisma.enquirySession.update({
+      where: { id: context.session.id },
+      data: { progress: "DETAILS_SUBMITTED" },
+    });
+  }
 
   const currentLead = await txOrPrisma.lead.findUniqueOrThrow({
     where: { id: leadId },

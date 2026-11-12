@@ -1,11 +1,5 @@
-import type {
-  LeadStatus,
-  Priority,
-  EnquirySessionStatus,
-} from "@/types";
-import type {
-  QuestionnaireConfig,
-} from "@/lib/chatbot-schema";
+import type { LeadStatus, Priority, EnquirySessionStatus } from "@/types";
+import type { QuestionnaireConfig } from "@/lib/chatbot-schema";
 
 export interface InboundMessagePayload {
   gymId: string;
@@ -60,6 +54,7 @@ export interface ResolvedCustomerAndLead {
     status: LeadStatus;
     calculatedPriority: Priority;
     priorityOverride: Priority | null;
+    enquiryProgress: string;
   };
   isNewLead: boolean;
   isReopenedLead: boolean;

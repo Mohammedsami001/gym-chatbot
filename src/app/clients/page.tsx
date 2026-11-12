@@ -65,6 +65,14 @@ async function ClientsContent() {
       priorityOverride: lead.priorityOverride as SerializedClient["priorityOverride"],
       effectivePriority: (lead.priorityOverride ||
         lead.calculatedPriority) as SerializedClient["effectivePriority"],
+      enquiryProgress: (lead.enquiryProgressOverride ||
+        lead.enquiryProgress) as SerializedClient["enquiryProgress"],
+      followUpRequired: lead.followUpRequired,
+      followUpStatus: lead.followUpStatus as SerializedClient["followUpStatus"],
+      followUpScheduledAt: lead.followUpScheduledAt
+        ? toSafeISOString(lead.followUpScheduledAt)
+        : null,
+      followUpNotes: lead.followUpNotes,
       createdAt: toSafeISOString(lead.createdAt),
       formattedCreatedAt: formatDate(lead.createdAt),
       updatedAt: toSafeISOString(lead.updatedAt),

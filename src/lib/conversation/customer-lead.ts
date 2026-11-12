@@ -44,7 +44,7 @@ export async function resolveCustomerAndLead(
     });
 
     let isNewLead = false;
-    let isReopenedLead = false;
+    const isReopenedLead = false;
 
     if (!lead) {
       lead = await tx.lead.create({
@@ -52,7 +52,8 @@ export async function resolveCustomerAndLead(
           gymId,
           customerId: customer.id,
           status: "NEW",
-          calculatedPriority: "MEDIUM",
+          calculatedPriority: "LOW",
+          enquiryProgress: "GREETING_ONLY",
         },
       });
 
@@ -71,35 +72,6 @@ export async function resolveCustomerAndLead(
       });
 
       isNewLead = true;
-    } else if (lead.status === "LOST" || lead.status === "CONVERTED") {
-      const prevStatus = lead.status;
-      lead = await tx.lead.update({
-        where: { id: lead.id },
-        data: {
-          status: "NEW",
-          closedAt: null,
-        },
-      });
-
-      await tx.activityEvent.create({
-        data: {
-          gymId,
-          customerId: customer.id,
-          leadId: lead.id,
-          type: "LEAD_REOPENED",
-          description: `Lead reopened via WhatsApp enquiry (previously ${prevStatus.replaceAll(
-            "_",
-            " "
-          )})`,
-          metadata: {
-            previousStatus: prevStatus,
-            newStatus: "NEW",
-            source: "WHATSAPP_CHATBOT",
-          },
-        },
-      });
-
-      isReopenedLead = true;
     }
 
     return {

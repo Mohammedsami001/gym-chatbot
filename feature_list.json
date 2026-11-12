@@ -18,10 +18,7 @@
         "docs/engineering/security-guidelines.md",
         "docs/decisions/architecture-decisions/0004-database-sessions-and-scrypt-auth.md"
       ],
-      "tests": [
-        "scripts/test-auth-and-authorization.ts",
-        "scripts/test-tenant-isolation.ts"
-      ],
+      "tests": ["scripts/test-auth-and-authorization.ts", "scripts/test-tenant-isolation.ts"],
       "dependencies": [],
       "knownLimitations": [
         "Rate limiting is account-based only (no IP-level throttling)",
@@ -40,19 +37,13 @@
         "Inbound messages deduplicate via [integrationId, providerMessageId]",
         "Outbound messages record PENDING -> SENT -> DELIVERED -> READ without downgrades"
       ],
-      "docs": [
-        "docs/integrations/whatsapp-webhooks.md",
-        "docs/architecture/data-flow.md"
-      ],
+      "docs": ["docs/integrations/whatsapp-webhooks.md", "docs/architecture/data-flow.md"],
       "tests": [
         "scripts/test-whatsapp-integration.ts",
         "scripts/test-conversation-engine.ts",
         "scripts/test-phase6-customer-journeys.ts"
       ],
-      "dependencies": [
-        "FEAT-QUESTIONNAIRE-BUILDER",
-        "FEAT-PLAN-MANAGEMENT"
-      ],
+      "dependencies": ["FEAT-QUESTIONNAIRE-BUILDER", "FEAT-PLAN-MANAGEMENT"],
       "knownLimitations": [
         "Outbound retry worker cron for FAILED messages is planned in backend PRD but not implemented",
         "Route handler directly queries prisma.whatsAppIntegration instead of repo abstraction"
@@ -72,10 +63,7 @@
         "Empty questionnaire submissions omit '(0 answers recorded)' from descriptions",
         "General questionnaires containing date and preferred_time do not trigger trial bookings"
       ],
-      "docs": [
-        "docs/integrations/botsailor-integration.md",
-        "docs/architecture/data-flow.md"
-      ],
+      "docs": ["docs/integrations/botsailor-integration.md", "docs/architecture/data-flow.md"],
       "tests": [
         "scripts/test-pr3-customer-data-integrity.ts",
         "scripts/test-pr2-event-sources.ts",
@@ -83,10 +71,7 @@
         "scripts/test-pr1-1-data-integrity.ts",
         "scripts/test-botsailor-webhook.ts"
       ],
-      "dependencies": [
-        "FEAT-LEAD-LIFECYCLE",
-        "FEAT-TRIAL-MANAGEMENT"
-      ],
+      "dependencies": ["FEAT-LEAD-LIFECYCLE", "FEAT-TRIAL-MANAGEMENT"],
       "knownLimitations": [
         "service.ts (~2,970 lines) remains monolithic until Stage 4 decomposition"
       ]
@@ -102,19 +87,14 @@
         "Closed leads (LOST / CONVERTED) preserve closedAt and are never reopened on detail read",
         "Client deletion cascades customer, lead, sessions, answers, trials, and WhatsApp/BotSailor messages safely"
       ],
-      "docs": [
-        "docs/architecture/database-architecture.md",
-        "docs/architecture/data-flow.md"
-      ],
+      "docs": ["docs/architecture/database-architecture.md", "docs/architecture/data-flow.md"],
       "tests": [
         "scripts/test-lead-actions.ts",
         "scripts/test-delete-client.ts",
         "scripts/test-first-touch-leads.ts",
         "scripts/test-leads-page.ts"
       ],
-      "dependencies": [
-        "FEAT-DASHBOARD-AUTH"
-      ],
+      "dependencies": ["FEAT-DASHBOARD-AUTH"],
       "knownLimitations": [
         "ClientsTable.tsx has 1 ESLint react-hooks/set-state-in-effect error on line 183",
         "findLeadForGym performs activity-sync DB writes during read renders (decoupled in Stage 2B)"
@@ -135,12 +115,8 @@
         "docs/architecture/application-architecture.md",
         "docs/architecture/database-architecture.md"
       ],
-      "tests": [
-        "scripts/test-chatbot-setup.ts"
-      ],
-      "dependencies": [
-        "FEAT-DASHBOARD-AUTH"
-      ],
+      "tests": ["scripts/test-chatbot-setup.ts"],
+      "dependencies": ["FEAT-DASHBOARD-AUTH"],
       "knownLimitations": [
         "WhatsAppPreviewClient.tsx still imports actions from redirected /simulator route",
         "ChatbotSetupManager.tsx is oversized (1,963 lines)"
@@ -156,15 +132,9 @@
         "Plan prices serialize Decimal fields cleanly for client components",
         "Deactivating or updating plans invalidates gym tenant cache across dashboard routes"
       ],
-      "docs": [
-        "docs/architecture/application-architecture.md"
-      ],
-      "tests": [
-        "scripts/test-plan-actions.ts"
-      ],
-      "dependencies": [
-        "FEAT-DASHBOARD-AUTH"
-      ],
+      "docs": ["docs/architecture/application-architecture.md"],
+      "tests": ["scripts/test-plan-actions.ts"],
+      "dependencies": ["FEAT-DASHBOARD-AUTH"],
       "knownLimitations": [
         "PlansManager.tsx (924 lines) handles too many responsibilities in one component"
       ]
@@ -179,18 +149,10 @@
         "Staff confirmation requires explicit availability confirmation",
         "All trial status transitions update timestamps and ActivityEvent audit entries atomically"
       ],
-      "docs": [
-        "docs/architecture/data-flow.md"
-      ],
-      "tests": [
-        "scripts/test-trial-actions.ts"
-      ],
-      "dependencies": [
-        "FEAT-LEAD-LIFECYCLE"
-      ],
-      "knownLimitations": [
-        "Daily trial slot capacity limits are not implemented yet"
-      ]
+      "docs": ["docs/architecture/data-flow.md"],
+      "tests": ["scripts/test-trial-actions.ts"],
+      "dependencies": ["FEAT-LEAD-LIFECYCLE"],
+      "knownLimitations": ["Daily trial slot capacity limits are not implemented yet"]
     },
     {
       "id": "FEAT-TENANT-CACHE",
@@ -206,9 +168,7 @@
         "docs/engineering/performance-guidelines.md",
         "docs/decisions/architecture-decisions/0005-in-memory-generational-tenant-cache.md"
       ],
-      "tests": [
-        "scripts/test-cache-and-performance.ts"
-      ],
+      "tests": ["scripts/test-cache-and-performance.ts"],
       "dependencies": [],
       "knownLimitations": [
         "In-memory Map invalidation is per serverless Lambda instance; concurrent Vercel instances observe up to 30-60s TTL lag"
@@ -234,10 +194,7 @@
         "docs/operations/deployment.md",
         "docs/decisions/architecture-decisions/0007-enquiry-session-lifecycle-and-abandonment.md"
       ],
-      "tests": [
-        "scripts/test-pr4-session-lifecycle.ts",
-        "scripts/unit-tests.ts"
-      ],
+      "tests": ["scripts/test-pr4-session-lifecycle.ts", "scripts/unit-tests.ts"],
       "dependencies": [
         "FEAT-BOTSAILOR-INTEGRITY",
         "FEAT-WHATSAPP-CLOUD-ENGINE",
@@ -269,10 +226,7 @@
         "docs/operations/deployment.md",
         "docs/decisions/architecture-decisions/0008-webhook-idempotency-retry-and-recovery.md"
       ],
-      "tests": [
-        "scripts/test-pr5-webhook-reliability.ts",
-        "scripts/unit-tests.ts"
-      ],
+      "tests": ["scripts/test-pr5-webhook-reliability.ts", "scripts/unit-tests.ts"],
       "dependencies": [
         "FEAT-BOTSAILOR-INTEGRITY",
         "FEAT-WHATSAPP-CLOUD-ENGINE",
@@ -281,6 +235,33 @@
       "knownLimitations": [
         "Vercel Hobby plan limits scheduled retry cron execution to daily (0 3 * * *); immediate recovery between cron ticks relies on authenticated staff manual retry APIs/actions (/settings UI dashboard integration planned for PR7)"
       ]
+    },
+    {
+      "id": "FEAT-CRM-LIFECYCLE-AND-FOLLOWUP",
+      "name": "CRM Lead Lifecycle, Monotonic Priority, Enquiry Progress & Follow-up Management",
+      "category": "product",
+      "description": "Strict CRM lead lifecycle state machine (NEW, INTERESTED, TRIAL_BOOKED, CONVERTED, LOST) with monotonic priority scoring (LOW, MEDIUM, HIGH), strictly ascending enquiry progress (GREETING_ONLY through TRIAL_PENDING_CONFIRMATION), automated 24-hour abandonment follow-up creation with deduplication, and authenticated staff manual follow-up scheduling, notes, and completion.",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "First interaction sets status to NEW, priority to LOW, and progress to GREETING_ONLY; exploration elevates to INTERESTED and MEDIUM priority; TRIAL_BOOKED occurs strictly on valid trial booking",
+        "Staff CONVERTED and LOST states are preserved against ordinary incoming messages; valid new trial bookings reopen LOST leads to TRIAL_BOOKED",
+        "Priority scoring never automatically downgrades; staff priority overrides are strictly preserved against automated recalculations",
+        "Enquiry progress advances monotonically (GREETING_ONLY < EXPLORING_MEMBERSHIP < DETAILS_PENDING < DETAILS_SUBMITTED < TRIAL_REQUESTED < TRIAL_PENDING_CONFIRMATION) preventing out-of-order regression",
+        "24-hour session abandonment triggers automated follow-up creation for incomplete enquiries while exempting CONVERTED leads, completed questionnaires, and trial bookings; deduplicates against existing PENDING follow-ups",
+        "Staff can manually create, update, and complete follow-ups with notes and timestamps via Server Actions and /leads/[leadId] UI"
+      ],
+      "docs": [
+        "docs/architecture/database-architecture.md",
+        "docs/architecture/data-flow.md",
+        "docs/decisions/architecture-decisions/0009-crm-lifecycle-enquiry-progress-and-followup-management.md"
+      ],
+      "tests": ["scripts/test-pr6-crm-lifecycle.ts", "scripts/unit-tests.ts"],
+      "dependencies": [
+        "FEAT-LEAD-LIFECYCLE",
+        "FEAT-ENQUIRY-SESSION-LIFECYCLE",
+        "FEAT-WEBHOOK-RELIABILITY"
+      ],
+      "knownLimitations": []
     },
     {
       "id": "HARNESS-STAGE-0",
@@ -293,9 +274,7 @@
         "Baseline checks executed safely without modifying application code or production data",
         "Audit report & PR roadmap reviewed before implementation"
       ],
-      "docs": [
-        "agent-progress.md"
-      ],
+      "docs": ["agent-progress.md"],
       "tests": [],
       "dependencies": [],
       "knownLimitations": []
@@ -312,14 +291,9 @@
         "feature_list.json valid and accurately distinguishes implemented vs verified statuses",
         "npm audit --omit=dev reports 0 vulnerabilities and next build passes"
       ],
-      "docs": [
-        "AGENTS.md",
-        "docs/decisions/adr-index.md"
-      ],
+      "docs": ["AGENTS.md", "docs/decisions/adr-index.md"],
       "tests": [],
-      "dependencies": [
-        "HARNESS-STAGE-0"
-      ],
+      "dependencies": ["HARNESS-STAGE-0"],
       "knownLimitations": [
         "Baseline npm run lint still has 49 pre-existing errors scheduled for Stage 2A"
       ]
@@ -336,18 +310,13 @@
         "Zero side-effecting DB writes inside GET / RSC lead readers",
         "Verified dead code files removed cleanly with next build passing"
       ],
-      "docs": [
-        "docs/architecture/dependency-rules.md",
-        "docs/engineering/coding-standards.md"
-      ],
+      "docs": ["docs/architecture/dependency-rules.md", "docs/engineering/coding-standards.md"],
       "tests": [
         "scripts/engineering/architecture-check.ts",
         "scripts/test-pr3-customer-data-integrity.ts",
         "scripts/test-botsailor-webhook.ts"
       ],
-      "dependencies": [
-        "HARNESS-STAGE-1"
-      ],
+      "dependencies": ["HARNESS-STAGE-1"],
       "knownLimitations": []
     },
     {
@@ -361,17 +330,13 @@
         "Single health-check and pr-readiness scripts return concise summaries",
         ".github/workflows/ci.yml gates every PR on lint, typecheck, arch-check, tests, prisma validate, audit, and build"
       ],
-      "docs": [
-        "docs/engineering/testing-strategy.md"
-      ],
+      "docs": ["docs/engineering/testing-strategy.md"],
       "tests": [
         "scripts/engineering/db-safety-check.ts",
         "scripts/unit-tests.ts",
         "scripts/engineering/pr-readiness.ts"
       ],
-      "dependencies": [
-        "HARNESS-STAGE-2"
-      ],
+      "dependencies": ["HARNESS-STAGE-2"],
       "knownLimitations": []
     },
     {
@@ -385,10 +350,7 @@
         "All 4 oversized UI managers (ChatbotSetupManager, ClientsTable, PlansManager, LeadDetailClient) split cleanly into _components/* without visual regressions",
         "code-health.ts and docs-check.ts integrated into npm run pr-check and weekly .github/workflows/maintenance.yml"
       ],
-      "docs": [
-        "docs/maintenance/code-health.md",
-        "docs/maintenance/documentation-maintenance.md"
-      ],
+      "docs": ["docs/maintenance/code-health.md", "docs/maintenance/documentation-maintenance.md"],
       "tests": [
         "scripts/engineering/code-health.ts",
         "scripts/engineering/docs-check.ts",
@@ -396,9 +358,7 @@
         "scripts/test-pr3-customer-data-integrity.ts",
         "scripts/unit-tests.ts"
       ],
-      "dependencies": [
-        "HARNESS-STAGE-3"
-      ],
+      "dependencies": ["HARNESS-STAGE-3"],
       "knownLimitations": [
         "src/app/trials/TrialsTable.tsx (732 lines) and legacy src/lib/ domain files (500-650 lines) emit non-blocking [LARGE_FILE] warnings in code-health.ts",
         "Unused package.json runtime dependencies (@neondatabase/serverless, server-only) and 4 unused shadcn UI primitives emit warnings in code-health.ts"
@@ -426,12 +386,8 @@
         ".agents/skills/gymflow-architecture-check/SKILL.md",
         ".agents/skills/gymflow-code-health/SKILL.md"
       ],
-      "tests": [
-        "scripts/engineering/docs-check.ts"
-      ],
-      "dependencies": [
-        "HARNESS-STAGE-4"
-      ],
+      "tests": ["scripts/engineering/docs-check.ts"],
+      "dependencies": ["HARNESS-STAGE-4"],
       "knownLimitations": [
         "Antigravity runtime does not expose raw LLM API cache_control headers or dynamic disabling of core tools; mitigation uses slim AGENTS.md + model_decision rules + progressive skills"
       ]
@@ -462,9 +418,7 @@
         "scripts/test-botsailor-webhook.ts",
         "scripts/test-pr3-customer-data-integrity.ts"
       ],
-      "dependencies": [
-        "HARNESS-STAGE-5"
-      ],
+      "dependencies": ["HARNESS-STAGE-5"],
       "knownLimitations": [
         "7 legacy integration scripts (test-chatbot-setup, test-auth-and-authorization, test-whatsapp-integration, test-conversation-engine, test-lead-actions, test-trial-actions, test-plan-actions) assert apex-fitness demo seed data from prisma/seed.ts when run against an unseeded test branch"
       ]

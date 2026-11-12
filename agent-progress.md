@@ -5,6 +5,7 @@ This file serves as persistent session memory across AI-assisted engineering ses
 ---
 
 ## Current Implementation State (as of 2026-11-11)
+
 - **Default Branch (`main`)**: `817056b` (includes PR #18 `feat/pr4-enquiry-session-lifecycle` merged cleanly).
 - **Active Feature Branch**: `feat/pr5-webhook-reliability` (branched cleanly from `main` at `817056b`).
 - **Core Application Features**:
@@ -13,6 +14,7 @@ This file serves as persistent session memory across AI-assisted engineering ses
   - Dual WhatsApp ingestion: Meta Cloud API webhook + conversation state machine (`/api/webhook/whatsapp`) and BotSailor multi-source webhook ingestion (`/api/webhook/botsailor`) with conversational trial booking and data-integrity protections.
 
 ## Completed Work
+
 1. **PR #1–#16 Feature Delivery (Merged on `main`)**:
    - Multi-tenant database schema, auth, CRM UI, plan/trial/questionnaire CRUD, WhatsApp outbox/idempotency, and BotSailor PR 1 / 1.1 / 2 / 2.1 / 3 customer data integrity & conversational trial booking.
 2. **Stage 0 — Baseline Audit Completed (`2026-11-10`)**:
@@ -62,21 +64,43 @@ This file serves as persistent session memory across AI-assisted engineering ses
     - Implemented six-layer reliability stack: retry/classification config ([`src/config/webhook.ts`](src/config/webhook.ts)), atomic compare-and-swap repo ([`src/repo/webhook-repo.ts`](src/repo/webhook-repo.ts)), canonical SHA-256 identity & secret/PII scrubbing ([`fingerprint.ts`](src/service/webhooks/fingerprint.ts)), lifecycle tracking ([`lifecycle.ts`](src/service/webhooks/lifecycle.ts)), stored-envelope replay ([`executor.ts`](src/service/webhooks/executor.ts)), cron retry runner ([`retry.ts`](src/service/webhooks/retry.ts)), and staff recovery service ([`recovery.ts`](src/service/webhooks/recovery.ts)).
     - Integrated BotSailor (`403` slug mismatch check, bounded body error logging, replayable secrets-free ingestion) and Meta Cloud API (`value.messages`, `value.statuses` delivery deduplication, `hasTransientFailure` -> `TransientWebhookError`), plus Hobby-compatible cron [`/api/cron/retry-webhooks`](src/app/api/cron/retry-webhooks/route.ts) (`0 3 * * *` in [`vercel.json`](vercel.json)), client-deletion purge in [`lead-mutations.ts`](src/lib/lead-mutations.ts), and authenticated backend recovery endpoints (`/api/admin/webhooks/events`, `/api/admin/webhooks/events/[eventId]/retry` guarded by [`requireApiAuth`](src/runtime/auth/guards.ts)).
     - Authored [ADR-0008](docs/decisions/architecture-decisions/0008-webhook-idempotency-retry-and-recovery.md), updated architecture/integration/operations docs, and added PR5 integration suite [`scripts/test-pr5-webhook-reliability.ts`](scripts/test-pr5-webhook-reliability.ts) + PR5 unit tests in [`scripts/unit-tests.ts`](scripts/unit-tests.ts).
+13. **PR6 — CRM Business Logic, Lead Lifecycle & Follow-up Management (`feat/pr6-crm-business-logic`, `2026-11-13`)**:
+    - Migrated [`prisma/schema.prisma`](prisma/schema.prisma) via [`20261113003000_crm_lifecycle_and_followup`](prisma/migrations/20261113003000_crm_lifecycle_and_followup/migration.sql) adding `EnquiryProgress` and `FollowUpStatus` enums, `Lead` lifecycle and follow-up tracking fields (`enquiryProgress`, `enquiryProgressOverride`, `followUpRequired`, `followUpStatus`, `followUpScheduledAt`, `followUpNotes`, with multi-column index `[gymId, followUpStatus, followUpScheduledAt]`), `EnquirySession.progress`, and durable `FollowUp` model (with relations, audit fields, and indexes on `[gymId, status, scheduledAt]`, `[leadId, createdAt]`, `[customerId, status]`).
+    - Implemented CRM domain services:
+      - [`progress-resolver.ts`](src/service/leads/progress-resolver.ts): Strictly monotonic ascending progress ranking (`GREETING_ONLY` < `EXPLORING_MEMBERSHIP` < `DETAILS_PENDING` < `DETAILS_SUBMITTED` < `TRIAL_REQUESTED` < `TRIAL_PENDING_CONFIRMATION`) via `advanceEnquiryProgress` and `determineSessionProgress` preventing out-of-order webhook regression while honoring staff `enquiryProgressOverride`.
+      - [`followup-service.ts`](src/service/leads/followup-service.ts): Incomplete enquiry eligibility evaluation (`evaluateAbandonmentFollowUpEligibility`), atomic abandonment follow-up creation in transaction (`createAutomaticAbandonmentFollowUpInTx`) with deduplication against existing `PENDING` records, manual scheduling (`createManualFollowUpInTx`), staff completion (`completeFollowUpInTx`), notes/date updates (`updateFollowUpInTx`), and tenant-isolated querying/serialization (`listFollowUpsForLead`, `serializeFollowUp`).
+      - [`lifecycle.ts`](src/service/sessions/lifecycle.ts): Wired automatic follow-up creation into `expireSessionIfInactiveInTx` when sessions transition to `ABANDONED`; initializes new sessions with `progress: "GREETING_ONLY"`.
+    - Hardened conversation engine & webhook ingestion:
+      - Initial lead creation starts at `NEW` status, `LOW` priority, and `GREETING_ONLY` progress in [`customer-lead.ts`](src/lib/conversation/customer-lead.ts) and [`ingestion-helpers.ts`](src/service/botsailor/ingestion-helpers.ts).
+      - Membership plans and trial exploration elevate status to `INTERESTED` and priority to `MEDIUM` in [`intent-handler.ts`](src/lib/conversation/intent-handler.ts) and [`ingestion.ts`](src/service/botsailor/ingestion.ts). Plan selection elevates priority to `HIGH`.
+      - Monotonic priority never automatically downgrades; staff `priorityOverride` is strictly preserved.
+      - Staff `LOST` and `CONVERTED` statuses are preserved against ordinary incoming messages. Valid new trial bookings reopen `LOST` leads to `TRIAL_BOOKED` in [`trial-service.ts`](src/lib/conversation/trial-service.ts) and log `LEAD_REOPENED` in `ActivityEvent`.
+      - Ordinary incoming messages never auto-complete follow-ups. Staff conversion in [`lead-mutations.ts`](src/lib/lead-mutations.ts) marks `CONVERTED` and clears `followUpRequired`. Client deletion cascades `followUp` purge safely.
+    - Dashboard UI & Server Actions:
+      - Server Actions (`createFollowUpAction`, `completeFollowUpAction`, `updateFollowUpAction`) in [`src/app/leads/[leadId]/actions.ts`](src/app/leads/[leadId]/actions.ts) guarded by `requireActionAuth()`.
+      - Dedicated `<LeadFollowUpCard />` component ([`LeadFollowUpCard.tsx`](src/app/leads/[leadId]/_components/LeadFollowUpCard.tsx), 433 lines) for scheduling, note editing, completion, and chronological history.
+      - Integrated enquiry progress badges and follow-up alerts in `/clients` table and client detail sheet ([`ClientsListTable.tsx`](src/app/clients/_components/ClientsListTable.tsx), [`ClientDetailSheet.tsx`](src/app/clients/_components/ClientDetailSheet.tsx), [`page.tsx`](src/app/clients/page.tsx)), plus lead detail header and cards ([`LeadDetailClient.tsx`](src/app/leads/[leadId]/LeadDetailClient.tsx), [`page.tsx`](src/app/leads/[leadId]/page.tsx)).
+    - Authored [ADR-0009](docs/decisions/architecture-decisions/0009-crm-lifecycle-enquiry-progress-and-followup-management.md), updated `feature_list.json` (`FEAT-CRM-LIFECYCLE-AND-FOLLOWUP`), added 20 unit tests in [`scripts/unit-tests.ts`](scripts/unit-tests.ts), and authored comprehensive 24-scenario integration suite in [`scripts/test-pr6-crm-lifecycle.ts`](scripts/test-pr6-crm-lifecycle.ts).
 
 ## Known Issues & Active Technical Debt Queue
+
 - **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused `package.json` dependencies (`@neondatabase/serverless`, `server-only`) and `4` unused shadcn/ui primitives.
 - **Seed-Dependent Legacy Integration Scripts**: `7` older scripts (`test-chatbot-setup`, `test-auth-and-authorization`, `test-whatsapp-integration`, `test-conversation-engine`, `test-lead-actions`, `test-trial-actions`, `test-plan-actions`) require demo gym rows (`apex-fitness` from `prisma/seed.ts`) on a dedicated seeded test branch; self-seeding PR/isolation suites (`8` scripts) pass standalone.
 - **Local CLI Constraints**: `gh` (GitHub CLI) and `rg` (ripgrep) are not installed in this environment.
 
 ## Important Discoveries
+
 - Next.js `16.4` `next dev` automatically maintains the `<!-- BEGIN/END:nextjs-agent-rules -->` marker block inside `AGENTS.md` via `node_modules/next/dist/server/lib/generate-agent-files.js`; removing or editing inside those markers creates noisy dirty diffs.
 - Windows `core.autocrlf = true` converts checked-out LF files to CRLF unless `.gitattributes` enforces `eol=lf` matching `.prettierrc`.
 - ESM static `import` hoisting executes `import { prisma }` BEFORE top-level calls; lazy `Proxy` initialization in `src/lib/prisma.ts` resolves both `TEST_DATABASE_URL` override timing and DB-free offline unit tests cleanly.
 
 ## Last Successful Verification
-- **PR5 — Webhook Reliability, Idempotency & Recovery (`2026-11-11` on `feat/pr5-webhook-reliability`)**:
-  - `npm run pr-check`: Executed after final edits covering formatting, strict architecture/cycle boundaries, code-health, docs consistency, test DB safety, `tsc`, `eslint`, `prisma validate`, `unit-tests`, `npm audit --omit=dev`, and `next build`.
-  - Self-contained integration suites: `test-pr1-1-data-integrity.ts`, `test-pr2-1-phone-extraction.ts`, `test-pr2-event-sources.ts`, `test-pr3-customer-data-integrity.ts`, `test-pr4-session-lifecycle.ts`, `test-pr5-webhook-reliability.ts`, `test-botsailor-webhook.ts`, `test-delete-client.ts`, `test-tenant-isolation.ts`, and `test-cache-and-performance.ts`.
+
+- **PR6 — CRM Business Logic, Lead Lifecycle & Follow-up Management (`2026-11-13` on `feat/pr6-crm-business-logic`)**:
+  - `npm run pr-check`: Executed covering format, architecture boundaries, code health, docs check, DB safety, tsc, eslint, prisma validate, unit tests, audit, and next build.
+  - Integration suites: `test-pr6-crm-lifecycle.ts` (all 24 test scenarios passed), `test-pr1-1-data-integrity.ts`, `test-pr2-1-phone-extraction.ts`, `test-pr2-event-sources.ts`, `test-pr3-customer-data-integrity.ts`, `test-pr4-session-lifecycle.ts`, `test-pr5-webhook-reliability.ts`.
+  - Offline unit tests: `scripts/unit-tests.ts` (all 20 tests passed).
 
 ## Next Recommended Task
-- Review `git diff main...HEAD`, verify `CRON_SECRET` is configured in Vercel alongside `vercel.json` schedules (`0 2 * * *` and `0 3 * * *`), push `feat/pr5-webhook-reliability`, open a PR against `main`, and proceed with PR6 / PR7 (`/settings` webhook recovery UI wiring).
+
+- Review `git diff main...HEAD`, verify PR6 readiness, push `feat/pr6-crm-business-logic`, open a PR against `main`, and proceed with PR7 (Webhook Failure Recovery Dashboard UI on `/settings`).

@@ -40,6 +40,21 @@ enum EnquirySessionStatus {
   ABANDONED
 }
 
+enum EnquiryProgress {
+  GREETING_ONLY
+  EXPLORING_MEMBERSHIP
+  DETAILS_PENDING
+  DETAILS_SUBMITTED
+  TRIAL_REQUESTED
+  TRIAL_PENDING_CONFIRMATION
+}
+
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
 enum QuestionnaireVersionStatus {
   DRAFT
   PUBLISHED
@@ -121,6 +136,7 @@ model Gym {
   inboundMessages       InboundWhatsAppMessage[]
   outboundMessages      OutboundWhatsAppMessage[]
   webhookEvents         WebhookEvent[]
+  followUps             FollowUp[]
   account               GymAccount?
   sessions              DashboardSession[]
 }
@@ -158,24 +174,31 @@ model Customer {
   enquirySessions EnquirySession[]
   trialRequests   TrialRequest[]
   activities      ActivityEvent[]
+  followUps       FollowUp[]
 
   @@unique([gymId, phoneE164])
   @@index([gymId, createdAt])
 }
 
 model Lead {
-  id                 String     @id @default(cuid())
-  gymId              String
-  customerId         String     @unique
-  status             LeadStatus @default(NEW)
-  calculatedPriority Priority   @default(MEDIUM)
-  priorityOverride   Priority?
-  convertedAt        DateTime?
-  convertedPlanId    String?
-  conversionNotes    String?
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
-  closedAt           DateTime?
+  id                      String           @id @default(cuid())
+  gymId                   String
+  customerId              String           @unique
+  status                  LeadStatus       @default(NEW)
+  calculatedPriority      Priority         @default(LOW)
+  priorityOverride        Priority?
+  enquiryProgress         EnquiryProgress  @default(GREETING_ONLY)
+  enquiryProgressOverride EnquiryProgress?
+  followUpRequired        Boolean          @default(false)
+  followUpStatus          FollowUpStatus?
+  followUpScheduledAt     DateTime?
+  followUpNotes           String?
+  convertedAt             DateTime?
+  convertedPlanId         String?
+  conversionNotes         String?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  closedAt                DateTime?
 
   gym             Gym              @relation(fields: [gymId], references: [id], onDelete: Cascade)
   customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -183,9 +206,12 @@ model Lead {
   enquirySessions EnquirySession[]
   trialRequests   TrialRequest[]
   activities      ActivityEvent[]
+  followUps       FollowUp[]
 
   @@index([gymId, status, updatedAt])
   @@index([gymId, calculatedPriority])
+  @@index([gymId, enquiryProgress])
+  @@index([gymId, followUpRequired, followUpStatus])
   @@index([gymId, convertedAt])
 }
 
@@ -213,6 +239,7 @@ model EnquirySession {
   leadId                 String
   questionnaireVersionId String?
   status                 EnquirySessionStatus @default(ACTIVE)
+  progress               EnquiryProgress      @default(GREETING_ONLY)
   currentQuestionKey     String?
   startedAt              DateTime             @default(now())
   lastCustomerActivityAt DateTime             @default(now())
@@ -228,6 +255,7 @@ model EnquirySession {
   recommendations      RecommendationSnapshot[]
   trialRequests        TrialRequest[]
   activities           ActivityEvent[]
+  followUps            FollowUp[]
 
   @@index([gymId, customerId, status])
   @@index([leadId, startedAt])
@@ -452,6 +480,8 @@ model GymAccount {
 
   gym                 Gym                @relation(fields: [gymId], references: [id], onDelete: Cascade)
   sessions            DashboardSession[]
+  completedFollowUps  FollowUp[]         @relation("FollowUpCompletedBy")
+  createdFollowUps    FollowUp[]         @relation("FollowUpCreatedBy")
 
   @@index([email])
   @@index([gymId])
@@ -473,4 +503,31 @@ model DashboardSession {
 
   @@index([sessionTokenHash])
   @@index([gymId, expiresAt])
+}
+
+model FollowUp {
+  id            String         @id @default(cuid())
+  gymId         String
+  leadId        String
+  customerId    String?
+  sessionId     String?
+  status        FollowUpStatus @default(PENDING)
+  scheduledAt   DateTime?
+  notes         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  completedAt   DateTime?
+  completedById String?
+  createdById   String?
+  isAutomatic   Boolean        @default(false)
+
+  gym         Gym             @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  lead        Lead            @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  customer    Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  session     EnquirySession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  completedBy GymAccount?     @relation("FollowUpCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  createdBy   GymAccount?     @relation("FollowUpCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([gymId, status, scheduledAt])
+  @@index([leadId, createdAt])
 }

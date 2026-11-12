@@ -1,8 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import {
-  getOrSetTenantCache,
-  invalidateTenantCache,
-} from "@/lib/cache/tenant-cache";
+import { getOrSetTenantCache, invalidateTenantCache } from "@/lib/cache/tenant-cache";
 import { extractGoalFromSessionList } from "@/service/leads/profile-resolver";
 
 /**
@@ -115,8 +112,7 @@ export async function getLeadMetricsForGym(gymId: string): Promise<LeadMetrics> 
           }),
         ]);
 
-      const conversionRate =
-        totalLeads > 0 ? Math.round((convertedLeads / totalLeads) * 100) : 0;
+      const conversionRate = totalLeads > 0 ? Math.round((convertedLeads / totalLeads) * 100) : 0;
 
       return {
         totalLeads,
@@ -162,109 +158,107 @@ export interface DashboardOverviewBundle {
  * High-performance bundled query for the Dashboard Overview.
  * Replaces 9 separate roundtrip queries with a single cached bundle.
  */
-export async function getDashboardOverviewData(
-  gymId: string
-): Promise<DashboardOverviewBundle> {
-    return getOrSetTenantCache(
-      gymId,
-      "overview-bundle",
-      async () => {
-        const [metrics, statusGroups, rawRecentLeads] = await Promise.all([
-          getLeadMetricsForGym(gymId),
-          prisma.lead.groupBy({
-            by: ["status"],
-            where: { gymId },
-            _count: { _all: true },
-          }),
-          prisma.lead.findMany({
-            where: { gymId },
-            orderBy: { updatedAt: "desc" },
-            take: 6,
-            select: {
-              id: true,
-              status: true,
-              calculatedPriority: true,
-              priorityOverride: true,
-              createdAt: true,
-              updatedAt: true,
-              customer: {
-                select: {
-                  id: true,
-                  name: true,
-                  phoneE164: true,
-                },
+export async function getDashboardOverviewData(gymId: string): Promise<DashboardOverviewBundle> {
+  return getOrSetTenantCache(
+    gymId,
+    "overview-bundle",
+    async () => {
+      const [metrics, statusGroups, rawRecentLeads] = await Promise.all([
+        getLeadMetricsForGym(gymId),
+        prisma.lead.groupBy({
+          by: ["status"],
+          where: { gymId },
+          _count: { _all: true },
+        }),
+        prisma.lead.findMany({
+          where: { gymId },
+          orderBy: { updatedAt: "desc" },
+          take: 6,
+          select: {
+            id: true,
+            status: true,
+            calculatedPriority: true,
+            priorityOverride: true,
+            createdAt: true,
+            updatedAt: true,
+            customer: {
+              select: {
+                id: true,
+                name: true,
+                phoneE164: true,
               },
-              trialRequests: {
-                orderBy: { createdAt: "desc" },
-                take: 1,
-                select: {
-                  id: true,
-                  status: true,
-                  requestedFor: true,
-                },
+            },
+            trialRequests: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: {
+                id: true,
+                status: true,
+                requestedFor: true,
               },
-              enquirySessions: {
-                orderBy: { startedAt: "desc" },
-                take: 5,
-                select: {
-                  answers: {
-                    where: { isCurrent: true },
-                    select: {
-                      questionKey: true,
-                      value: true,
-                    },
+            },
+            enquirySessions: {
+              orderBy: { startedAt: "desc" },
+              take: 5,
+              select: {
+                answers: {
+                  where: { isCurrent: true },
+                  select: {
+                    questionKey: true,
+                    value: true,
                   },
                 },
               },
             },
-          }),
-        ]);
+          },
+        }),
+      ]);
 
-        const pipelineCounts: Record<string, number> = {
-          NEW: 0,
-          INTERESTED: 0,
-          TRIAL_BOOKED: 0,
-          CONVERTED: 0,
-          LOST: 0,
-        };
+      const pipelineCounts: Record<string, number> = {
+        NEW: 0,
+        INTERESTED: 0,
+        TRIAL_BOOKED: 0,
+        CONVERTED: 0,
+        LOST: 0,
+      };
 
-        for (const group of statusGroups) {
-          if (pipelineCounts[group.status] !== undefined) {
-            pipelineCounts[group.status] = group._count._all;
-          }
+      for (const group of statusGroups) {
+        if (pipelineCounts[group.status] !== undefined) {
+          pipelineCounts[group.status] = group._count._all;
         }
+      }
 
-        const recentLeads: RecentEnquiryLead[] = rawRecentLeads.map((lead) => {
-          const rawTrial = lead.trialRequests?.[0];
-
-          return {
-            id: lead.id,
-            status: lead.status,
-            calculatedPriority: lead.calculatedPriority,
-            priorityOverride: lead.priorityOverride,
-            createdAt: lead.createdAt,
-            updatedAt: lead.updatedAt,
-            customer: lead.customer,
-            fitnessGoal: extractFitnessGoal(lead.enquirySessions),
-            latestTrial: rawTrial
-              ? {
-                  id: rawTrial.id,
-                  status: rawTrial.status,
-                  requestedFor: rawTrial.requestedFor,
-                }
-              : null,
-          };
-        });
+      const recentLeads: RecentEnquiryLead[] = rawRecentLeads.map((lead) => {
+        const rawTrial = lead.trialRequests?.[0];
 
         return {
-          metrics,
-          pipelineCounts,
-          recentLeads,
-          totalLeadsCount: metrics.totalLeads,
+          id: lead.id,
+          status: lead.status,
+          calculatedPriority: lead.calculatedPriority,
+          priorityOverride: lead.priorityOverride,
+          createdAt: lead.createdAt,
+          updatedAt: lead.updatedAt,
+          customer: lead.customer,
+          fitnessGoal: extractFitnessGoal(lead.enquirySessions),
+          latestTrial: rawTrial
+            ? {
+                id: rawTrial.id,
+                status: rawTrial.status,
+                requestedFor: rawTrial.requestedFor,
+              }
+            : null,
         };
-      },
-      { ttlMs: 30_000, tags: ["gym-leads", "gym-overview"] }
-    );
+      });
+
+      return {
+        metrics,
+        pipelineCounts,
+        recentLeads,
+        totalLeadsCount: metrics.totalLeads,
+      };
+    },
+    { ttlMs: 30_000, tags: ["gym-leads", "gym-overview"] }
+  );
 }
 
 export interface SidebarMetrics {
@@ -278,28 +272,27 @@ export async function getSidebarMetricsForGym(gymId: string): Promise<SidebarMet
     gymId,
     "sidebar",
     async () => {
-      const [activeLeadsCount, pendingTrialsCount, activeIntegration] =
-        await Promise.all([
-          prisma.lead.count({
-            where: {
-              gymId,
-              status: { in: ["NEW", "INTERESTED", "TRIAL_BOOKED"] },
-            },
-          }),
-          prisma.trialRequest.count({
-            where: {
-              gymId,
-              status: "PENDING",
-            },
-          }),
-          prisma.whatsAppIntegration.findFirst({
-            where: {
-              gymId,
-              isActive: true,
-            },
-            select: { id: true },
-          }),
-        ]);
+      const [activeLeadsCount, pendingTrialsCount, activeIntegration] = await Promise.all([
+        prisma.lead.count({
+          where: {
+            gymId,
+            status: { in: ["NEW", "INTERESTED", "TRIAL_BOOKED"] },
+          },
+        }),
+        prisma.trialRequest.count({
+          where: {
+            gymId,
+            status: "PENDING",
+          },
+        }),
+        prisma.whatsAppIntegration.findFirst({
+          where: {
+            gymId,
+            isActive: true,
+          },
+          select: { id: true },
+        }),
+      ]);
 
       return {
         activeLeadsCount,
@@ -354,6 +347,9 @@ export async function findLeadForGym(gymId: string, leadId: string) {
         orderBy: { createdAt: "desc" },
         take: 50,
       },
+      followUps: {
+        orderBy: { createdAt: "desc" },
+      },
     },
   });
 
@@ -384,11 +380,7 @@ export async function listAllMembershipPlansForGym(gymId: string) {
     async () => {
       return prisma.membershipPlan.findMany({
         where: { gymId },
-        orderBy: [
-          { isActive: "desc" },
-          { price: "asc" },
-          { createdAt: "desc" },
-        ],
+        orderBy: [{ isActive: "desc" }, { price: "asc" }, { createdAt: "desc" }],
       });
     },
     { ttlMs: 60_000, tags: ["gym-plans"] }
@@ -409,18 +401,17 @@ export async function getMembershipPlanMetricsForGym(gymId: string) {
     gymId,
     "plan-metrics",
     async () => {
-      const [totalPlans, activePlans, inactivePlans, plansWithTrialOffers] =
-        await Promise.all([
-          prisma.membershipPlan.count({ where: { gymId } }),
-          prisma.membershipPlan.count({ where: { gymId, isActive: true } }),
-          prisma.membershipPlan.count({ where: { gymId, isActive: false } }),
-          prisma.membershipPlan.count({
-            where: {
-              gymId,
-              trialOffer: { not: null },
-            },
-          }),
-        ]);
+      const [totalPlans, activePlans, inactivePlans, plansWithTrialOffers] = await Promise.all([
+        prisma.membershipPlan.count({ where: { gymId } }),
+        prisma.membershipPlan.count({ where: { gymId, isActive: true } }),
+        prisma.membershipPlan.count({ where: { gymId, isActive: false } }),
+        prisma.membershipPlan.count({
+          where: {
+            gymId,
+            trialOffer: { not: null },
+          },
+        }),
+      ]);
 
       return {
         totalPlans,
@@ -513,13 +504,12 @@ export async function getTrialMetricsForGym(gymId: string) {
     gymId,
     "trial-metrics",
     async () => {
-      const [totalTrials, pendingTrials, confirmedTrials, rescheduledTrials] =
-        await Promise.all([
-          prisma.trialRequest.count({ where: { gymId } }),
-          prisma.trialRequest.count({ where: { gymId, status: "PENDING" } }),
-          prisma.trialRequest.count({ where: { gymId, status: "CONFIRMED" } }),
-          prisma.trialRequest.count({ where: { gymId, status: "RESCHEDULED" } }),
-        ]);
+      const [totalTrials, pendingTrials, confirmedTrials, rescheduledTrials] = await Promise.all([
+        prisma.trialRequest.count({ where: { gymId } }),
+        prisma.trialRequest.count({ where: { gymId, status: "PENDING" } }),
+        prisma.trialRequest.count({ where: { gymId, status: "CONFIRMED" } }),
+        prisma.trialRequest.count({ where: { gymId, status: "RESCHEDULED" } }),
+      ]);
 
       return {
         totalTrials,
@@ -557,26 +547,25 @@ export async function getGymSettingsData(gymId: string): Promise<GymSettingsBund
     gymId,
     "settings-bundle",
     async () => {
-      const [whatsAppIntegration, publishedQuestionnaire, plansCount] =
-        await Promise.all([
-          prisma.whatsAppIntegration.findFirst({
-            where: { gymId },
-            select: {
-              id: true,
-              phoneNumberId: true,
-              displayPhoneNumber: true,
-              businessAccountId: true,
-              isActive: true,
-            },
-          }),
-          prisma.questionnaireVersion.findFirst({
-            where: { gymId, status: "PUBLISHED" },
-            orderBy: { version: "desc" },
-          }),
-          prisma.membershipPlan.count({
-            where: { gymId },
-          }),
-        ]);
+      const [whatsAppIntegration, publishedQuestionnaire, plansCount] = await Promise.all([
+        prisma.whatsAppIntegration.findFirst({
+          where: { gymId },
+          select: {
+            id: true,
+            phoneNumberId: true,
+            displayPhoneNumber: true,
+            businessAccountId: true,
+            isActive: true,
+          },
+        }),
+        prisma.questionnaireVersion.findFirst({
+          where: { gymId, status: "PUBLISHED" },
+          orderBy: { version: "desc" },
+        }),
+        prisma.membershipPlan.count({
+          where: { gymId },
+        }),
+      ]);
 
       return {
         whatsAppIntegration,

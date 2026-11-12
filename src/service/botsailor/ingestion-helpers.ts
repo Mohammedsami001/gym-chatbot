@@ -1,4 +1,4 @@
-import type { LeadStatus, Priority, Prisma } from "@/generated/prisma/client";
+import type { EnquiryProgress, LeadStatus, Priority, Prisma } from "@/generated/prisma/client";
 import type { ParsedBotSailorData } from "@/lib/botsailor/types";
 import {
   isTrialIntentText,
@@ -8,6 +8,7 @@ import {
   resolveTrialDateTime,
 } from "@/lib/botsailor/activity-matcher";
 import { parseButtonReplyEcho } from "@/service/parsers/customer-fields";
+import { advanceEnquiryProgress } from "@/service/leads/progress-resolver";
 import { isConcreteMembershipPlan } from "./constants-and-errors";
 
 export async function resolveConversationalTrialBooking(params: {
@@ -75,10 +76,12 @@ export function computeLeadQualificationUpdates(params: {
   existingLead: {
     status: LeadStatus;
     calculatedPriority: Priority;
+    enquiryProgress?: EnquiryProgress | null;
   } | null;
 }): {
   createStatus: LeadStatus;
   createPriority: Priority;
+  createProgress: EnquiryProgress;
   leadUpdateData: Prisma.LeadUpdateInput;
 } {
   const { parsed, answers, isTrialBooking, incomingSignals, existingLead } = params;
@@ -158,14 +161,38 @@ export function computeLeadQualificationUpdates(params: {
     targetPriority = "LOW";
   }
 
+  let targetProgress: EnquiryProgress = "GREETING_ONLY";
+  if (isTrialBooking) {
+    targetProgress = "TRIAL_REQUESTED";
+  } else if (isQuestionnaireSubmission) {
+    targetProgress = "DETAILS_SUBMITTED";
+  } else if (isQuestionnaireStart) {
+    targetProgress = "DETAILS_PENDING";
+  } else if (isMembershipPlansExploration || isFreeTrialExploration || isMembershipPlanSelected) {
+    targetProgress = "EXPLORING_MEMBERSHIP";
+  }
+
   let createStatus: LeadStatus = "NEW";
   if (isTrialBooking) {
     createStatus = "TRIAL_BOOKED";
-  } else if (isQuestionnaireSubmission) {
+  } else if (
+    isQuestionnaireSubmission ||
+    isQuestionnaireStart ||
+    isMembershipPlansExploration ||
+    isFreeTrialExploration ||
+    isMembershipPlanSelected
+  ) {
     createStatus = "INTERESTED";
   }
 
-  const leadUpdateData: Prisma.LeadUpdateInput = { updatedAt: new Date() };
+  const effectiveProgress = existingLead
+    ? advanceEnquiryProgress(existingLead.enquiryProgress, targetProgress)
+    : targetProgress;
+
+  const leadUpdateData: Prisma.LeadUpdateInput = {
+    updatedAt: new Date(),
+    enquiryProgress: effectiveProgress,
+  };
   const priorityRank: Record<Priority, number> = { LOW: 1, MEDIUM: 2, HIGH: 3 };
 
   if (existingLead) {
@@ -181,7 +208,10 @@ export function computeLeadQualificationUpdates(params: {
     } else if (currentStatus !== "CONVERTED" && currentStatus !== "LOST") {
       if (
         currentStatus === "NEW" &&
-        (isMembershipPlansExploration || isFreeTrialExploration || isQuestionnaireSubmission)
+        (isMembershipPlansExploration ||
+          isFreeTrialExploration ||
+          isQuestionnaireStart ||
+          isQuestionnaireSubmission)
       ) {
         leadUpdateData.status = "INTERESTED";
       }
@@ -191,7 +221,12 @@ export function computeLeadQualificationUpdates(params: {
     }
   }
 
-  return { createStatus, createPriority: targetPriority, leadUpdateData };
+  return {
+    createStatus,
+    createPriority: targetPriority,
+    createProgress: targetProgress,
+    leadUpdateData,
+  };
 }
 
 export async function isButtonEchoDuplicate(params: {
