@@ -18,8 +18,10 @@ import { getPriorityBadgeStyle } from "@/lib/priority";
 import { getLeadStatusLabel } from "@/lib/lead-status";
 import { Separator } from "@/components/ui/separator";
 import type { SerializedActivity, SerializedLeadDetail, SerializedPlan } from "./_components/types";
+import { ENQUIRY_PROGRESS_LABELS, type EnquiryProgressType } from "@/types/crm";
 import { LeadGoalAndSessionsCard } from "./_components/LeadGoalAndSessionsCard";
 import { LeadTrialsCard } from "./_components/LeadTrialsCard";
+import { LeadFollowUpCard } from "./_components/LeadFollowUpCard";
 import { LeadActivityTimeline } from "./_components/LeadActivityTimeline";
 import { LeadDetailModals } from "./_components/LeadDetailModals";
 
@@ -237,6 +239,15 @@ export function LeadDetailClient({
 
             <Badge
               variant="outline"
+              className="text-xs font-mono px-2 py-0.5 border-zinc-200 bg-zinc-50 text-zinc-700"
+            >
+              Progress:{" "}
+              {ENQUIRY_PROGRESS_LABELS[lead.enquiryProgress as EnquiryProgressType] ||
+                lead.enquiryProgress}
+            </Badge>
+
+            <Badge
+              variant="outline"
               className={`text-xs font-mono px-2 py-0.5 ${
                 lead.effectivePriority === "HIGH"
                   ? "bg-[#FBE8E8] text-[#A64D4D] border-[#FBE8E8]"
@@ -433,6 +444,8 @@ export function LeadDetailClient({
         />
 
         <LeadTrialsCard trialRequests={lead.trialRequests} />
+
+        <LeadFollowUpCard lead={lead} />
       </div>
 
       <LeadActivityTimeline activities={lead.activities} />

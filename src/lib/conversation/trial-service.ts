@@ -66,18 +66,8 @@ export function resolveTrialAppointmentDate(slotOrDate?: string): Date {
  * Records the TRIAL_REQUESTED activity event.
  * Staff confirmation remains required.
  */
-export async function createTrialRequest(
-  params: BookTrialParams
-): Promise<BookTrialResult> {
-  const {
-    gymId,
-    customerId,
-    leadId,
-    sessionId,
-    slotOrDate,
-    notes,
-    txOrPrisma = prisma,
-  } = params;
+export async function createTrialRequest(params: BookTrialParams): Promise<BookTrialResult> {
+  const { gymId, customerId, leadId, sessionId, slotOrDate, notes, txOrPrisma = prisma } = params;
 
   // 1. Idempotency: Check if an active PENDING trial already exists for this customer at this gym
   const existingPending = await txOrPrisma.trialRequest.findFirst({
@@ -99,10 +89,7 @@ export async function createTrialRequest(
 
   const requestedFor = resolveTrialAppointmentDate(slotOrDate);
   const cleanNotes =
-    notes?.trim() ||
-    (slotOrDate
-      ? `Preferred slot: ${slotOrDate}`
-      : "Booked via WhatsApp Chatbot");
+    notes?.trim() || (slotOrDate ? `Preferred slot: ${slotOrDate}` : "Booked via WhatsApp Chatbot");
 
   // 2. Create TrialRequest with status PENDING
   const trial = await txOrPrisma.trialRequest.create({
@@ -123,13 +110,41 @@ export async function createTrialRequest(
   });
 
   if (currentLead && currentLead.status !== "CONVERTED") {
+    const isReopeningLost = currentLead.status === "LOST";
     await txOrPrisma.lead.update({
       where: { id: leadId },
       data: {
         status: "TRIAL_BOOKED",
         calculatedPriority: "HIGH",
+        enquiryProgress: "TRIAL_REQUESTED",
+        ...(isReopeningLost ? { closedAt: null } : {}),
       },
     });
+
+    if (sessionId) {
+      await txOrPrisma.enquirySession.update({
+        where: { id: sessionId },
+        data: { progress: "TRIAL_REQUESTED" },
+      });
+    }
+
+    if (isReopeningLost) {
+      await txOrPrisma.activityEvent.create({
+        data: {
+          gymId,
+          customerId,
+          leadId,
+          sessionId: sessionId || null,
+          type: "LEAD_REOPENED",
+          description: "Lead reopened due to valid free trial booking (previously Lost)",
+          metadata: {
+            previousStatus: "LOST",
+            newStatus: "TRIAL_BOOKED",
+            source: "WHATSAPP_CHATBOT",
+          },
+        },
+      });
+    }
   }
 
   // 4. Record ActivityEvent

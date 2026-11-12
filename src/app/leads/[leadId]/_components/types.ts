@@ -17,12 +17,30 @@ export interface SerializedActivity {
   createdAt: string;
 }
 
+export interface SerializedFollowUp {
+  id: string;
+  status: string;
+  scheduledAt: string | null;
+  notes: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  isAutomatic: boolean;
+  createdById: string | null;
+  completedById: string | null;
+}
+
 export interface SerializedLeadDetail {
   id: string;
   status: LeadStatus;
   calculatedPriority: Priority;
   priorityOverride: Priority | null;
   effectivePriority: Priority;
+  enquiryProgress: string;
+  enquiryProgressOverride: string | null;
+  followUpRequired: boolean;
+  followUpStatus: string | null;
+  followUpScheduledAt: string | null;
+  followUpNotes: string | null;
   convertedAt: string | null;
   conversionNotes: string | null;
   convertedPlan: SerializedPlan | null;
@@ -57,5 +75,6 @@ export interface SerializedLeadDetail {
     notes: string | null;
   }>;
   activities: SerializedActivity[];
+  followUps: SerializedFollowUp[];
   fitnessGoal: string;
 }

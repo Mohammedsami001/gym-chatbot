@@ -76,6 +76,10 @@ async function cleanupTestData() {
       where: { customerId: customer.id },
     });
 
+    await prisma.followUp.deleteMany({
+      where: { customerId: customer.id },
+    });
+
     await prisma.lead.deleteMany({
       where: { customerId: customer.id },
     });
@@ -85,10 +89,18 @@ async function cleanupTestData() {
     });
   }
 
+  await prisma.webhookEvent.deleteMany({
+    where: { phoneE164: { in: ALL_TEST_PHONES } },
+  });
+
   console.log("Cleanup complete.\n");
 }
 
-function makeRequest(body: Record<string, unknown>, secret: string = TEST_SECRET, gymSlug: string = "fitnessclub-test-gym") {
+function makeRequest(
+  body: Record<string, unknown>,
+  secret: string = TEST_SECRET,
+  gymSlug: string = "fitnessclub-test-gym"
+) {
   const url = `http://localhost:3000/api/webhook/botsailor?secret=${encodeURIComponent(secret)}&gym=${encodeURIComponent(gymSlug)}`;
   return new NextRequest(url, {
     method: "POST",
@@ -165,10 +177,19 @@ async function runTestSuite() {
       where: { gymId: testGym.id, customerId: customer.id },
       orderBy: { createdAt: "desc" },
     });
-    assert.equal(activity?.type, "BOTSAILOR_LEAD_CREATED", "Activity event should be BOTSAILOR_LEAD_CREATED");
-    assert.equal((activity?.metadata as { eventType?: string } | null)?.eventType, "INCOMING_MESSAGE");
+    assert.equal(
+      activity?.type,
+      "BOTSAILOR_LEAD_CREATED",
+      "Activity event should be BOTSAILOR_LEAD_CREATED"
+    );
+    assert.equal(
+      (activity?.metadata as { eventType?: string } | null)?.eventType,
+      "INCOMING_MESSAGE"
+    );
 
-    console.log("  ✓ Test 1 passed: New customer created, Lead status NEW, 0 answers in AnswerHistory.");
+    console.log(
+      "  ✓ Test 1 passed: New customer created, Lead status NEW, 0 answers in AnswerHistory."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -226,7 +247,11 @@ async function runTestSuite() {
     const answersCount = await prisma.answerHistory.count({
       where: { sessionId: session.id },
     });
-    assert.equal(answersCount, 0, "AnswerHistory must NOT contain cached custom_fields for incoming greeting!");
+    assert.equal(
+      answersCount,
+      0,
+      "AnswerHistory must NOT contain cached custom_fields for incoming greeting!"
+    );
 
     // Check imported profile in ActivityEvent metadata
     const activity = await prisma.activityEvent.findFirst({
@@ -248,9 +273,15 @@ async function runTestSuite() {
     const leadInDashboard = dashboardLeads.find((l) => l.customer.phoneE164 === PHONE_2);
     assert(leadInDashboard, "Lead must appear on dashboard");
     const dashboardAnswersCount = leadInDashboard.enquirySessions[0]?.answers?.length || 0;
-    assert.equal(dashboardAnswersCount, 0, "Dashboard must show 0 questionnaire answers for casual 'Hi'");
+    assert.equal(
+      dashboardAnswersCount,
+      0,
+      "Dashboard must show 0 questionnaire answers for casual 'Hi'"
+    );
 
-    console.log("  ✓ Test 2 passed: Initial demographic fields safely set on Contact, 0 answers in AnswerHistory, importedProfile stored in metadata, dashboard shows 0 questionnaire answers.");
+    console.log(
+      "  ✓ Test 2 passed: Initial demographic fields safely set on Contact, 0 answers in AnswerHistory, importedProfile stored in metadata, dashboard shows 0 questionnaire answers."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -295,22 +326,38 @@ async function runTestSuite() {
       include: { lead: { include: { enquirySessions: true } } },
     });
     assert.equal(custAfter?.lead?.id, initialLeadId, "Lead must be reused, not duplicated");
-    assert.equal(custAfter?.lead?.enquirySessions[0]?.id, initialSessionId, "Session must be reused");
-    assert.equal(custAfter?.lead?.enquirySessions[0]?.status, "ACTIVE", "Session must remain ACTIVE");
+    assert.equal(
+      custAfter?.lead?.enquirySessions[0]?.id,
+      initialSessionId,
+      "Session must be reused"
+    );
+    assert.equal(
+      custAfter?.lead?.enquirySessions[0]?.status,
+      "ACTIVE",
+      "Session must remain ACTIVE"
+    );
 
     // AnswerHistory must still have 0 records
     const answersCount = await prisma.answerHistory.count({
       where: { sessionId: initialSessionId },
     });
-    assert.equal(answersCount, 0, "No AnswerHistory records should be added for cached fields on casual message");
+    assert.equal(
+      answersCount,
+      0,
+      "No AnswerHistory records should be added for cached fields on casual message"
+    );
 
-    console.log("  ✓ Test 3 passed: Existing customer and session reused, 0 answers added to AnswerHistory.");
+    console.log(
+      "  ✓ Test 3 passed: Existing customer and session reused, 0 answers added to AnswerHistory."
+    );
   }
 
   // -------------------------------------------------------------------------
   // TEST 4: Existing staff-updated customer information is not overwritten
   // -------------------------------------------------------------------------
-  console.log("\nTest 4: Existing staff-updated customer information is NOT overwritten by cached BotSailor attributes...");
+  console.log(
+    "\nTest 4: Existing staff-updated customer information is NOT overwritten by cached BotSailor attributes..."
+  );
   {
     // 1. Create customer first
     const req1 = makeRequest({
@@ -351,11 +398,21 @@ async function runTestSuite() {
     const customerAfter = await prisma.customer.findUnique({
       where: { id: customer.id },
     });
-    assert.equal(customerAfter?.name, "Staff Set Name", "GymFlow staff-entered name must NOT be overwritten by cached BotSailor data!");
+    assert.equal(
+      customerAfter?.name,
+      "Staff Set Name",
+      "GymFlow staff-entered name must NOT be overwritten by cached BotSailor data!"
+    );
     assert.equal(customerAfter?.age, 42, "GymFlow staff-entered age must NOT be overwritten!");
-    assert.equal(customerAfter?.gender, "MALE", "GymFlow staff-entered gender must NOT be overwritten!");
+    assert.equal(
+      customerAfter?.gender,
+      "MALE",
+      "GymFlow staff-entered gender must NOT be overwritten!"
+    );
 
-    console.log("  ✓ Test 4 passed: Staff-entered customer information strictly preserved against stale BotSailor attributes.");
+    console.log(
+      "  ✓ Test 4 passed: Staff-entered customer information strictly preserved against stale BotSailor attributes."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -376,7 +433,9 @@ async function runTestSuite() {
       where: { sessionId: { in: allSessions.map((s) => s.id) } },
     });
     assert.equal(count, 0, "Total AnswerHistory count across all greeting interactions must be 0!");
-    console.log("  ✓ Test 5 passed: Exactly 0 AnswerHistory records created across all greeting tests.");
+    console.log(
+      "  ✓ Test 5 passed: Exactly 0 AnswerHistory records created across all greeting tests."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -425,7 +484,11 @@ async function runTestSuite() {
     const res2 = await POST(req2);
     assert.equal(res2.status, 200);
     const json2 = await res2.json();
-    assert.equal(json2.eventType, "CUSTOMER_DETAILS_SUBMISSION", "Should be classified as CUSTOMER_DETAILS_SUBMISSION");
+    assert.equal(
+      json2.eventType,
+      "CUSTOMER_DETAILS_SUBMISSION",
+      "Should be classified as CUSTOMER_DETAILS_SUBMISSION"
+    );
     assert(json2.answersCount > 0, "Substantive answers must be recorded");
 
     const customer = await prisma.customer.findUnique({
@@ -443,7 +506,11 @@ async function runTestSuite() {
 
     const session = customer?.lead?.enquirySessions[0];
     assert(session, "Session must exist");
-    assert.equal(session.status, "COMPLETED", "Session must be marked COMPLETED for explicit flow_completed action");
+    assert.equal(
+      session.status,
+      "COMPLETED",
+      "Session must be marked COMPLETED for explicit flow_completed action"
+    );
     assert(session.completedAt !== null, "Session completedAt must be set");
 
     // AnswerHistory MUST contain the answers
@@ -460,11 +527,14 @@ async function runTestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.ok(
-      activity?.type === "BOTSAILOR_QUESTIONNAIRE_COMPLETED" || activity?.type === "BOTSAILOR_LEAD_UPDATED",
+      activity?.type === "BOTSAILOR_QUESTIONNAIRE_COMPLETED" ||
+        activity?.type === "BOTSAILOR_LEAD_UPDATED",
       `Expected questionnaire completion or lead updated, got ${activity?.type}`
     );
 
-    console.log(`  ✓ Test 7 passed: Genuine submission recorded ${answers.length} answers, session marked COMPLETED.`);
+    console.log(
+      `  ✓ Test 7 passed: Genuine submission recorded ${answers.length} answers, session marked COMPLETED.`
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -498,7 +568,9 @@ async function runTestSuite() {
     assert(session.questionnaireVersionId, "Session must have questionnaireVersion attached");
     assert.equal(session.completedAt, null, "completedAt must be null");
 
-    console.log("  ✓ Test 8 passed: Incoming message created ACTIVE session with attached questionnaireVersion.");
+    console.log(
+      "  ✓ Test 8 passed: Incoming message created ACTIVE session with attached questionnaireVersion."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -567,20 +639,21 @@ async function runTestSuite() {
     assert.equal(resInvalidPhone.status, 400, "Invalid phone should return HTTP 400");
 
     // Unauthorized (wrong secret)
-    const reqUnauthorized = makeRequest(
-      { phone: "+919876509999", message: "Hi" },
-      "wrong_secret"
-    );
+    const reqUnauthorized = makeRequest({ phone: "+919876509999", message: "Hi" }, "wrong_secret");
     const resUnauthorized = await POST(reqUnauthorized);
     assert.equal(resUnauthorized.status, 401, "Wrong secret must return HTTP 401");
 
-    console.log("  ✓ Test 10 passed: Invalid phones skipped/rejected and unauthorized requests return 401.");
+    console.log(
+      "  ✓ Test 10 passed: Invalid phones skipped/rejected and unauthorized requests return 401."
+    );
   }
 
   // -------------------------------------------------------------------------
   // TEST 11 (Devin Issue 1): Cached profiles on text-less event do not become questionnaire answers
   // -------------------------------------------------------------------------
-  console.log("\nTest 11 (Devin Issue 1): Text-less event carrying cached custom_fields does NOT create answers...");
+  console.log(
+    "\nTest 11 (Devin Issue 1): Text-less event carrying cached custom_fields does NOT create answers..."
+  );
   {
     // Create customer first with staff-set age 42
     await POST(makeRequest({ phone: PHONE_D1, message: "Hi" }));
@@ -602,23 +675,39 @@ async function runTestSuite() {
     const resTextless = await POST(reqTextless);
     assert.equal(resTextless.status, 200);
     const jsonTextless = await resTextless.json();
-    assert.equal(jsonTextless.eventType, "UNKNOWN", "Text-less cached profile should be classified UNKNOWN, not SUBMISSION");
+    assert.equal(
+      jsonTextless.eventType,
+      "UNKNOWN",
+      "Text-less cached profile should be classified UNKNOWN, not SUBMISSION"
+    );
 
     // Verify age was NOT overwritten to 21
     const custAfter = await prisma.customer.findUnique({
       where: { id: cust.id },
       include: { enquirySessions: { include: { answers: true } } },
     });
-    assert.equal(custAfter?.age, 42, "Staff-set age 42 must NOT be overwritten by cached custom_fields on text-less event");
-    assert.equal(custAfter?.enquirySessions[0]?.answers.length, 0, "No answers should be written to AnswerHistory");
+    assert.equal(
+      custAfter?.age,
+      42,
+      "Staff-set age 42 must NOT be overwritten by cached custom_fields on text-less event"
+    );
+    assert.equal(
+      custAfter?.enquirySessions[0]?.answers.length,
+      0,
+      "No answers should be written to AnswerHistory"
+    );
 
-    console.log("  ✓ Test 11 passed: Text-less event with cached profile safely classified as UNKNOWN without overwriting customer or creating answers.");
+    console.log(
+      "  ✓ Test 11 passed: Text-less event with cached profile safely classified as UNKNOWN without overwriting customer or creating answers."
+    );
   }
 
   // -------------------------------------------------------------------------
   // TEST 12 (Devin Issue 2): Form submissions do not import stale profile answers
   // -------------------------------------------------------------------------
-  console.log("\nTest 12 (Devin Issue 2): Form submission with cached custom_fields does NOT import stale profile fields...");
+  console.log(
+    "\nTest 12 (Devin Issue 2): Form submission with cached custom_fields does NOT import stale profile fields..."
+  );
   {
     // Customer submits only experience_level, but BotSailor attaches cached custom_fields (fitness_goal: Strength, age: 20)
     const reqSubmission = makeRequest({
@@ -631,7 +720,11 @@ async function runTestSuite() {
     assert.equal(resSubmission.status, 200);
     const jsonSubmission = await resSubmission.json();
     assert.equal(jsonSubmission.eventType, "CUSTOMER_DETAILS_SUBMISSION");
-    assert.equal(jsonSubmission.answersCount, 1, "Only the 1 submitted answer (experience_level) should be recorded");
+    assert.equal(
+      jsonSubmission.answersCount,
+      1,
+      "Only the 1 submitted answer (experience_level) should be recorded"
+    );
 
     const cust = await prisma.customer.findUnique({
       where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_D2 } },
@@ -649,15 +742,23 @@ async function runTestSuite() {
 
     // Verify fitness_goal from custom_fields was NOT written as an answer
     const hasGoalAnswer = storedAnswers.some((a) => a.questionKey === "fitness_goal");
-    assert.equal(hasGoalAnswer, false, "Stale fitness_goal from custom_fields must NOT be saved into AnswerHistory");
+    assert.equal(
+      hasGoalAnswer,
+      false,
+      "Stale fitness_goal from custom_fields must NOT be saved into AnswerHistory"
+    );
 
-    console.log("  ✓ Test 12 passed: Form submission saves only dedicated answers without polluting AnswerHistory with cached profile fields.");
+    console.log(
+      "  ✓ Test 12 passed: Form submission saves only dedicated answers without polluting AnswerHistory with cached profile fields."
+    );
   }
 
   // -------------------------------------------------------------------------
   // TEST 13 (Devin Issue 3): Button markers do not discard submitted answers
   // -------------------------------------------------------------------------
-  console.log("\nTest 13 (Devin Issue 3): Button payload alongside flow_completed does NOT discard submitted answers...");
+  console.log(
+    "\nTest 13 (Devin Issue 3): Button payload alongside flow_completed does NOT discard submitted answers..."
+  );
   {
     const reqButtonWithSubmission = makeRequest({
       phone: PHONE_D3,
@@ -668,7 +769,11 @@ async function runTestSuite() {
     const res = await POST(reqButtonWithSubmission);
     assert.equal(res.status, 200);
     const json = await res.json();
-    assert.equal(json.eventType, "CUSTOMER_DETAILS_SUBMISSION", "Explicit flow_completed must take precedence over button_payload");
+    assert.equal(
+      json.eventType,
+      "CUSTOMER_DETAILS_SUBMISSION",
+      "Explicit flow_completed must take precedence over button_payload"
+    );
 
     const cust = await prisma.customer.findUnique({
       where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_D3 } },
@@ -682,13 +787,17 @@ async function runTestSuite() {
     const goalAnswer = session.answers.find((a) => a.questionKey === "fitness_goal");
     assert.equal(goalAnswer?.value, "Hypertrophy", "Goal answer must be saved in AnswerHistory");
 
-    console.log("  ✓ Test 13 passed: Submission with button payload correctly processed as CUSTOMER_DETAILS_SUBMISSION and completed.");
+    console.log(
+      "  ✓ Test 13 passed: Submission with button payload correctly processed as CUSTOMER_DETAILS_SUBMISSION and completed."
+    );
   }
 
   // -------------------------------------------------------------------------
   // TEST 14 (Devin Issue 4): Follow-up messages do NOT hide completed questionnaire answers
   // -------------------------------------------------------------------------
-  console.log("\nTest 14 (Devin Issue 4): Follow-up messages do NOT hide completed questionnaire answers on dashboard...");
+  console.log(
+    "\nTest 14 (Devin Issue 4): Follow-up messages do NOT hide completed questionnaire answers on dashboard..."
+  );
   {
     // Step 1: Customer completes questionnaire
     const req1 = makeRequest({
@@ -703,8 +812,14 @@ async function runTestSuite() {
     const dashboardBefore = await listLeadsForGym(testGym.id);
     const leadBefore = dashboardBefore.find((l) => l.customer.phoneE164 === PHONE_D4);
     assert(leadBefore);
-    const goalBefore = leadBefore.enquirySessions[0]?.answers.find((a) => a.questionKey === "fitness_goal")?.value;
-    assert.equal(goalBefore, "Hypertrophy", "Dashboard must show goal Hypertrophy before follow-up");
+    const goalBefore = leadBefore.enquirySessions[0]?.answers.find(
+      (a) => a.questionKey === "fitness_goal"
+    )?.value;
+    assert.equal(
+      goalBefore,
+      "Hypertrophy",
+      "Dashboard must show goal Hypertrophy before follow-up"
+    );
 
     // Step 2: Customer sends routine follow-up message ("Thanks!")
     const reqFollowUp = makeRequest({
@@ -718,16 +833,26 @@ async function runTestSuite() {
     const dashboardAfter = await listLeadsForGym(testGym.id);
     const leadAfter = dashboardAfter.find((l) => l.customer.phoneE164 === PHONE_D4);
     assert(leadAfter);
-    const goalAfter = leadAfter.enquirySessions[0]?.answers.find((a) => a.questionKey === "fitness_goal")?.value;
-    assert.equal(goalAfter, "Hypertrophy", "Dashboard must STILL show goal Hypertrophy after routine follow-up message!");
+    const goalAfter = leadAfter.enquirySessions[0]?.answers.find(
+      (a) => a.questionKey === "fitness_goal"
+    )?.value;
+    assert.equal(
+      goalAfter,
+      "Hypertrophy",
+      "Dashboard must STILL show goal Hypertrophy after routine follow-up message!"
+    );
 
-    console.log("  ✓ Test 14 passed: Follow-up message reuses completed session; completed answers remain visible on dashboard.");
+    console.log(
+      "  ✓ Test 14 passed: Follow-up message reuses completed session; completed answers remain visible on dashboard."
+    );
   }
 
   // -------------------------------------------------------------------------
   // TEST 15 (Devin Issue 5): Nested profile values capped safely to prevent storage bypass
   // -------------------------------------------------------------------------
-  console.log("\nTest 15 (Devin Issue 5): Nested profile values in custom_fields are safely capped...");
+  console.log(
+    "\nTest 15 (Devin Issue 5): Nested profile values in custom_fields are safely capped..."
+  );
   {
     const reqNested = makeRequest({
       phone: PHONE_D5,
@@ -757,9 +882,14 @@ async function runTestSuite() {
     assert(meta?.importedProfile);
     const hugeNestedVal = meta.importedProfile.huge_nested_obj;
     assert(typeof hugeNestedVal === "string");
-    assert(hugeNestedVal.length <= 1000, `Nested value length (${hugeNestedVal.length}) must be capped at 1000 characters`);
+    assert(
+      hugeNestedVal.length <= 1000,
+      `Nested value length (${hugeNestedVal.length}) must be capped at 1000 characters`
+    );
 
-    console.log("  ✓ Test 15 passed: Nested profile values stringified and capped to <= 1000 characters.");
+    console.log(
+      "  ✓ Test 15 passed: Nested profile values stringified and capped to <= 1000 characters."
+    );
   }
 
   // Cleanup after tests

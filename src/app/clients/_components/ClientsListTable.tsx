@@ -15,6 +15,7 @@ import { getPriorityBadgeStyle } from "@/lib/priority";
 import {
   CLIENT_STATUS_LABELS,
   CLIENT_TRIAL_STATUS_LABELS,
+  ENQUIRY_PROGRESS_LABELS,
   formatClientGender,
   getClientInitials,
   type SerializedClient,
@@ -136,22 +137,34 @@ export function ClientsListTable({
                   </TableCell>
 
                   <TableCell className="py-3">
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] font-medium py-0.5 px-2 ${
-                        client.status === "CONVERTED"
-                          ? "bg-zinc-950 text-white border-zinc-950"
-                          : client.status === "TRIAL_BOOKED"
-                            ? "bg-zinc-100 text-zinc-900 border-zinc-300"
-                            : client.status === "INTERESTED"
-                              ? "bg-zinc-100 text-zinc-800 border-zinc-200"
-                              : client.status === "LOST"
-                                ? "bg-zinc-100 text-zinc-400 border-zinc-200 line-through"
-                                : "bg-white text-zinc-700 border-zinc-200"
-                      }`}
-                    >
-                      {CLIENT_STATUS_LABELS[client.status]}
-                    </Badge>
+                    <div className="flex flex-col gap-1 items-start">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] font-medium py-0.5 px-2 ${
+                            client.status === "CONVERTED"
+                              ? "bg-zinc-950 text-white border-zinc-950"
+                              : client.status === "TRIAL_BOOKED"
+                                ? "bg-zinc-100 text-zinc-900 border-zinc-300"
+                                : client.status === "INTERESTED"
+                                  ? "bg-zinc-100 text-zinc-800 border-zinc-200"
+                                  : client.status === "LOST"
+                                    ? "bg-zinc-100 text-zinc-400 border-zinc-200 line-through"
+                                    : "bg-white text-zinc-700 border-zinc-200"
+                          }`}
+                        >
+                          {CLIENT_STATUS_LABELS[client.status]}
+                        </Badge>
+                        {client.followUpRequired && (
+                          <span className="inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 border border-amber-200">
+                            Follow-up
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-zinc-400 font-mono">
+                        {ENQUIRY_PROGRESS_LABELS[client.enquiryProgress] || client.enquiryProgress}
+                      </span>
+                    </div>
                   </TableCell>
 
                   <TableCell className="py-3">

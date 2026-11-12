@@ -13,10 +13,7 @@ const TEST_CRON_SECRET = "pr4_cron_test_secret_2026";
 const TEST_WHATSAPP_APP_SECRET = "pr4_whatsapp_app_secret_2026";
 
 process.env.BOTSAILOR_WEBHOOK_SECRET_PR4_SESSION_LIFECYCLE_TEST_GYM = TEST_BOTSAILOR_SECRET;
-process.env.BOTSAILOR_AUTHORIZED_GYMS = [
-  process.env.BOTSAILOR_AUTHORIZED_GYMS || "",
-  TEST_GYM_SLUG,
-]
+process.env.BOTSAILOR_AUTHORIZED_GYMS = [process.env.BOTSAILOR_AUTHORIZED_GYMS || "", TEST_GYM_SLUG]
   .filter(Boolean)
   .join(",");
 process.env.CRON_SECRET ||= TEST_CRON_SECRET;
@@ -110,7 +107,10 @@ function signMetaPayload(rawBody: string): string {
 async function cleanupTestGym(gymId: string | null) {
   validateSyntheticTestPhones(ALL_TEST_PHONES);
   if (!gymId) {
-    const found = await prisma.gym.findUnique({ where: { slug: TEST_GYM_SLUG }, select: { id: true } });
+    const found = await prisma.gym.findUnique({
+      where: { slug: TEST_GYM_SLUG },
+      select: { id: true },
+    });
     gymId = found?.id ?? null;
   }
   if (!gymId) return;
@@ -120,6 +120,8 @@ async function cleanupTestGym(gymId: string | null) {
   await prisma.outboundWhatsAppMessage.deleteMany({ where: { gymId } });
   await prisma.inboundWhatsAppMessage.deleteMany({ where: { gymId } });
   await prisma.enquirySession.deleteMany({ where: { gymId } });
+  await prisma.followUp.deleteMany({ where: { gymId } });
+  await prisma.webhookEvent.deleteMany({ where: { gymId } });
   await prisma.lead.deleteMany({ where: { gymId } });
   await prisma.customer.deleteMany({ where: { gymId } });
   await prisma.whatsAppIntegration.deleteMany({ where: { gymId } });
@@ -179,7 +181,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 1: New customer sends "Hi" -> Customer + Lead + ACTIVE session
     // -----------------------------------------------------------------------
-    console.log("1. Scenario 1: First customer greeting creates Customer, Lead & ACTIVE session...");
+    console.log(
+      "1. Scenario 1: First customer greeting creates Customer, Lead & ACTIVE session..."
+    );
     const res1Bs = await botsailorPost(
       makeBotSailorReq({ phone: P_SC1_BS, message: "Hi", event_id: "evt_sc1_1" })
     );
@@ -264,7 +268,9 @@ async function main() {
     const cronRes3 = await cronAbandonGet(makeCronReq(cronSecret));
     assert.equal(cronRes3.status, 200);
 
-    const sc3SessAfter = await prisma.enquirySession.findUniqueOrThrow({ where: { id: sc3Sess.id } });
+    const sc3SessAfter = await prisma.enquirySession.findUniqueOrThrow({
+      where: { id: sc3Sess.id },
+    });
     assert.equal(sc3SessAfter.status, "ACTIVE", "Session < 24h must remain ACTIVE");
     assert.equal(sc3SessAfter.abandonedAt, null);
     console.log("  ✓ Scenario 3 passed.");
@@ -272,7 +278,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 4: Inactive >= 24h -> ABANDONED cleanly, preserving Lead/History
     // -----------------------------------------------------------------------
-    console.log("4. Scenario 4: Inactive >= 24h transitions to ABANDONED without mutating Lead or answers...");
+    console.log(
+      "4. Scenario 4: Inactive >= 24h transitions to ABANDONED without mutating Lead or answers..."
+    );
     await botsailorPost(makeBotSailorReq({ phone: P_SC4_5_6, message: "Hi" }));
     await botsailorPost(makeBotSailorReq({ phone: P_SC4_5_6, message: "Weight Loss" }));
     await botsailorPost(makeBotSailorReq({ phone: P_SC4_5_6, message: "26" }));
@@ -318,7 +326,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 5 & 6: Returning customer after ABANDONED (BotSailor + Meta) & fresh answers
     // -----------------------------------------------------------------------
-    console.log("5 & 6. Returning customer starts new ACTIVE session, reuses Customer/Lead, isolates answers...");
+    console.log(
+      "5 & 6. Returning customer starts new ACTIVE session, reuses Customer/Lead, isolates answers..."
+    );
     const res5 = await botsailorPost(
       makeBotSailorReq({
         phone: P_SC4_5_6,
@@ -331,7 +341,11 @@ async function main() {
     assert.equal(json5.sessionStatus, "ACTIVE");
     assert.equal(json5.isNewSession, true);
     assert.equal(json5.restartedAfterAbandonment, true);
-    assert.equal(json5.answersCount, 0, "Stale subscriber.custom_fields must NOT write answers to new session");
+    assert.equal(
+      json5.answersCount,
+      0,
+      "Stale subscriber.custom_fields must NOT write answers to new session"
+    );
 
     await botsailorPost(makeBotSailorReq({ phone: P_SC4_5_6, message: "Cardio" }));
     await botsailorPost(makeBotSailorReq({ phone: P_SC4_5_6, message: "29" }));
@@ -378,7 +392,11 @@ async function main() {
     });
     assert.notEqual(metaReturn.sessionId, metaStart.sessionId);
     assert.equal(metaReturn.sessionStatus, "ACTIVE");
-    assert.equal(metaReturn.currentQuestionKey, "customer_name", "Meta engine restarts welcome + Q1");
+    assert.equal(
+      metaReturn.currentQuestionKey,
+      "customer_name",
+      "Meta engine restarts welcome + Q1"
+    );
     const oldMetaSession = await prisma.enquirySession.findUniqueOrThrow({
       where: { id: metaStart.sessionId },
       include: { answers: true },
@@ -390,7 +408,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 7, 8 & 9: Genuine completion vs casual button/greeting & conversion separation
     // -----------------------------------------------------------------------
-    console.log("7, 8 & 9. Completion boundary, casual interactions stay ACTIVE & Lead conversion decoupling...");
+    console.log(
+      "7, 8 & 9. Completion boundary, casual interactions stay ACTIVE & Lead conversion decoupling..."
+    );
     await botsailorPost(makeBotSailorReq({ phone: P_SC7_8_9, message: "Hi" }));
     const res8Btn = await botsailorPost(
       makeBotSailorReq({ phone: P_SC7_8_9, button_text: "View Plans", button_payload: "plans" })
@@ -443,7 +463,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 10, 11 & 12: Outgoing bot, receipts, UNKNOWN & webhook retries
     // -----------------------------------------------------------------------
-    console.log("10, 11 & 12. Outbound bot echoes, delivery/read receipts, UNKNOWN, and retries...");
+    console.log(
+      "10, 11 & 12. Outbound bot echoes, delivery/read receipts, UNKNOWN, and retries..."
+    );
     const frozenTime = new Date(Date.now() - 3 * 60 * 60 * 1000);
 
     // Outgoing bot on brand new phone -> zero session
@@ -458,7 +480,9 @@ async function main() {
     );
     assert.equal((await outBotNew.json()).status, "skipped");
     assert.equal(
-      await prisma.customer.findUnique({ where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: P_SC10_NEW } } }),
+      await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: P_SC10_NEW } },
+      }),
       null
     );
 
@@ -483,7 +507,9 @@ async function main() {
     );
     assert.equal((await dlrNew.json()).status, "skipped");
     assert.equal(
-      await prisma.customer.findUnique({ where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: P_SC11_NEW } } }),
+      await prisma.customer.findUnique({
+        where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: P_SC11_NEW } },
+      }),
       null
     );
 
@@ -568,7 +594,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 13: Dashboard reads & staff-only actions keep inactivity timer intact
     // -----------------------------------------------------------------------
-    console.log("13. Scenario 13: Dashboard visits & staff actions leave lastCustomerActivityAt intact...");
+    console.log(
+      "13. Scenario 13: Dashboard visits & staff actions leave lastCustomerActivityAt intact..."
+    );
     const sc13Res = await botsailorPost(makeBotSailorReq({ phone: P_SC13, message: "Hi" }));
     const sc13Json = await sc13Res.json();
     const sc13Sess = await prisma.enquirySession.findUniqueOrThrow({
@@ -614,7 +642,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 15: Multi-session history (3 sessions) & dashboard goal reuse
     // -----------------------------------------------------------------------
-    console.log("15. Scenario 15: Multiple sessions per Customer/Lead preserved cleanly in dashboard reads...");
+    console.log(
+      "15. Scenario 15: Multiple sessions per Customer/Lead preserved cleanly in dashboard reads..."
+    );
     await botsailorPost(makeBotSailorReq({ phone: P_SC15, message: "Hi" }));
     await botsailorPost(makeBotSailorReq({ phone: P_SC15, message: "Body building" }));
     const sc15S1 = await prisma.enquirySession.findFirstOrThrow({
@@ -658,7 +688,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 16: Simultaneous incoming messages (BotSailor & Meta concurrency)
     // -----------------------------------------------------------------------
-    console.log("16. Scenario 16: Simultaneous incoming messages do not duplicate Customer, Lead or ACTIVE session...");
+    console.log(
+      "16. Scenario 16: Simultaneous incoming messages do not duplicate Customer, Lead or ACTIVE session..."
+    );
     const bsBurst = await Promise.all(
       [1, 2, 3, 4, 5].map((i) =>
         botsailorPost(makeBotSailorReq({ phone: P_SC16_BS, message: "Hi", event_id: `burst_${i}` }))
@@ -673,7 +705,11 @@ async function main() {
     });
     assert.equal(cust16Bs.length, 1);
     assert(cust16Bs[0].lead);
-    assert.equal(cust16Bs[0].enquirySessions.length, 1, "Partial unique index guarantees 1 ACTIVE session");
+    assert.equal(
+      cust16Bs[0].enquirySessions.length,
+      1,
+      "Partial unique index guarantees 1 ACTIVE session"
+    );
 
     const metaBurst = await Promise.all(
       [1, 2, 3, 4].map((i) =>
@@ -696,7 +732,9 @@ async function main() {
     // -----------------------------------------------------------------------
     // Scenario 17: Cron job vs concurrent returning customer message race
     // -----------------------------------------------------------------------
-    console.log("17. Scenario 17: Cron job vs concurrent returning customer webhook converge safely...");
+    console.log(
+      "17. Scenario 17: Cron job vs concurrent returning customer webhook converge safely..."
+    );
     const raceInit = await botsailorPost(makeBotSailorReq({ phone: P_SC17_RACE, message: "Hi" }));
     const raceS1Id = (await raceInit.json()).sessionId;
     await prisma.enquirySession.update({
@@ -719,7 +757,11 @@ async function main() {
     const raceAbandonCount = await prisma.activityEvent.count({
       where: { sessionId: raceS1Id, type: "ENQUIRY_SESSION_ABANDONED" },
     });
-    assert.equal(raceAbandonCount, 1, "Exact 1 ENQUIRY_SESSION_ABANDONED event under cron/webhook race");
+    assert.equal(
+      raceAbandonCount,
+      1,
+      "Exact 1 ENQUIRY_SESSION_ABANDONED event under cron/webhook race"
+    );
     console.log("  ✓ Scenario 17 passed.");
 
     console.log("\n=== ALL 17 PR4 SESSION LIFECYCLE SCENARIOS PASSED ===");
@@ -733,4 +775,3 @@ main().catch((err) => {
   console.error("[test-pr4-session-lifecycle] FAILED:", err);
   process.exit(1);
 });
-

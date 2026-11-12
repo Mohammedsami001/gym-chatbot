@@ -266,13 +266,14 @@ export async function ingestBotSailorSubmission(
         const customerName = customer.name;
         const isTrialBooking = Boolean(effectiveTrialBooking);
 
-        const { createStatus, createPriority, leadUpdateData } = computeLeadQualificationUpdates({
-          parsed,
-          answers,
-          isTrialBooking,
-          incomingSignals: incoming,
-          existingLead: customer.lead,
-        });
+        const { createStatus, createPriority, createProgress, leadUpdateData } =
+          computeLeadQualificationUpdates({
+            parsed,
+            answers,
+            isTrialBooking,
+            incomingSignals: incoming,
+            existingLead: customer.lead,
+          });
 
         const lead = await tx.lead.upsert({
           where: { customerId },
@@ -281,6 +282,7 @@ export async function ingestBotSailorSubmission(
             customerId,
             status: createStatus,
             calculatedPriority: createPriority,
+            enquiryProgress: createProgress,
           },
           update: leadUpdateData,
         });
@@ -298,6 +300,11 @@ export async function ingestBotSailorSubmission(
           now,
         });
         const session = sessionResult.session;
+
+        await tx.enquirySession.update({
+          where: { id: session.id },
+          data: { progress: createProgress },
+        });
 
         const completionRawEvent = (parsed.rawPayload?.event || parsed.rawPayload?.event_type || "")
           .toString()

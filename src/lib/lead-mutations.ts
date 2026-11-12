@@ -1,5 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import type { LeadStatus, Priority, Prisma } from "@/generated/prisma/client";
+import type { FollowUpSummaryDto } from "@/types";
+import {
+  completeFollowUpInTx,
+  createManualFollowUpInTx,
+  serializeFollowUp,
+  updateFollowUpInTx,
+} from "@/service/leads/followup-service";
 
 export interface MutationResult<T = unknown> {
   success: boolean;
@@ -93,16 +100,10 @@ export async function updateLeadStatusInDb({
       reason: lostReason?.trim() || null,
     };
     updateData.closedAt = new Date();
-  } else if (
-    (lead.status === "LOST" || lead.status === "CONVERTED") &&
-    status === "NEW"
-  ) {
+  } else if ((lead.status === "LOST" || lead.status === "CONVERTED") && status === "NEW") {
     // Reopening a closed lead
     eventType = "LEAD_REOPENED";
-    description = `Lead reopened (status changed from ${lead.status.replaceAll(
-      "_",
-      " "
-    )} to New)`;
+    description = `Lead reopened (status changed from ${lead.status.replaceAll("_", " ")} to New)`;
     metadata = {
       previousStatus: lead.status,
       newStatus: "NEW",
@@ -297,8 +298,7 @@ export async function recordLeadConversionInDb({
   if (!plan) {
     return {
       success: false,
-      error:
-        "Selected membership plan does not exist, is inactive, or belongs to another gym.",
+      error: "Selected membership plan does not exist, is inactive, or belongs to another gym.",
     };
   }
 
@@ -327,6 +327,8 @@ export async function recordLeadConversionInDb({
         convertedAt: parsedDate,
         conversionNotes: cleanNotes,
         closedAt: parsedDate,
+        followUpRequired: false,
+        followUpStatus: "COMPLETED",
       },
       include: {
         customer: true,
@@ -515,20 +517,21 @@ export async function deleteLeadAndCustomerInDb({
     // 2c. Remove any trial requests
     await tx.trialRequest.deleteMany({
       where: {
-        OR: [
-          { customerId },
-          { leadId: lead.id },
-        ],
+        OR: [{ customerId }, { leadId: lead.id }],
+      },
+    });
+
+    // 2c2. Remove any follow-ups
+    await tx.followUp.deleteMany({
+      where: {
+        OR: [{ customerId }, { leadId: lead.id }],
       },
     });
 
     // 2d. Remove enquiry sessions
     await tx.enquirySession.deleteMany({
       where: {
-        OR: [
-          { customerId },
-          { leadId: lead.id },
-        ],
+        OR: [{ customerId }, { leadId: lead.id }],
       },
     });
 
@@ -536,10 +539,7 @@ export async function deleteLeadAndCustomerInDb({
     await tx.activityEvent.deleteMany({
       where: {
         gymId,
-        OR: [
-          { customerId },
-          { leadId: lead.id },
-        ],
+        OR: [{ customerId }, { leadId: lead.id }],
       },
     });
 
@@ -589,5 +589,163 @@ export async function deleteLeadAndCustomerInDb({
   return {
     success: true,
     message: "Client deleted successfully.",
+  };
+}
+
+/**
+ * Creates or schedules a follow-up for a lead.
+ */
+export async function createFollowUpInDb({
+  gymId,
+  leadId,
+  scheduledAt,
+  notes,
+  staffAccountId,
+}: {
+  gymId: string;
+  leadId: string;
+  scheduledAt?: Date | string | null;
+  notes?: string | null;
+  staffAccountId?: string | null;
+}): Promise<MutationResult<FollowUpSummaryDto>> {
+  const lead = await prisma.lead.findFirst({
+    where: { id: leadId, gymId },
+    include: { customer: true },
+  });
+
+  if (!lead) {
+    return {
+      success: false,
+      error: "Lead not found in this gym workspace.",
+    };
+  }
+
+  const followUp = await prisma.$transaction(async (tx) => {
+    return createManualFollowUpInTx({
+      tx,
+      input: {
+        gymId,
+        leadId,
+        customerId: lead.customerId,
+        scheduledAt,
+        notes,
+        createdById: staffAccountId,
+        isAutomatic: false,
+      },
+    });
+  });
+
+  return {
+    success: true,
+    message: "Follow-up created successfully.",
+    data: serializeFollowUp(followUp),
+  };
+}
+
+/**
+ * Marks a lead's follow-up task completed.
+ */
+export async function completeFollowUpInDb({
+  gymId,
+  leadId,
+  followUpId,
+  notes,
+  staffAccountId,
+}: {
+  gymId: string;
+  leadId: string;
+  followUpId?: string | null;
+  notes?: string | null;
+  staffAccountId?: string | null;
+}): Promise<MutationResult<FollowUpSummaryDto | null>> {
+  const lead = await prisma.lead.findFirst({
+    where: { id: leadId, gymId },
+  });
+
+  if (!lead) {
+    return {
+      success: false,
+      error: "Lead not found in this gym workspace.",
+    };
+  }
+
+  const completed = await prisma.$transaction(async (tx) => {
+    return completeFollowUpInTx({
+      tx,
+      input: {
+        gymId,
+        leadId,
+        followUpId: followUpId || "",
+        completedById: staffAccountId,
+        notes,
+      },
+    });
+  });
+
+  if (!completed) {
+    return {
+      success: false,
+      error: "No pending follow-up found to complete.",
+    };
+  }
+
+  return {
+    success: true,
+    message: "Follow-up completed successfully.",
+    data: serializeFollowUp(completed),
+  };
+}
+
+/**
+ * Updates a follow-up's scheduled date or notes.
+ */
+export async function updateFollowUpInDb({
+  gymId,
+  leadId,
+  followUpId,
+  scheduledAt,
+  notes,
+}: {
+  gymId: string;
+  leadId: string;
+  followUpId: string;
+  scheduledAt?: Date | string | null;
+  notes?: string | null;
+}): Promise<MutationResult<FollowUpSummaryDto | null>> {
+  const lead = await prisma.lead.findFirst({
+    where: { id: leadId, gymId },
+  });
+
+  if (!lead) {
+    return {
+      success: false,
+      error: "Lead not found in this gym workspace.",
+    };
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    return updateFollowUpInTx({
+      tx,
+      input: {
+        gymId,
+        leadId,
+        followUpId,
+        scheduledAt,
+        notes,
+      },
+    });
+  });
+
+  if (!updated) {
+    return {
+      success: false,
+      error: "Follow-up not found in this gym workspace.",
+    };
+  }
+
+  return {
+    success: true,
+    message: "Follow-up updated successfully.",
+    data: serializeFollowUp(updated),
   };
 }

@@ -63,6 +63,11 @@ import {
 import { verifyCronBearerToken } from "../src/runtime/auth/cron";
 import { getPrismaClient } from "../src/lib/prisma";
 import { MAX_WEBHOOK_BODY_BYTES, readBoundedUtf8Body } from "../src/runtime/http/read-bounded-body";
+import {
+  advanceEnquiryProgress,
+  determineSessionProgress,
+} from "../src/service/leads/progress-resolver";
+import { evaluateAbandonmentFollowUpEligibility } from "../src/service/leads/followup-service";
 
 interface TestCase {
   name: string;
@@ -653,6 +658,147 @@ test("Webhook sanitizers redact secrets, Bearer headers, DB URLs, and customer p
   assert.equal(scrubbedPayload.secret, "[REDACTED]");
   assert.equal((scrubbedPayload.headers as Record<string, unknown>).access_token, "[REDACTED]");
   assert.equal(maskPhoneForDisplay("+919876508001"), "+91****8001");
+});
+
+test("EnquiryProgress resolver advances monotonically and prevents regressions", () => {
+  // Monotonic advancement forward
+  assert.equal(
+    advanceEnquiryProgress("GREETING_ONLY", "EXPLORING_MEMBERSHIP"),
+    "EXPLORING_MEMBERSHIP"
+  );
+  assert.equal(
+    advanceEnquiryProgress("EXPLORING_MEMBERSHIP", "DETAILS_PENDING"),
+    "DETAILS_PENDING"
+  );
+  assert.equal(advanceEnquiryProgress("DETAILS_PENDING", "DETAILS_SUBMITTED"), "DETAILS_SUBMITTED");
+  assert.equal(advanceEnquiryProgress("DETAILS_SUBMITTED", "TRIAL_REQUESTED"), "TRIAL_REQUESTED");
+  assert.equal(
+    advanceEnquiryProgress("TRIAL_REQUESTED", "TRIAL_PENDING_CONFIRMATION"),
+    "TRIAL_PENDING_CONFIRMATION"
+  );
+
+  // Monotonic preservation against regressions
+  assert.equal(advanceEnquiryProgress("DETAILS_SUBMITTED", "GREETING_ONLY"), "DETAILS_SUBMITTED");
+  assert.equal(
+    advanceEnquiryProgress("TRIAL_REQUESTED", "EXPLORING_MEMBERSHIP"),
+    "TRIAL_REQUESTED"
+  );
+  assert.equal(
+    advanceEnquiryProgress("TRIAL_PENDING_CONFIRMATION", "DETAILS_PENDING"),
+    "TRIAL_PENDING_CONFIRMATION"
+  );
+
+  // Initial null/undefined progress starts at incoming target
+  assert.equal(advanceEnquiryProgress(null, "GREETING_ONLY"), "GREETING_ONLY");
+  assert.equal(advanceEnquiryProgress(undefined, "DETAILS_PENDING"), "DETAILS_PENDING");
+});
+
+test("Session progress determination accurately reflects answers and trial state", () => {
+  assert.equal(
+    determineSessionProgress({
+      answers: [],
+      trialRequests: [],
+    }),
+    "GREETING_ONLY"
+  );
+
+  assert.equal(
+    determineSessionProgress({
+      answers: [{ questionKey: "goal" }],
+      trialRequests: [],
+    }),
+    "DETAILS_PENDING"
+  );
+
+  assert.equal(
+    determineSessionProgress({
+      status: "COMPLETED",
+      answers: [{ questionKey: "goal" }],
+      trialRequests: [],
+    }),
+    "DETAILS_SUBMITTED"
+  );
+
+  assert.equal(
+    determineSessionProgress({
+      answers: [{ questionKey: "goal" }, { questionKey: "age" }, { questionKey: "gender" }],
+      trialRequests: [],
+    }),
+    "DETAILS_SUBMITTED"
+  );
+
+  assert.equal(
+    determineSessionProgress({
+      answers: [],
+      trialRequests: [{ status: "CONFIRMED" }],
+    }),
+    "TRIAL_REQUESTED"
+  );
+
+  assert.equal(
+    determineSessionProgress({
+      answers: [],
+      trialRequests: [{ status: "PENDING" }],
+    }),
+    "TRIAL_PENDING_CONFIRMATION"
+  );
+});
+
+test("Follow-up eligibility correctly exempts converted, completed, and trial leads", () => {
+  // Eligible: Abandoned enquiry at GREETING_ONLY
+  assert.equal(
+    evaluateAbandonmentFollowUpEligibility({
+      leadStatus: "NEW",
+      progress: "GREETING_ONLY",
+      sessionStatus: "ABANDONED",
+      hasTrialRequest: false,
+    }),
+    true
+  );
+
+  // Eligible: Abandoned enquiry at DETAILS_PENDING
+  assert.equal(
+    evaluateAbandonmentFollowUpEligibility({
+      leadStatus: "INTERESTED",
+      progress: "DETAILS_PENDING",
+      sessionStatus: "ABANDONED",
+      hasTrialRequest: false,
+    }),
+    true
+  );
+
+  // Exempt: CONVERTED lead
+  assert.equal(
+    evaluateAbandonmentFollowUpEligibility({
+      leadStatus: "CONVERTED",
+      progress: "DETAILS_SUBMITTED",
+      sessionStatus: "ABANDONED",
+      hasTrialRequest: false,
+    }),
+    false
+  );
+
+  // Exempt: Valid trial requested / booked
+  assert.equal(
+    evaluateAbandonmentFollowUpEligibility({
+      leadStatus: "TRIAL_BOOKED",
+      progress: "TRIAL_REQUESTED",
+      sessionStatus: "ABANDONED",
+      hasTrialRequest: true,
+    }),
+    false
+  );
+
+  // Exempt: Completed questionnaire session
+  assert.equal(
+    evaluateAbandonmentFollowUpEligibility({
+      leadStatus: "INTERESTED",
+      progress: "DETAILS_SUBMITTED",
+      sessionStatus: "COMPLETED",
+      hasTrialRequest: false,
+    }),
+    false
+  );
 });
 
 async function main() {

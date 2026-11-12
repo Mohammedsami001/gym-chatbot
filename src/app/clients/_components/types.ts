@@ -5,6 +5,16 @@ export type PriorityType = "HIGH" | "MEDIUM" | "LOW";
 export type TrialStatusType =
   "PENDING" | "CONTACTED" | "CONFIRMED" | "RESCHEDULED" | "COMPLETED" | "DECLINED" | "NO_SHOW";
 
+export type EnquiryProgressType =
+  | "GREETING_ONLY"
+  | "EXPLORING_MEMBERSHIP"
+  | "DETAILS_PENDING"
+  | "DETAILS_SUBMITTED"
+  | "TRIAL_REQUESTED"
+  | "TRIAL_PENDING_CONFIRMATION";
+
+export type FollowUpStatusType = "PENDING" | "COMPLETED" | "CANCELLED";
+
 export interface SerializedAnswer {
   id: string;
   questionKey: string;
@@ -28,6 +38,11 @@ export interface SerializedClient {
   calculatedPriority: PriorityType;
   priorityOverride: PriorityType | null;
   effectivePriority: PriorityType;
+  enquiryProgress: EnquiryProgressType;
+  followUpRequired: boolean;
+  followUpStatus: FollowUpStatusType | null;
+  followUpScheduledAt: string | null;
+  followUpNotes: string | null;
   createdAt: string;
   formattedCreatedAt: string;
   updatedAt: string;
@@ -58,6 +73,15 @@ export const CLIENT_STATUS_LABELS: Record<LeadStatusType, string> = {
   TRIAL_BOOKED: "Trial Booked",
   CONVERTED: "Joined",
   LOST: "Lost",
+};
+
+export const ENQUIRY_PROGRESS_LABELS: Record<EnquiryProgressType, string> = {
+  GREETING_ONLY: "Greeting Only",
+  EXPLORING_MEMBERSHIP: "Exploring Membership",
+  DETAILS_PENDING: "Details Pending",
+  DETAILS_SUBMITTED: "Details Submitted",
+  TRIAL_REQUESTED: "Trial Requested",
+  TRIAL_PENDING_CONFIRMATION: "Trial Confirmation Pending",
 };
 
 export const CLIENT_TRIAL_STATUS_LABELS: Record<TrialStatusType, string> = {

@@ -9,7 +9,10 @@ process.env.BOTSAILOR_GYM_SLUG ||= "fitnessclub-test-gym";
 
 import { prisma } from "../src/lib/prisma";
 import { POST } from "../src/app/api/webhook/botsailor/route";
-import { extractBotSailorPhoneCandidate, extractDiagnosticKeys } from "../src/lib/botsailor/service";
+import {
+  extractBotSailorPhoneCandidate,
+  extractDiagnosticKeys,
+} from "../src/lib/botsailor/service";
 
 const TEST_SECRET = process.env.BOTSAILOR_WEBHOOK_SECRET || "botsailor_gymflow_secret_key_2026";
 const GYM_SLUG = "fitnessclub-test-gym";
@@ -66,6 +69,10 @@ async function cleanupTestData() {
       where: { customerId: customer.id },
     });
 
+    await prisma.followUp.deleteMany({
+      where: { customerId: customer.id },
+    });
+
     await prisma.lead.deleteMany({
       where: { customerId: customer.id },
     });
@@ -74,6 +81,10 @@ async function cleanupTestData() {
       where: { id: customer.id },
     });
   }
+
+  await prisma.webhookEvent.deleteMany({
+    where: { phoneE164: { in: TEST_PHONES } },
+  });
 
   // Also clean any unlinked failed activity events created during test runs
   await prisma.activityEvent.deleteMany({
@@ -302,7 +313,11 @@ async function runPR2_1TestSuite() {
       { subscriber_id: "sub_alpha_998877" },
       { subscriber_id: "sub_alpha_998877", subscriber: { id: "sub_internal_555" } }
     );
-    assert.equal(candidate, null, "Internal subscriber IDs must not be extracted as phone candidates");
+    assert.equal(
+      candidate,
+      null,
+      "Internal subscriber IDs must not be extracted as phone candidates"
+    );
 
     const req = makeRequest({
       subscriber_id: "sub_alpha_998877",
@@ -312,7 +327,9 @@ async function runPR2_1TestSuite() {
     assert.equal(res.status, 400, "Request with only internal subscriber ID must return HTTP 400");
     const json = await res.json();
     assert.ok(json.error.includes("Missing required field: phone number"));
-    console.log("  ✓ Test 10 passed: Internal subscriber IDs strictly ignored for phone extraction.");
+    console.log(
+      "  ✓ Test 10 passed: Internal subscriber IDs strictly ignored for phone extraction."
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -341,7 +358,10 @@ async function runPR2_1TestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_BUTTON_CLICKED");
-    assert.equal((activity?.metadata as { buttonPayload?: string } | null)?.buttonPayload, "view_plans");
+    assert.equal(
+      (activity?.metadata as { buttonPayload?: string } | null)?.buttonPayload,
+      "view_plans"
+    );
     console.log("  ✓ Test 11 passed: Button click ingested and logged cleanly with 0 answers.");
   }
 
@@ -379,7 +399,9 @@ async function runPR2_1TestSuite() {
     const session = customer.lead?.enquirySessions[0];
     assert.equal(session?.status, "COMPLETED");
     assert.ok(session?.answers.length >= 2);
-    console.log("  ✓ Test 12 passed: Questionnaire submission completed session and saved answers.");
+    console.log(
+      "  ✓ Test 12 passed: Questionnaire submission completed session and saved answers."
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -447,7 +469,9 @@ async function runPR2_1TestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_MESSAGE_RECEIVED");
-    console.log("  ✓ Test 14 passed: First-touch creates NEW lead, follow-up logs BOTSAILOR_MESSAGE_RECEIVED.");
+    console.log(
+      "  ✓ Test 14 passed: First-touch creates NEW lead, follow-up logs BOTSAILOR_MESSAGE_RECEIVED."
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -470,9 +494,14 @@ async function runPR2_1TestSuite() {
     assert.ok(!keys.topLevel.includes("token"), "Token must be filtered from topLevel keys");
     assert.ok(keys.topLevel.includes("button_text"), "Safe key must be present");
     assert.ok(keys.nested.subscriber, "Nested subscriber keys must be extracted");
-    assert.ok(!keys.nested.subscriber.includes("secret_hash"), "Nested secret keys must be filtered");
+    assert.ok(
+      !keys.nested.subscriber.includes("secret_hash"),
+      "Nested secret keys must be filtered"
+    );
 
-    console.log("  ✓ Test 15 passed: Safe diagnostics strictly exclude credentials and customer values.");
+    console.log(
+      "  ✓ Test 15 passed: Safe diagnostics strictly exclude credentials and customer values."
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -486,7 +515,11 @@ async function runPR2_1TestSuite() {
       message: "Testing candidate priority with invalid telephone",
     });
     const res = await POST(req);
-    assert.equal(res.status, 200, "Valid sender must not be blocked by invalid telephone candidate");
+    assert.equal(
+      res.status,
+      200,
+      "Valid sender must not be blocked by invalid telephone candidate"
+    );
     const json = await res.json();
     assert.equal(json.success, true);
     assert.equal(json.action, "created");
@@ -495,13 +528,17 @@ async function runPR2_1TestSuite() {
       where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: "+919876505012" } },
     });
     assert(customer, "Customer must be created with phone from valid candidate");
-    console.log("  ✓ Test 16 passed: Invalid telephone candidate skipped; valid 'from' field accepted.");
+    console.log(
+      "  ✓ Test 16 passed: Invalid telephone candidate skipped; valid 'from' field accepted."
+    );
   }
 
   // ---------------------------------------------------------------------------
   // Test 17: Devin Issue 2 - answers.contact_no excluded from AnswerHistory
   // ---------------------------------------------------------------------------
-  console.log("\nTest 17: answers.contact_no excluded from AnswerHistory (not counted as questionnaire answer)...");
+  console.log(
+    "\nTest 17: answers.contact_no excluded from AnswerHistory (not counted as questionnaire answer)..."
+  );
   {
     const req = makeRequest({
       answers: {
@@ -523,13 +560,17 @@ async function runPR2_1TestSuite() {
     const session = customer.lead?.enquirySessions[0];
     const contactNoAnswers = session?.answers.filter((a) => a.questionKey === "contact_no") || [];
     assert.equal(contactNoAnswers.length, 0, "contact_no must NEVER be written to AnswerHistory");
-    console.log("  ✓ Test 17 passed: contact_no correctly extracts phone without polluting AnswerHistory.");
+    console.log(
+      "  ✓ Test 17 passed: contact_no correctly extracts phone without polluting AnswerHistory."
+    );
   }
 
   // ---------------------------------------------------------------------------
   // Test 18: Devin Issue 2 - answers.contact_number excluded from questionnaire answers
   // ---------------------------------------------------------------------------
-  console.log("\nTest 18: answers.contact_number excluded while preserving genuine questionnaire answers...");
+  console.log(
+    "\nTest 18: answers.contact_number excluded while preserving genuine questionnaire answers..."
+  );
   {
     const req = makeRequest(
       {
@@ -556,8 +597,13 @@ async function runPR2_1TestSuite() {
     assert.equal(contactAnswers.length, 0, "contact_number must NOT be in AnswerHistory");
 
     const goalAnswers = session?.answers.filter((a) => a.questionKey === "fitness_goal") || [];
-    assert.ok(goalAnswers.length > 0, "Genuine fitness_goal answer must be preserved in AnswerHistory");
-    console.log("  ✓ Test 18 passed: contact_number excluded from AnswerHistory while preserving genuine answers.");
+    assert.ok(
+      goalAnswers.length > 0,
+      "Genuine fitness_goal answer must be preserved in AnswerHistory"
+    );
+    console.log(
+      "  ✓ Test 18 passed: contact_number excluded from AnswerHistory while preserving genuine answers."
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -582,13 +628,24 @@ async function runPR2_1TestSuite() {
     assert.ok(!keys.topLevel.includes("+919876543210"), "Phone number in key must be redacted");
     assert.ok(!keys.topLevel.includes("user@example.com"), "Email in key must be redacted");
     assert.ok(!keys.topLevel.includes("secret"), "Secret key must be completely omitted");
-    assert.ok(keys.topLevel.includes("[unrecognized_field]"), "Unrecognized keys must map to '[unrecognized_field]'");
+    assert.ok(
+      keys.topLevel.includes("[unrecognized_field]"),
+      "Unrecognized keys must map to '[unrecognized_field]'"
+    );
 
     assert.ok(keys.nested.subscriber.includes("id"), "Known nested key 'id' must be retained");
-    assert.ok(!keys.nested.subscriber.includes("Jane Smith"), "Nested customer name in key must be redacted");
-    assert.ok(keys.nested.subscriber.includes("[unrecognized_field]"), "Nested unrecognized keys must map to '[unrecognized_field]'");
+    assert.ok(
+      !keys.nested.subscriber.includes("Jane Smith"),
+      "Nested customer name in key must be redacted"
+    );
+    assert.ok(
+      keys.nested.subscriber.includes("[unrecognized_field]"),
+      "Nested unrecognized keys must map to '[unrecognized_field]'"
+    );
 
-    console.log("  ✓ Test 19 passed: Unrecognized dynamic JSON keys containing PII redacted to '[unrecognized_field]'.");
+    console.log(
+      "  ✓ Test 19 passed: Unrecognized dynamic JSON keys containing PII redacted to '[unrecognized_field]'."
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -624,7 +681,9 @@ async function runPR2_1TestSuite() {
     });
     assert(customer, "Customer must be created with phone from chat_id");
     assert.equal(customer.name, "Rahul");
-    console.log("  ✓ Test 20 passed: Real BotSailor payload with chat_id & user_message creates lead successfully.");
+    console.log(
+      "  ✓ Test 20 passed: Real BotSailor payload with chat_id & user_message creates lead successfully."
+    );
   }
 
   await cleanupTestData();

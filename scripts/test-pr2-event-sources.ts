@@ -94,6 +94,10 @@ async function cleanupTestData() {
       where: { customerId: customer.id },
     });
 
+    await prisma.followUp.deleteMany({
+      where: { customerId: customer.id },
+    });
+
     await prisma.lead.deleteMany({
       where: { customerId: customer.id },
     });
@@ -102,6 +106,10 @@ async function cleanupTestData() {
       where: { id: customer.id },
     });
   }
+
+  await prisma.webhookEvent.deleteMany({
+    where: { phoneE164: { in: ALL_TEST_PHONES } },
+  });
 
   console.log("Cleanup complete.\n");
 }
@@ -170,10 +178,7 @@ async function runPR2TestSuite() {
   // -------------------------------------------------------------------------
   console.log("Test 1: Incoming message with text 'Hi'...");
   {
-    const req = makeRequest(
-      { phone: PHONE_1, message: "Hi" },
-      { source: "incoming_message" }
-    );
+    const req = makeRequest({ phone: PHONE_1, message: "Hi" }, { source: "incoming_message" });
     const res = await POST(req);
     assert.equal(res.status, 200);
     const json = await res.json();
@@ -202,9 +207,14 @@ async function runPR2TestSuite() {
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_LEAD_CREATED");
-    assert.equal((activity?.metadata as { sourceType?: string } | null)?.sourceType, "incoming_message");
+    assert.equal(
+      (activity?.metadata as { sourceType?: string } | null)?.sourceType,
+      "incoming_message"
+    );
 
-    console.log("  ✓ Test 1 passed: Incoming message with 'Hi' created NEW lead, ACTIVE session, 0 answers.");
+    console.log(
+      "  ✓ Test 1 passed: Incoming message with 'Hi' created NEW lead, ACTIVE session, 0 answers."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -251,7 +261,9 @@ async function runPR2TestSuite() {
     assert.ok(meta?.importedProfile, "Imported profile must be stored in metadata");
     assert.equal(meta?.importedProfile?.plan, "1 Year");
 
-    console.log("  ✓ Test 2 passed: Initial demographics set, 0 answers in AnswerHistory, importedProfile in metadata.");
+    console.log(
+      "  ✓ Test 2 passed: Initial demographics set, 0 answers in AnswerHistory, importedProfile in metadata."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -259,9 +271,7 @@ async function runPR2TestSuite() {
   // -------------------------------------------------------------------------
   console.log("\nTest 3: Incoming message with no custom_fields...");
   {
-    const req = makeRequest(
-      { phone: PHONE_3, message: "Hello! What are your gym timings?" }
-    );
+    const req = makeRequest({ phone: PHONE_3, message: "Hello! What are your gym timings?" });
     const res = await POST(req);
     assert.equal(res.status, 200);
     const json = await res.json();
@@ -276,7 +286,9 @@ async function runPR2TestSuite() {
     assert(customer, "Customer must exist");
     assert.equal(customer.lead?.status, "NEW");
 
-    console.log("  ✓ Test 3 passed: Clean incoming message without custom fields created NEW lead.");
+    console.log(
+      "  ✓ Test 3 passed: Clean incoming message without custom fields created NEW lead."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -309,7 +321,7 @@ async function runPR2TestSuite() {
     assert(customer.lead, "Lead must exist");
     const session4 = customer.lead.enquirySessions[0];
     assert(session4, "Session must exist");
-    assert.equal(customer.lead.status, "NEW");
+    assert.equal(customer.lead.status, "INTERESTED"); // PR6: Membership exploration qualifies as INTERESTED
     assert.equal(session4.answers.length, 0);
 
     const activity = await prisma.activityEvent.findFirst({
@@ -326,7 +338,9 @@ async function runPR2TestSuite() {
     assert.equal(meta?.buttonPayload, "view_plans");
     assert.equal(meta?.eventId, "btn_evt_001");
 
-    console.log("  ✓ Test 4 passed: Button click logged as BOTSAILOR_BUTTON_CLICKED with payload and title, 0 answers.");
+    console.log(
+      "  ✓ Test 4 passed: Button click logged as BOTSAILOR_BUTTON_CLICKED with payload and title, 0 answers."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -355,16 +369,21 @@ async function runPR2TestSuite() {
       include: { lead: true },
     });
     assert(customer, "Customer created");
-    assert.equal(customer.lead?.status, "NEW");
+    assert.equal(customer.lead?.status, "INTERESTED"); // PR6: Free trial exploration qualifies as INTERESTED
 
     const activity = await prisma.activityEvent.findFirst({
       where: { customerId: customer.id },
       orderBy: { createdAt: "desc" },
     });
     assert.equal(activity?.type, "BOTSAILOR_BUTTON_CLICKED");
-    assert.equal((activity?.metadata as { buttonTitle?: string } | null)?.buttonTitle, "Free Trial");
+    assert.equal(
+      (activity?.metadata as { buttonTitle?: string } | null)?.buttonTitle,
+      "Free Trial"
+    );
 
-    console.log("  ✓ Test 5 passed: Free Trial button click logged cleanly without creating fake questionnaire answers.");
+    console.log(
+      "  ✓ Test 5 passed: Free Trial button click logged cleanly without creating fake questionnaire answers."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -400,7 +419,9 @@ async function runPR2TestSuite() {
     assert.equal(meta?.isMenuSelection, true);
     assert.equal(meta?.buttonTitle, "Weight Loss Goal");
 
-    console.log("  ✓ Test 6 passed: Menu selection recognized and logged as BOTSAILOR_MENU_SELECTED.");
+    console.log(
+      "  ✓ Test 6 passed: Menu selection recognized and logged as BOTSAILOR_MENU_SELECTED."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -449,7 +470,9 @@ async function runPR2TestSuite() {
     });
     assert.equal(activity?.type, "BOTSAILOR_LEAD_UPDATED");
 
-    console.log("  ✓ Test 7 passed: Valid questionnaire answers saved to AnswerHistory, Customer demographics updated.");
+    console.log(
+      "  ✓ Test 7 passed: Valid questionnaire answers saved to AnswerHistory, Customer demographics updated."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -474,7 +497,11 @@ async function runPR2TestSuite() {
     assert.equal(res.status, 200);
     const json = await res.json();
 
-    assert.equal(json.eventType, "CUSTOMER_DETAILS_SUBMISSION", "Precedence must give submission priority over button marker");
+    assert.equal(
+      json.eventType,
+      "CUSTOMER_DETAILS_SUBMISSION",
+      "Precedence must give submission priority over button marker"
+    );
     assert(json.answersCount >= 2, "Expected at least 2 answers");
 
     const customer = await prisma.customer.findUnique({
@@ -492,9 +519,14 @@ async function runPR2TestSuite() {
       where: { customerId: customer?.id },
       orderBy: { createdAt: "desc" },
     });
-    assert.equal((activity?.metadata as { buttonPayload?: string } | null)?.buttonPayload, "finish_questionnaire");
+    assert.equal(
+      (activity?.metadata as { buttonPayload?: string } | null)?.buttonPayload,
+      "finish_questionnaire"
+    );
 
-    console.log("  ✓ Test 8 passed: Answers preserved and session completed despite button_click marker.");
+    console.log(
+      "  ✓ Test 8 passed: Answers preserved and session completed despite button_click marker."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -536,7 +568,9 @@ async function runPR2TestSuite() {
     });
     assert.equal(activity?.type, "BOTSAILOR_QUESTIONNAIRE_COMPLETED");
 
-    console.log("  ✓ Test 9 passed: Explicit questionnaire completion logged as BOTSAILOR_QUESTIONNAIRE_COMPLETED.");
+    console.log(
+      "  ✓ Test 9 passed: Explicit questionnaire completion logged as BOTSAILOR_QUESTIONNAIRE_COMPLETED."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -544,12 +578,10 @@ async function runPR2TestSuite() {
   // -------------------------------------------------------------------------
   console.log("\nTest 10: Unknown event type...");
   {
-    const req = makeRequest(
-      {
-        phone: PHONE_10,
-        custom_fields: { cached_arbitrary_key: "some_value" },
-      }
-    );
+    const req = makeRequest({
+      phone: PHONE_10,
+      custom_fields: { cached_arbitrary_key: "some_value" },
+    });
     const res = await POST(req);
     assert.equal(res.status, 200);
     const json = await res.json();
@@ -562,7 +594,11 @@ async function runPR2TestSuite() {
       where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_10 } },
       include: { lead: { include: { enquirySessions: { include: { answers: true } } } } },
     });
-    assert.equal(customer, null, "Unclassified UNKNOWN event must NOT create Customer/Lead/Session");
+    assert.equal(
+      customer,
+      null,
+      "Unclassified UNKNOWN event must NOT create Customer/Lead/Session"
+    );
 
     const activity = await prisma.activityEvent.findFirst({
       where: {
@@ -574,7 +610,9 @@ async function runPR2TestSuite() {
     });
     assert.equal(activity?.type, "BOTSAILOR_UNKNOWN_EVENT");
 
-    console.log("  ✓ Test 10 passed: Unclassified payload safely logged as BOTSAILOR_UNKNOWN_EVENT without creating spurious Customer/Session.");
+    console.log(
+      "  ✓ Test 10 passed: Unclassified payload safely logged as BOTSAILOR_UNKNOWN_EVENT without creating spurious Customer/Session."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -676,16 +714,26 @@ async function runPR2TestSuite() {
     );
     const res3 = await POST(req3);
     const json3 = await res3.json();
-    assert.equal(json3.customerId, customerId1, "Customer ID must be identical across all 3 sources");
+    assert.equal(
+      json3.customerId,
+      customerId1,
+      "Customer ID must be identical across all 3 sources"
+    );
     assert.equal(json3.leadId, leadId1, "Lead ID must be identical across all 3 sources");
 
     // Verify DB count: strictly 1 customer, 1 lead
-    const countCust = await prisma.customer.count({ where: { gymId: testGym.id, phoneE164: PHONE_15 } });
-    const countLead = await prisma.lead.count({ where: { gymId: testGym.id, customer: { phoneE164: PHONE_15 } } });
+    const countCust = await prisma.customer.count({
+      where: { gymId: testGym.id, phoneE164: PHONE_15 },
+    });
+    const countLead = await prisma.lead.count({
+      where: { gymId: testGym.id, customer: { phoneE164: PHONE_15 } },
+    });
     assert.equal(countCust, 1, "Exactly 1 customer record in DB");
     assert.equal(countLead, 1, "Exactly 1 lead record in DB");
 
-    console.log("  ✓ Test 15 passed: Existing customer and Lead reused across incoming_message, button_click, and customer_details.");
+    console.log(
+      "  ✓ Test 15 passed: Existing customer and Lead reused across incoming_message, button_click, and customer_details."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -720,7 +768,9 @@ async function runPR2TestSuite() {
     assert.notEqual(custA.id, custB.id, "Customer IDs must be different across tenants");
     assert.notEqual(custA.lead?.id, custB.lead?.id, "Lead IDs must be different across tenants");
 
-    console.log("  ✓ Test 16 passed: Multi-tenant isolation verified for identical phone number across gyms.");
+    console.log(
+      "  ✓ Test 16 passed: Multi-tenant isolation verified for identical phone number across gyms."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -750,11 +800,17 @@ async function runPR2TestSuite() {
     const verifiedCustomer = await prisma.customer.findUnique({
       where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_17 } },
     });
-    assert.equal(verifiedCustomer?.name, "Staff Verified User", "Staff name must not be overwritten");
+    assert.equal(
+      verifiedCustomer?.name,
+      "Staff Verified User",
+      "Staff name must not be overwritten"
+    );
     assert.equal(verifiedCustomer?.age, 35, "Staff age must not be overwritten");
     assert.equal(verifiedCustomer?.gender, "FEMALE", "Staff gender must not be overwritten");
 
-    console.log("  ✓ Test 17 passed: GymFlow staff-edited data strictly protected against stale BotSailor attributes.");
+    console.log(
+      "  ✓ Test 17 passed: GymFlow staff-edited data strictly protected against stale BotSailor attributes."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -772,9 +828,15 @@ async function runPR2TestSuite() {
     });
 
     const totalAnswers = customer?.enquirySessions.flatMap((s) => s.answers) || [];
-    assert.equal(totalAnswers.length, 0, "Ordinary messages must create exactly 0 AnswerHistory records");
+    assert.equal(
+      totalAnswers.length,
+      0,
+      "Ordinary messages must create exactly 0 AnswerHistory records"
+    );
 
-    console.log("  ✓ Test 18 passed: 3 ordinary incoming messages created exactly 0 AnswerHistory records.");
+    console.log(
+      "  ✓ Test 18 passed: 3 ordinary incoming messages created exactly 0 AnswerHistory records."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -800,7 +862,11 @@ async function runPR2TestSuite() {
     assert(customer, "Customer must exist");
     assert(customer.lead, "Lead must exist");
     assert.equal(customer.lead.status, "TRIAL_BOOKED", "Lead status must be TRIAL_BOOKED");
-    assert.equal(customer.trialRequests.length, 1, "Must have exactly 1 TrialRequest record written");
+    assert.equal(
+      customer.trialRequests.length,
+      1,
+      "Must have exactly 1 TrialRequest record written"
+    );
     assert.equal(customer.trialRequests[0].status, "PENDING");
 
     const activity = await prisma.activityEvent.findFirst({
@@ -809,7 +875,9 @@ async function runPR2TestSuite() {
     });
     assert.equal(activity?.type, "BOTSAILOR_TRIAL_REQUESTED");
 
-    console.log("  ✓ Test 19 passed: Trial request created alongside TRIAL_BOOKED lead status without being dropped.");
+    console.log(
+      "  ✓ Test 19 passed: Trial request created alongside TRIAL_BOOKED lead status without being dropped."
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -827,7 +895,11 @@ async function runPR2TestSuite() {
     const json = await res.json();
 
     assert.equal(json.status, "success", "Must not be skipped as unclassified");
-    assert.equal(json.eventType, "INCOMING_MESSAGE", "Payload with message must infer INCOMING_MESSAGE");
+    assert.equal(
+      json.eventType,
+      "INCOMING_MESSAGE",
+      "Payload with message must infer INCOMING_MESSAGE"
+    );
 
     const customer = await prisma.customer.findUnique({
       where: { gymId_phoneE164: { gymId: testGym.id, phoneE164: PHONE_20 } },
@@ -842,13 +914,17 @@ async function runPR2TestSuite() {
     });
     assert.equal(activity?.type, "BOTSAILOR_LEAD_CREATED");
 
-    console.log("  ✓ Test 20 passed: Unrecognized source label falls back to message inference and creates lead.");
+    console.log(
+      "  ✓ Test 20 passed: Unrecognized source label falls back to message inference and creates lead."
+    );
   }
 
   // -------------------------------------------------------------------------
   // TEST 21 (Devin Issue 3): Answered questionnaire completions logged as completions
   // -------------------------------------------------------------------------
-  console.log("\nTest 21 (Devin Issue 3): Answered questionnaire completions logged as completions...");
+  console.log(
+    "\nTest 21 (Devin Issue 3): Answered questionnaire completions logged as completions..."
+  );
   {
     const req = makeRequest({
       phone: PHONE_21,
@@ -880,16 +956,24 @@ async function runPR2TestSuite() {
       where: { customerId: customer.id },
       orderBy: { createdAt: "desc" },
     });
-    assert.equal(activity?.type, "BOTSAILOR_QUESTIONNAIRE_COMPLETED", "Completed flow with answers must log BOTSAILOR_QUESTIONNAIRE_COMPLETED");
+    assert.equal(
+      activity?.type,
+      "BOTSAILOR_QUESTIONNAIRE_COMPLETED",
+      "Completed flow with answers must log BOTSAILOR_QUESTIONNAIRE_COMPLETED"
+    );
     assert.ok(activity?.description.includes("answers recorded"));
 
-    console.log("  ✓ Test 21 passed: Completed questionnaire flow with answers logged as BOTSAILOR_QUESTIONNAIRE_COMPLETED.");
+    console.log(
+      "  ✓ Test 21 passed: Completed questionnaire flow with answers logged as BOTSAILOR_QUESTIONNAIRE_COMPLETED."
+    );
   }
 
   // -------------------------------------------------------------------------
   // TEST 22 (Devin Issue 4): Completion signals aligned across classification, session, and activity
   // -------------------------------------------------------------------------
-  console.log("\nTest 22 (Devin Issue 4): Completion signals aligned across classification, session, and activity...");
+  console.log(
+    "\nTest 22 (Devin Issue 4): Completion signals aligned across classification, session, and activity..."
+  );
   {
     // Part A: Explicit questionnaire_completed action completes session and emits completion activity
     const reqA = makeRequest({
@@ -907,7 +991,11 @@ async function runPR2TestSuite() {
     assert(customerA, "Customer must exist");
     const sessionA = customerA.lead?.enquirySessions[0];
     assert(sessionA, "Session must exist");
-    assert.equal(sessionA.status, "COMPLETED", "Session must be COMPLETED when action is questionnaire_completed");
+    assert.equal(
+      sessionA.status,
+      "COMPLETED",
+      "Session must be COMPLETED when action is questionnaire_completed"
+    );
 
     const activityA = await prisma.activityEvent.findFirst({
       where: { customerId: customerA.id },
@@ -927,9 +1015,15 @@ async function runPR2TestSuite() {
       where: { customerId: customerA.id },
       orderBy: { createdAt: "desc" },
     });
-    assert.equal(activityB?.type, "BOTSAILOR_MESSAGE_RECEIVED", "Plain message must not emit BOTSAILOR_QUESTIONNAIRE_COMPLETED");
+    assert.equal(
+      activityB?.type,
+      "BOTSAILOR_MESSAGE_RECEIVED",
+      "Plain message must not emit BOTSAILOR_QUESTIONNAIRE_COMPLETED"
+    );
 
-    console.log("  ✓ Test 22 passed: Completion signals aligned: sessions and completion activities match 100%.");
+    console.log(
+      "  ✓ Test 22 passed: Completion signals aligned: sessions and completion activities match 100%."
+    );
   }
 
   await cleanupTestData();
