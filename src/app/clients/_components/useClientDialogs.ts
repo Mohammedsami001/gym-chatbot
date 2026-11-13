@@ -342,4 +342,3 @@ export function useClientDialogs({ selectedClient, onClientDeleted }: UseClientD
     handleDeleteClientConfirm,
   };
 }
-
