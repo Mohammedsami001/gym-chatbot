@@ -89,8 +89,22 @@ export async function loginAction(
     };
   }
 
-  // 4. Verify gym is active
-  if (account.gym.status !== "ACTIVE") {
+  // 4. Verify account and gym status
+  if (account.status !== "ACTIVE") {
+    return {
+      success: false,
+      error: "Your account has been deactivated. Please contact support.",
+    };
+  }
+
+  if (account.role !== "SUPERADMIN" && !account.gym) {
+    return {
+      success: false,
+      error: "No gym associated with this account. Please contact support.",
+    };
+  }
+
+  if (account.gym && account.gym.status !== "ACTIVE") {
     return {
       success: false,
       error: "Your gym account has been deactivated. Please contact support.",
@@ -117,7 +131,8 @@ export async function loginAction(
   await setSessionCookie(sessionToken, expiresAt);
 
   // 8. Safe redirect (ensure internal callback URL)
-  const safeCallback = callbackUrl.startsWith("/") && !callbackUrl.startsWith("//") ? callbackUrl : "/";
+  const defaultRedirect = account.role === "SUPERADMIN" ? "/admin" : "/";
+  const safeCallback = callbackUrl.startsWith("/") && !callbackUrl.startsWith("//") ? callbackUrl : defaultRedirect;
   redirect(safeCallback);
 }
 

@@ -55,10 +55,10 @@ async function main() {
   const initialUrbanLeads = await prisma.lead.count({ where: { gymId: urban.id } });
 
   // Resolve provisioned accounts
-  const apexAccount = await prisma.gymAccount.findUniqueOrThrow({
+  const apexAccount = await prisma.gymAccount.findFirstOrThrow({
     where: { gymId: apex.id },
   });
-  const pulseAccount = await prisma.gymAccount.findUniqueOrThrow({
+  const pulseAccount = await prisma.gymAccount.findFirstOrThrow({
     where: { gymId: pulse.id },
   });
 
@@ -154,6 +154,7 @@ async function main() {
     // Verify valid session resolves gym and account
     const verification = await verifySessionToken(sessionToken);
     assert.ok(verification, "Session verification must succeed with valid token");
+    assert.ok(verification.gym, "Session must have an associated gym");
     assert.equal(verification.gym.id, apex.id, "Resolved gym must match session gym");
     assert.equal(verification.account.id, apexAccount.id, "Resolved account must match session account");
 

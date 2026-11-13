@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { requirePageAuth } from "@/runtime/auth";
 import { getGymSettingsData } from "@/runtime/gym-queries";
 import { getBotSailorIntegrationStats } from "@/lib/botsailor/service";
+import { findGymById, listGymAccountsForGym } from "@/repo/gym-repo";
 import { DashboardShell } from "@/components/dashboard";
 import { SettingsView } from "./SettingsView";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,11 +12,17 @@ async function SettingsContent() {
   await connection();
   const { gym, account } = await requirePageAuth("/settings");
 
-  const [{ whatsAppIntegration, publishedQuestionnaire, plansCount }, botSailorStats] =
-    await Promise.all([
-      getGymSettingsData(gym.id),
-      getBotSailorIntegrationStats(gym.id),
-    ]);
+  const [
+    gymDetails,
+    { whatsAppIntegration, publishedQuestionnaire, plansCount },
+    botSailorStats,
+    accounts,
+  ] = await Promise.all([
+    findGymById(gym.id),
+    getGymSettingsData(gym.id),
+    getBotSailorIntegrationStats(gym.id),
+    listGymAccountsForGym(gym.id),
+  ]);
 
   return (
     <DashboardShell
@@ -34,12 +41,23 @@ async function SettingsContent() {
         </div>
 
         <SettingsView
-          gym={gym}
+          gym={{
+            id: gym.id,
+            name: gymDetails?.name || gym.name,
+            slug: gymDetails?.slug || gym.slug,
+            status: gymDetails?.status || gym.status,
+            contactEmail: gymDetails?.contactEmail,
+            contactPhone: gymDetails?.contactPhone,
+            address: gymDetails?.address,
+            operatingHours: gymDetails?.operatingHours,
+            description: gymDetails?.description,
+          }}
           account={
             account
               ? {
                   id: account.id,
                   email: account.email,
+                  role: account.role,
                   createdAt: account.createdAt.toISOString(),
                   lastLoginAt: account.lastLoginAt
                     ? account.lastLoginAt.toISOString()
@@ -47,6 +65,7 @@ async function SettingsContent() {
                 }
               : null
           }
+          accounts={accounts}
           whatsAppIntegration={whatsAppIntegration}
           publishedQuestionnaire={publishedQuestionnaire}
           plansCount={plansCount}

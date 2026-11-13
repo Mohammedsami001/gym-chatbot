@@ -15,7 +15,7 @@ export async function POST(
   context: { params: Promise<{ eventId: string }> }
 ) {
   const auth = await requireApiAuth(request);
-  if (!auth) {
+  if (!auth || !auth.gym) {
     return NextResponse.json(
       { success: false, error: "Unauthorized: Dashboard authentication required." },
       { status: 401 }

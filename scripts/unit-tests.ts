@@ -983,6 +983,24 @@ test("PR8 customer journey state transitions protect CONVERTED/LOST status, allo
   );
 });
 
+test("Multi-Tenant SaaS: Webhook token generation, prefixing, and SHA-256 hash security", () => {
+  const token = `whsec_${crypto.randomBytes(24).toString("hex")}`;
+  assert.ok(token.startsWith("whsec_"), "Webhook token must start with whsec_ prefix");
+  assert.ok(token.length >= 32, "Webhook token must have sufficient entropy");
+
+  const hash1 = crypto.createHash("sha256").update(token).digest("hex");
+  const hash2 = crypto.createHash("sha256").update(token).digest("hex");
+  assert.equal(hash1, hash2, "SHA-256 hash must be deterministic");
+
+  const prefix = token.slice(0, 10);
+  assert.equal(prefix.length, 10, "Prefix must be exactly 10 characters");
+
+  // Tampered token must yield different hash
+  const tamperedToken = token.slice(0, -1) + (token.endsWith("a") ? "b" : "a");
+  const tamperedHash = crypto.createHash("sha256").update(tamperedToken).digest("hex");
+  assert.notEqual(hash1, tamperedHash, "Tampered token must produce distinct hash");
+});
+
 async function main() {
   console.log(`[unit-tests] Running ${tests.length} offline unit test cases...`);
   let failed = 0;

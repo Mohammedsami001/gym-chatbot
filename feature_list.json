@@ -483,6 +483,33 @@
       "knownLimitations": [
         "7 legacy integration scripts (test-chatbot-setup, test-auth-and-authorization, test-whatsapp-integration, test-conversation-engine, test-lead-actions, test-trial-actions, test-plan-actions) assert apex-fitness demo seed data from prisma/seed.ts when run against an unseeded test branch"
       ]
+    },
+    {
+      "id": "FEAT-SAAS-MULTI-TENANT-FOUNDATION",
+      "name": "Multi-Tenant SaaS Foundation, Guided Meta Authorization & Central BotSailor Operations",
+      "category": "product",
+      "description": "Transforms GymFlow into a multi-tenant SaaS platform where gym owners independently register, create gyms, and manage their workspaces. Features database-driven BotSailor webhook routing via SHA-256 token hashes, guided Meta authorization lifecycle, multi-seat staff invitations, tenant isolation, and a platform Super Admin console.",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "Gym owners can self-register independently, generating unique slugs, OWNER accounts, starter published questionnaires, and starter membership plans",
+        "BotSailor integrations route dynamically via database webhookTokenHash; unauthorized webhooks return 401 with zero demo fallbacks",
+        "Meta Business Asset ownership is preserved: gyms own their WABA/Meta portfolio/phone numbers; GymFlow centrally operates BotSailor infrastructure",
+        "Guided Meta authorization implements the 8-state lifecycle with admin notes and timestamps",
+        "Gym accounts support multi-seat staff invitations (role STAFF) scoped strictly per gym",
+        "Customer phone numbers are scoped strictly per tenant via composite key [gymId, phoneE164]",
+        "Platform Super Admin console (/admin) provides KPI overview, gym activation/suspension toggles, and BotSailor configuration"
+      ],
+      "docs": [
+        "docs/decisions/architecture-decisions/0012-multi-tenant-saas-architecture-and-guided-meta-authorization.md",
+        "docs/decisions/adr-index.md"
+      ],
+      "tests": [
+        "scripts/test-multi-tenant-saas.ts",
+        "scripts/unit-tests.ts",
+        "scripts/engineering/pr-readiness.ts"
+      ],
+      "dependencies": ["HARNESS-STAGE-5", "FEAT-PR8-E2E-PRODUCTION-READINESS"],
+      "knownLimitations": []
     }
   ]
 }

@@ -1,5 +1,10 @@
 import "@/runtime/cache";
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import {
+  findBotSailorIntegrationByTokenHash,
+  touchBotSailorLastWebhook,
+} from "@/repo/botsailor-repo";
 import {
   BotSailorIngestionError,
   validateBotSailorSecret,
@@ -122,7 +127,20 @@ export async function POST(request: NextRequest) {
     searchParams.get("gym") || searchParams.get("gym_slug") || searchParams.get("gym_id");
 
   const providedSecret = extractProvidedSecret(request, searchParams);
-  const isAuthorized = validateBotSailorSecret(providedSecret, requestedGym);
+  let isAuthorized = validateBotSailorSecret(providedSecret, requestedGym);
+  let verifiedGymIdFromToken: string | undefined;
+
+  // If not authorized via environment secret, check database BotSailorIntegration by token
+  if (!isAuthorized && providedSecret) {
+    const tokenHash = crypto.createHash("sha256").update(providedSecret.trim()).digest("hex");
+    const integration = await findBotSailorIntegrationByTokenHash(tokenHash);
+    if (integration && integration.gym.status === "ACTIVE") {
+      isAuthorized = true;
+      verifiedGymIdFromToken = integration.gym.id;
+      // Record last webhook timestamp asynchronously
+      touchBotSailorLastWebhook(integration.id).catch(() => {});
+    }
+  }
 
   if (!isAuthorized) {
     return NextResponse.json(
@@ -206,9 +224,11 @@ export async function POST(request: NextRequest) {
   let activeAttemptCount = 1;
   let resolvedGymId: string | null = null;
 
-  if (requestedGym) {
+  if (requestedGym || verifiedGymIdFromToken) {
     try {
-      const preGym = await resolveGym(requestedGym, providedSecret);
+      const preGym = await resolveGym(requestedGym, providedSecret, {
+        verifiedGymId: verifiedGymIdFromToken,
+      });
       resolvedGymId = preGym.id;
     } catch {
       // Let standard ingestion error flow classify invalid or forbidden gym identifiers cleanly
@@ -218,7 +238,9 @@ export async function POST(request: NextRequest) {
   try {
     const parsedData = parseBotSailorPayload(rawBody, searchParams, request.headers);
 
-    const gym = await resolveGym(parsedData.targetGymIdentifier, providedSecret);
+    const gym = await resolveGym(parsedData.targetGymIdentifier, providedSecret, {
+      verifiedGymId: verifiedGymIdFromToken,
+    });
     resolvedGymId = gym.id;
 
     const diagKeys = extractDiagnosticKeys(anyBody);

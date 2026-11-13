@@ -202,6 +202,13 @@ export interface BotSailorRecentEvent {
 export interface BotSailorIntegrationStats {
   isConfigured: boolean;
   webhookUrl: string;
+  status?: string;
+  phoneE164?: string | null;
+  wabaId?: string | null;
+  tokenPrefix?: string | null;
+  verifiedAt?: string | null;
+  metaAuthorizedAt?: string | null;
+  adminNotes?: string | null;
   totalSubmissions: number;
   totalSuccess: number;
   totalSkipped: number;

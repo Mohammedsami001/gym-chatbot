@@ -164,8 +164,8 @@ async function main() {
     const passwordHash = await hashPassword(defaultPassword);
 
     await prisma.gymAccount.upsert({
-      where: { gymId: gym.id },
-      update: { email: demoEmail },
+      where: { email: demoEmail },
+      update: { gymId: gym.id },
       create: {
         gymId: gym.id,
         email: demoEmail,

@@ -51,14 +51,14 @@ async function main() {
   const normalizedEmail = email.trim().toLowerCase();
 
   const account = await prisma.gymAccount.upsert({
-    where: { gymId: gym.id },
+    where: { email: normalizedEmail },
     create: {
       gymId: gym.id,
       email: normalizedEmail,
       passwordHash,
     },
     update: {
-      email: normalizedEmail,
+      gymId: gym.id,
       passwordHash,
       failedLoginAttempts: 0,
       lockedUntil: null,
