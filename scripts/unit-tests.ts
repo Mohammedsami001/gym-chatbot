@@ -69,6 +69,8 @@ import {
   determineSessionProgress,
 } from "../src/service/leads/progress-resolver";
 import { evaluateAbandonmentFollowUpEligibility } from "../src/service/leads/followup-service";
+import { computeLeadQualificationUpdates } from "../src/service/botsailor/ingestion-helpers";
+import type { ParsedBotSailorData } from "../src/lib/botsailor/types";
 
 interface TestCase {
   name: string;
@@ -839,6 +841,146 @@ test("extractMembershipPreferenceFromSessionList extracts plans from converted p
 
   // 4. Default when no plan is indicated
   assert.equal(extractMembershipPreferenceFromSessionList([], []), "Not specified");
+});
+
+test("PR8 customer journey state transitions protect CONVERTED/LOST status, allow trial reopening, and advance progress monotonically", () => {
+  const baseParsed: ParsedBotSailorData = {
+    sourceType: "incoming_message",
+    eventType: "INCOMING_MESSAGE",
+    eventId: "bs_evt_unit_1",
+    targetGymIdentifier: "apex-fitness",
+    phoneE164: "+919876543210",
+    subscriberId: null,
+    conversationId: null,
+    messageText: "Hello there",
+    buttonTitle: null,
+    buttonPayload: null,
+    isMenuSelection: false,
+    menuTitle: null,
+    submittedAnswers: {},
+    answers: {},
+    name: null,
+    age: null,
+    gender: null,
+    fitnessGoal: null,
+    eventTimestamp: new Date(),
+    rawPayload: {},
+  };
+
+  const emptySignals = {
+    incomingGoal: null,
+    incomingAge: null,
+    incomingGender: null,
+    incomingName: null,
+  };
+
+  // 1. Regular message for a LOST lead does NOT reopen it and does NOT alter calculated priority
+  const lostUpdates = computeLeadQualificationUpdates({
+    parsed: baseParsed,
+    answers: {},
+    isTrialBooking: false,
+    incomingSignals: emptySignals,
+    existingLead: {
+      status: "LOST",
+      calculatedPriority: "LOW",
+      enquiryProgress: "GREETING_ONLY",
+    },
+  });
+  assert.equal(
+    lostUpdates.leadUpdateData.status,
+    undefined,
+    "LOST status must not change on regular message"
+  );
+  assert.equal(
+    lostUpdates.leadUpdateData.calculatedPriority,
+    undefined,
+    "LOST priority must not change on regular message"
+  );
+
+  // 2. Valid trial booking for a LOST lead DOES reopen it to TRIAL_BOOKED, clears closedAt, and upgrades priority to HIGH
+  const reopenUpdates = computeLeadQualificationUpdates({
+    parsed: {
+      ...baseParsed,
+      messageText: "Book free trial for tomorrow",
+      eventType: "INCOMING_MESSAGE",
+    },
+    answers: {},
+    isTrialBooking: true,
+    incomingSignals: emptySignals,
+    existingLead: {
+      status: "LOST",
+      calculatedPriority: "LOW",
+      enquiryProgress: "GREETING_ONLY",
+    },
+  });
+  assert.equal(reopenUpdates.leadUpdateData.status, "TRIAL_BOOKED");
+  assert.equal(
+    reopenUpdates.leadUpdateData.closedAt,
+    null,
+    "closedAt must be cleared when lead is reopened"
+  );
+  assert.equal(reopenUpdates.leadUpdateData.calculatedPriority, "HIGH");
+
+  // 3. Regular incoming message or button click never regresses or alters CONVERTED status
+  const convertedUpdates = computeLeadQualificationUpdates({
+    parsed: {
+      ...baseParsed,
+      messageText: "Can I bring a guest tomorrow?",
+    },
+    answers: {},
+    isTrialBooking: false,
+    incomingSignals: emptySignals,
+    existingLead: {
+      status: "CONVERTED",
+      calculatedPriority: "HIGH",
+      enquiryProgress: "TRIAL_REQUESTED",
+    },
+  });
+  assert.equal(
+    convertedUpdates.leadUpdateData.status,
+    undefined,
+    "CONVERTED lead status must be protected from incoming messages"
+  );
+  assert.equal(convertedUpdates.leadUpdateData.calculatedPriority, undefined);
+
+  // 4. Inbound exploration promotes NEW lead to INTERESTED and upgrades priority to MEDIUM
+  const exploreUpdates = computeLeadQualificationUpdates({
+    parsed: {
+      ...baseParsed,
+      messageText: "Explore Plans",
+      buttonTitle: "Explore Plans",
+      eventType: "BUTTON_CLICK",
+    },
+    answers: {},
+    isTrialBooking: false,
+    incomingSignals: emptySignals,
+    existingLead: {
+      status: "NEW",
+      calculatedPriority: "LOW",
+      enquiryProgress: "GREETING_ONLY",
+    },
+  });
+  assert.equal(exploreUpdates.leadUpdateData.status, "INTERESTED");
+  assert.equal(exploreUpdates.leadUpdateData.calculatedPriority, "MEDIUM");
+  assert.equal(exploreUpdates.leadUpdateData.enquiryProgress, "EXPLORING_MEMBERSHIP");
+
+  // 5. Monotonic progress: Higher progress is never regressed by earlier interaction
+  const regressionProtection = computeLeadQualificationUpdates({
+    parsed: baseParsed,
+    answers: {},
+    isTrialBooking: false,
+    incomingSignals: emptySignals,
+    existingLead: {
+      status: "INTERESTED",
+      calculatedPriority: "MEDIUM",
+      enquiryProgress: "DETAILS_SUBMITTED",
+    },
+  });
+  assert.equal(
+    regressionProtection.leadUpdateData.enquiryProgress,
+    "DETAILS_SUBMITTED",
+    "DETAILS_SUBMITTED must not regress to GREETING_ONLY"
+  );
 });
 
 async function main() {

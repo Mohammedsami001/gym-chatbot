@@ -290,6 +290,41 @@
       "knownLimitations": []
     },
     {
+      "id": "FEAT-E2E-PRODUCTION-READINESS",
+      "name": "End-to-End Testing, Production Readiness & System Verification",
+      "category": "product",
+      "description": "Comprehensive automated end-to-end integration verification testing the entire customer journey (Scenarios A through J) against live database fixtures, dual WhatsApp webhook channels (BotSailor and Meta Cloud API v22.0), session lifecycle and abandonment, lead state transitions, and strict multi-tenant isolation.",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "Scenario A: First-time customer 'Hi' webhook creates Customer, Lead (NEW), ACTIVE EnquirySession, and initial ActivityEvent with immediate reflection in Clients dashboard",
+        "Scenario B: Membership enquiry button clicks advance enquiry progress to EXPLORING_MEMBERSHIP, promote status to INTERESTED, elevate priority to MEDIUM, and record BOTSAILOR_BUTTON_CLICKED activity",
+        "Scenario C: Questionnaire details update customer profile fields, record AnswerHistory, advance progress to DETAILS_SUBMITTED, and strictly enforce questionnaire name precedence over pushname",
+        "Scenario D: Trial button clicks and exploration do not create trial requests; explicit date/slot bookings transition lead to TRIAL_BOOKED, set priority to HIGH, and create TrialRequest",
+        "Scenario E: Returning customers reuse existing Customer and Lead records while isolating in a fresh ACTIVE EnquirySession",
+        "Scenario F: 24h abandonment transitions inactive sessions to ABANDONED, creates automated follow-ups for incomplete enquiries, and exempts leads with booked trials",
+        "Scenario G: Staff manual follow-up creation, notes update, completion, and protection against premature customer message reopening",
+        "Scenario H: Staff priority overrides are preserved, LOST leads are not reopened by regular chatter, valid trial bookings reopen LOST leads to TRIAL_BOOKED, and CONVERTED leads are protected",
+        "Scenario I: Duplicate webhook events deduplicate with 0 duplicate mutations, Meta Cloud API challenge verification succeeds, inbound Meta messages process cleanly, and invalid HMAC signatures return 401",
+        "Scenario J: Clients CRM dashboard queries pre-fetch complete relation trees and strictly enforce tenant isolation (0 cross-tenant data leakage)"
+      ],
+      "docs": [
+        "docs/decisions/architecture-decisions/0011-e2e-testing-production-readiness-and-stabilisation.md",
+        "docs/engineering/testing-strategy.md"
+      ],
+      "tests": [
+        "scripts/test-pr8-e2e-production-readiness.ts",
+        "scripts/test-pr7-clients-dashboard.ts",
+        "scripts/unit-tests.ts"
+      ],
+      "dependencies": [
+        "FEAT-CLIENTS-CRM-DASHBOARD",
+        "FEAT-CRM-LIFECYCLE-AND-FOLLOWUP",
+        "FEAT-WEBHOOK-RELIABILITY",
+        "FEAT-ENQUIRY-SESSION-LIFECYCLE"
+      ],
+      "knownLimitations": []
+    },
+    {
       "id": "HARNESS-STAGE-0",
       "name": "Stage 0: Baseline Repository Audit & Gap Analysis",
       "category": "harness",

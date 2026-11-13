@@ -4,14 +4,15 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ---
 
-## Current Implementation State (as of 2026-11-11)
+## Current Implementation State (as of 2026-11-13)
 
-- **Default Branch (`main`)**: `817056b` (includes PR #18 `feat/pr4-enquiry-session-lifecycle` merged cleanly).
-- **Active Feature Branch**: `feat/pr5-webhook-reliability` (branched cleanly from `main` at `817056b`).
+- **Default Branch (`main`)**: `8ef78f0` (includes PR #21 `feat/pr7-clients-crm-dashboard` merged cleanly).
+- **Active Feature Branch**: `feat/pr8-e2e-production-readiness` (branched cleanly from `main` at `8ef78f0`).
 - **Core Application Features**:
   - Multi-tenant dashboard authentication (scrypt + SHA-256 DB sessions + brute-force lockout).
-  - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`).
-  - Dual WhatsApp ingestion: Meta Cloud API webhook + conversation state machine (`/api/webhook/whatsapp`) and BotSailor multi-source webhook ingestion (`/api/webhook/botsailor`) with conversational trial booking and data-integrity protections.
+  - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`) with shadcn/ui components, 360° slide-over client detail drawer, multi-criteria filtering, and follow-up management.
+  - Dual WhatsApp ingestion: Meta Cloud API webhook + conversation state machine (`/api/webhook/whatsapp`) and BotSailor multi-source webhook ingestion (`/api/webhook/botsailor`) with conversational trial booking, session lifecycle, and idempotency/retry protections.
+  - Full End-to-End Integration Test Suite verifying Scenarios A through J against real database fixtures.
 
 ## Completed Work
 
@@ -98,11 +99,28 @@ This file serves as persistent session memory across AI-assisted engineering ses
       - Added offline unit test case 21 in [`scripts/unit-tests.ts`](scripts/unit-tests.ts).
       - Executed `npm run pr-check` passing all 11 gates.
     - Authored [ADR-0010](docs/decisions/architecture-decisions/0010-clients-crm-dashboard-experience.md), registered in [`adr-index.md`](docs/decisions/adr-index.md), and updated [`feature_list.json`](feature_list.json).
+15. **PR8 — End-to-End Testing, Production Readiness & System Verification (`feat/pr8-e2e-production-readiness`, `2026-11-13`)**:
+    - Authored isolated, self-seeding end-to-end integration test suite [`scripts/test-pr8-e2e-production-readiness.ts`](scripts/test-pr8-e2e-production-readiness.ts) verifying customer journey Scenarios A through J against real database fixtures using synthetic phones (`+919876508xxx`):
+      - **Scenario A (First-time customer):** "Hi" webhook creates `Customer`, `Lead` (`NEW`), `ACTIVE` `EnquirySession`, and initial `ActivityEvent` with immediate reflection in Clients dashboard.
+      - **Scenario B (Membership enquiry):** Plan exploration elevates status to `INTERESTED`, priority to `MEDIUM`, and advances progress to `EXPLORING_MEMBERSHIP`.
+      - **Scenario C (Questionnaire submission & profile precedence):** Questionnaire details update customer profile fields, record `AnswerHistory`, and strictly enforce questionnaire name precedence over pushname.
+      - **Scenario D (Free trial booking vs click distinction):** Button clicks do not falsely create trial requests; explicit date/slot bookings transition lead to `TRIAL_BOOKED`, priority to `HIGH`, create `TrialRequest`, and advance progress to `TRIAL_REQUESTED`.
+      - **Scenario E (Returning customer multi-session continuity):** Returning customer reuses existing `Customer` and `Lead` records while isolating in a fresh `ACTIVE` `EnquirySession`.
+      - **Scenario F (24h session abandonment & follow-up scheduling):** Running session abandonment transitions inactive sessions ($\ge 24\text{h}$) to `ABANDONED`, automatically creates pending `FollowUp` for incomplete enquiries, and exempts leads with booked trials.
+      - **Scenario G (Staff manual follow-up management):** Staff creation, notes update, completion, and protection against premature customer message reopening.
+      - **Scenario H (Lead lifecycle, priority overrides & trial reopening):** Staff priority overrides are preserved against incoming message recalculations, `LOST` leads are not reopened by regular chatter, valid trial bookings reopen `LOST` leads to `TRIAL_BOOKED`, and `CONVERTED` leads are protected.
+      - **Scenario I (Webhook reliability, idempotency & Meta Cloud API):** Duplicate webhook events deduplicate with 0 duplicate mutations, Meta Cloud API challenge verification succeeds, inbound Meta messages process cleanly, and invalid HMAC signatures return 401.
+      - **Scenario J (Clients CRM dashboard queries & strict tenant isolation):** Clients dashboard queries pre-fetch complete relation trees and strictly enforce tenant isolation (0 cross-tenant data leakage).
+    - Registered `scripts/test-pr7-clients-dashboard.ts` and `scripts/test-pr8-e2e-production-readiness.ts` in [`scripts/engineering/test-summary.ts`](scripts/engineering/test-summary.ts).
+    - Added Test Case 22 in [`scripts/unit-tests.ts`](scripts/unit-tests.ts) covering state machine transitions, priority protection, and monotonic progress offline.
+    - Authored [ADR-0011](docs/decisions/architecture-decisions/0011-e2e-testing-production-readiness-and-stabilisation.md) and registered in [`adr-index.md`](docs/decisions/adr-index.md).
+    - Updated [`feature_list.json`](feature_list.json) with `FEAT-E2E-PRODUCTION-READINESS`.
+    - Executed `npm run pr-check` passing all 11 gates.
 
 ## Known Issues & Active Technical Debt Queue
 
 - **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused `package.json` dependencies (`@neondatabase/serverless`, `server-only`) and `3` unused shadcn/ui primitives.
-- **Seed-Dependent Legacy Integration Scripts**: `7` older scripts (`test-chatbot-setup`, `test-auth-and-authorization`, `test-whatsapp-integration`, `test-conversation-engine`, `test-lead-actions`, `test-trial-actions`, `test-plan-actions`) require demo gym rows (`apex-fitness` from `prisma/seed.ts`) on a dedicated seeded test branch; self-seeding PR/isolation suites (`9` scripts) pass standalone.
+- **Seed-Dependent Legacy Integration Scripts**: `7` older scripts (`test-chatbot-setup`, `test-auth-and-authorization`, `test-whatsapp-integration`, `test-conversation-engine`, `test-lead-actions`, `test-trial-actions`, `test-plan-actions`) require demo gym rows (`apex-fitness` from `prisma/seed.ts`) on a dedicated seeded test branch; self-seeding PR/isolation suites (`10` scripts) pass standalone.
 - **Local CLI Constraints**: `gh` (GitHub CLI) and `rg` (ripgrep) are not installed in this environment.
 
 ## Important Discoveries
@@ -113,11 +131,11 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Last Successful Verification
 
-- **PR7 — Complete Clients CRM Dashboard & Management Experience (`2026-11-13` on `feat/pr7-clients-crm-dashboard`)**:
+- **PR8 — End-to-End Testing, Production Readiness & System Verification (`2026-11-13` on `feat/pr8-e2e-production-readiness`)**:
   - `npm run pr-check`: All 11 gates passed (Format check, Architecture boundaries, Code health, Docs check, DB safety, TypeScript, ESLint, Prisma validate, Offline unit tests, Production dependency audit, Production Next.js build).
-  - Integration suite: `scripts/test-pr7-clients-dashboard.ts` (all 9 test suites passed).
-  - Offline unit tests: `scripts/unit-tests.ts` (all 21 unit tests passed).
+  - Integration suite: `scripts/test-pr8-e2e-production-readiness.ts` (all 10 scenarios passed).
+  - Offline unit tests: `scripts/unit-tests.ts` (all 22 unit tests passed).
 
 ## Next Recommended Task
 
-- Review `git diff main...HEAD`, verify PR7 readiness with the user, wait for approval, commit and push `feat/pr7-clients-crm-dashboard`.
+- Review `git status` and `git diff`, present PR8 completion report to user, wait for approval, commit and push `feat/pr8-e2e-production-readiness`.
