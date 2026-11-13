@@ -13,6 +13,29 @@ enum GymStatus {
   INACTIVE
 }
 
+enum AccountRole {
+  SUPERADMIN
+  OWNER
+  STAFF
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  INVITED
+}
+
+enum BotSailorIntegrationStatus {
+  REQUESTED
+  AWAITING_META_AUTHORIZATION
+  META_AUTHORIZED
+  BOTSAILOR_SETUP
+  TESTING
+  CONNECTED
+  FAILED
+  DISCONNECTED
+}
+
 enum Gender {
   MALE
   FEMALE
@@ -118,14 +141,22 @@ enum WebhookRecoveryStatus {
 }
 
 model Gym {
-  id        String    @id @default(cuid())
-  name      String
-  slug      String    @unique
-  status    GymStatus @default(ACTIVE)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id                    String                 @id @default(cuid())
+  name                  String
+  slug                  String                 @unique
+  status                GymStatus              @default(ACTIVE)
+  contactEmail          String?
+  contactPhone          String?
+  address               String?
+  description           String?
+  operatingHours        String?
+  logoUrl               String?
+  onboardingCompletedAt DateTime?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
 
   integrations          WhatsAppIntegration[]
+  botSailorIntegration  BotSailorIntegration?
   customers             Customer[]
   leads                 Lead[]
   questionnaireVersions QuestionnaireVersion[]
@@ -137,7 +168,7 @@ model Gym {
   outboundMessages      OutboundWhatsAppMessage[]
   webhookEvents         WebhookEvent[]
   followUps             FollowUp[]
-  account               GymAccount?
+  accounts              GymAccount[]
   sessions              DashboardSession[]
 }
 
@@ -469,7 +500,10 @@ model OutboundWhatsAppMessage {
 
 model GymAccount {
   id                  String             @id @default(cuid())
-  gymId               String             @unique
+  gymId               String?
+  role                AccountRole        @default(OWNER)
+  status              AccountStatus      @default(ACTIVE)
+  name                String?
   email               String             @unique
   passwordHash        String
   failedLoginAttempts Int                @default(0)
@@ -478,19 +512,19 @@ model GymAccount {
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
-  gym                 Gym                @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  gym                 Gym?               @relation(fields: [gymId], references: [id], onDelete: Cascade)
   sessions            DashboardSession[]
   completedFollowUps  FollowUp[]         @relation("FollowUpCompletedBy")
   createdFollowUps    FollowUp[]         @relation("FollowUpCreatedBy")
 
   @@index([email])
-  @@index([gymId])
+  @@index([gymId, role])
 }
 
 model DashboardSession {
   id               String     @id @default(cuid())
   gymAccountId     String
-  gymId            String
+  gymId            String?
   sessionTokenHash String     @unique
   expiresAt        DateTime
   lastActiveAt     DateTime   @default(now())
@@ -499,10 +533,35 @@ model DashboardSession {
   createdAt        DateTime   @default(now())
 
   account          GymAccount @relation(fields: [gymAccountId], references: [id], onDelete: Cascade)
-  gym              Gym        @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  gym              Gym?       @relation(fields: [gymId], references: [id], onDelete: Cascade)
 
   @@index([sessionTokenHash])
   @@index([gymId, expiresAt])
+}
+
+model BotSailorIntegration {
+  id                 String                     @id @default(cuid())
+  gymId              String                     @unique
+  status             BotSailorIntegrationStatus @default(REQUESTED)
+  phoneE164          String?
+  displayPhoneNumber String?
+  metaPortfolioId    String?
+  wabaId             String?
+  botId              String?
+  webhookTokenHash   String                     @unique
+  webhookTokenPrefix String
+  requestedAt        DateTime                   @default(now())
+  metaAuthorizedAt   DateTime?
+  verifiedAt         DateTime?
+  lastWebhookAt      DateTime?
+  adminNotes         String?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  gym                Gym                        @relation(fields: [gymId], references: [id], onDelete: Cascade)
+
+  @@index([webhookTokenHash])
+  @@index([gymId, status])
 }
 
 model FollowUp {

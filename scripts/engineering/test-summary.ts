@@ -12,6 +12,7 @@ const INTEGRATION_SUITES = [
   "scripts/test-pr6-crm-lifecycle.ts",
   "scripts/test-pr7-clients-dashboard.ts",
   "scripts/test-pr8-e2e-production-readiness.ts",
+  "scripts/test-multi-tenant-saas.ts",
   "scripts/test-chatbot-setup.ts",
   "scripts/test-auth-and-authorization.ts",
   "scripts/test-whatsapp-integration.ts",

@@ -18,9 +18,18 @@ function formatTimeAgo(date: Date): string {
 export async function getBotSailorIntegrationStats(
   gymId: string
 ): Promise<BotSailorIntegrationStats> {
-  const isConfigured = Boolean(process.env.BOTSAILOR_WEBHOOK_SECRET);
+  const integration = await prisma.botSailorIntegration.findUnique({
+    where: { gymId },
+    include: { gym: { select: { slug: true } } },
+  });
+
+  const isConfigured = Boolean(
+    (integration && integration.status === "CONNECTED") || process.env.BOTSAILOR_WEBHOOK_SECRET
+  );
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://gym-chatbot-rho.vercel.app";
-  const webhookUrl = `${baseUrl}/api/webhook/botsailor`;
+  const webhookUrl = integration?.gym.slug
+    ? `${baseUrl}/api/webhook/botsailor?gym=${integration.gym.slug}`
+    : `${baseUrl}/api/webhook/botsailor`;
 
   const events = await prisma.activityEvent.findMany({
     where: {
@@ -108,6 +117,15 @@ export async function getBotSailorIntegrationStats(
   return {
     isConfigured,
     webhookUrl,
+    status: integration?.status,
+    phoneE164: integration?.phoneE164,
+    wabaId: integration?.wabaId,
+    tokenPrefix: integration?.webhookTokenPrefix,
+    verifiedAt: integration?.verifiedAt ? integration.verifiedAt.toISOString() : null,
+    metaAuthorizedAt: integration?.metaAuthorizedAt
+      ? integration.metaAuthorizedAt.toISOString()
+      : null,
+    adminNotes: integration?.adminNotes,
     totalSubmissions: totalSuccess + totalSkipped + totalFailed,
     totalSuccess,
     totalSkipped,

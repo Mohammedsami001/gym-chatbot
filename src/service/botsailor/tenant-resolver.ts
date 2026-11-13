@@ -118,11 +118,27 @@ export async function resolveGym(
       validateBotSailorSecret(providedSecret, bySlugOrId.slug)
     );
 
+    let hasDbTokenMatch = false;
+    if (providedSecret) {
+      const tokenHash = crypto.createHash("sha256").update(providedSecret.trim()).digest("hex");
+      const integration = await prisma.botSailorIntegration.findUnique({
+        where: { gymId: bySlugOrId.id },
+      });
+      if (integration && integration.webhookTokenHash === tokenHash) {
+        hasDbTokenMatch = true;
+      }
+    }
+
     const isUnambiguousSingleTenant =
       authorizedGymSlugs.length === 0 &&
       (await prisma.gym.count({ where: { status: "ACTIVE" } })) === 1;
 
-    if (!isDesignatedGym && !hasGymSpecificSecret && !isUnambiguousSingleTenant) {
+    if (
+      !isDesignatedGym &&
+      !hasGymSpecificSecret &&
+      !hasDbTokenMatch &&
+      !isUnambiguousSingleTenant
+    ) {
       throw new BotSailorIngestionError(
         `Forbidden: Webhook credential is not authorized to submit leads for gym '${targetGymIdentifier}'.`,
         { statusCode: 403 }
@@ -130,6 +146,18 @@ export async function resolveGym(
     }
 
     return bySlugOrId;
+  }
+
+  // Token-based tenant resolution without explicit gym identifier
+  if (providedSecret) {
+    const tokenHash = crypto.createHash("sha256").update(providedSecret.trim()).digest("hex");
+    const integration = await prisma.botSailorIntegration.findUnique({
+      where: { webhookTokenHash: tokenHash },
+      include: { gym: { select: { id: true, name: true, slug: true, status: true } } },
+    });
+    if (integration && integration.gym.status === "ACTIVE") {
+      return integration.gym;
+    }
   }
 
   const defaultSlug = getConfiguredDefaultBotSailorGymSlug();

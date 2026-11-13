@@ -13,6 +13,7 @@ const PROTECTED_PREFIXES = [
   "/trials",
   "/chatbot-setup",
   "/simulator",
+  "/onboarding",
 ];
 
 export function proxy(request: NextRequest) {
@@ -25,7 +26,23 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 2. Protect root dashboard page and subpaths
+  // 2. Super Admin routes: /admin/login is public; all other /admin routes require session
+  if (pathname.startsWith("/admin")) {
+    if (pathname === "/admin/login") {
+      return NextResponse.next();
+    }
+    if (!sessionCookie) {
+      const adminLoginUrl = new URL("/admin/login", request.url);
+      const callbackUrl = `${pathname}${search}`;
+      if (callbackUrl !== "/admin") {
+        adminLoginUrl.searchParams.set("callbackUrl", callbackUrl);
+      }
+      return NextResponse.redirect(adminLoginUrl);
+    }
+    return NextResponse.next();
+  }
+
+  // 3. Protect root dashboard page and subpaths
   const isRootDashboard = pathname === "/";
   const isProtectedSubpath = PROTECTED_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)

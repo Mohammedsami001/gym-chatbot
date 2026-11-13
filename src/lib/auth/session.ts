@@ -15,7 +15,7 @@ export function hashSessionToken(rawToken: string): string {
 
 export interface SessionVerificationResult {
   session: DashboardSession;
-  gym: Gym;
+  gym: Gym | null;
   account: GymAccount;
 }
 
@@ -25,7 +25,7 @@ export interface SessionVerificationResult {
  */
 export async function createSession(params: {
   gymAccountId: string;
-  gymId: string;
+  gymId?: string | null;
   userAgent?: string;
   ipAddress?: string;
 }): Promise<{ sessionToken: string; expiresAt: Date; session: DashboardSession }> {
@@ -39,7 +39,7 @@ export async function createSession(params: {
   const session = await prisma.dashboardSession.create({
     data: {
       gymAccountId,
-      gymId,
+      gymId: gymId ?? null,
       sessionTokenHash,
       expiresAt,
       userAgent: userAgent ? userAgent.substring(0, 500) : null,
@@ -86,8 +86,13 @@ export async function verifySessionToken(
     return null;
   }
 
-  // Verify gym is active
-  if (session.gym.status !== "ACTIVE") {
+  // Verify account is active
+  if (session.account.status !== "ACTIVE") {
+    return null;
+  }
+
+  // Verify gym is active if associated with a gym
+  if (session.gym && session.gym.status !== "ACTIVE") {
     return null;
   }
 
@@ -102,7 +107,7 @@ export async function verifySessionToken(
 
   return {
     session,
-    gym: session.gym,
+    gym: session.gym ?? null,
     account: session.account,
   };
 }

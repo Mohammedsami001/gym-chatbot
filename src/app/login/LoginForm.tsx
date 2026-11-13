@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { loginAction, type LoginActionResult } from "./actions";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -67,6 +68,13 @@ export function LoginForm({ callbackUrl = "/" }: LoginFormProps) {
       >
         {isPending ? "Signing in..." : "Sign in to Dashboard"}
       </Button>
+
+      <div className="pt-2 text-center text-xs text-zinc-500">
+        New gym owner?{" "}
+        <Link href="/register" className="font-semibold text-zinc-950 hover:underline">
+          Register your gym
+        </Link>
+      </div>
     </form>
   );
 }

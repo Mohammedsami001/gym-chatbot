@@ -6,13 +6,16 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Current Implementation State (as of 2026-11-13)
 
-- **Default Branch (`main`)**: `8ef78f0` (includes PR #21 `feat/pr7-clients-crm-dashboard` merged cleanly).
-- **Active Feature Branch**: `feat/pr8-e2e-production-readiness` (branched cleanly from `main` at `8ef78f0`).
+- **Default Branch (`main`)**: `e3df710` (includes PR #22 `feat/pr8-e2e-production-readiness` merged cleanly).
+- **Active Feature Branch**: `feat/multi-tenant-saas-milestone1` (branched cleanly from `main` at `e3df710`).
 - **Core Application Features**:
-  - Multi-tenant dashboard authentication (scrypt + SHA-256 DB sessions + brute-force lockout).
+  - Multi-tenant SaaS transformation: Self-service gym owner registration, unique slug generation, starter questionnaire & plans provisioning, and guided onboarding wizard.
+  - Guided Meta Authorization Lifecycle: 8 explicit lifecycle states (`REQUESTED`, `AWAITING_META_AUTHORIZATION`, `META_AUTHORIZED`, `BOTSAILOR_SETUP`, `TESTING`, `CONNECTED`, `FAILED`, `DISCONNECTED`) with admin notes, audit timestamps, and strict Meta asset ownership protections.
+  - Multi-seat RBAC: `SUPERADMIN`, `OWNER`, and `STAFF` account roles with strict tenant scoping.
+  - Database-driven BotSailor Webhook Routing: Constant-time SHA-256 token hash lookup (`BotSailorIntegration`), zero hardcoded demo fallbacks, and backward compatibility for legacy env secrets.
+  - Platform Super Admin Console (`/admin`): Cross-tenant KPI overview, gym activation/suspension toggles, and BotSailor routing configuration modal with token regeneration.
   - Gym CRM (`/clients`, `/leads/[leadId]`, `/trials`, `/plans`, `/chatbot-setup`, `/preview`, `/settings`) with shadcn/ui components, 360° slide-over client detail drawer, multi-criteria filtering, and follow-up management.
   - Dual WhatsApp ingestion: Meta Cloud API webhook + conversation state machine (`/api/webhook/whatsapp`) and BotSailor multi-source webhook ingestion (`/api/webhook/botsailor`) with conversational trial booking, session lifecycle, and idempotency/retry protections.
-  - Full End-to-End Integration Test Suite verifying Scenarios A through J against real database fixtures.
 
 ## Completed Work
 
@@ -131,11 +134,14 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Last Successful Verification
 
-- **PR8 — End-to-End Testing, Production Readiness & System Verification (`2026-11-13` on `feat/pr8-e2e-production-readiness`)**:
+- **Multi-Tenant SaaS Transformation — Milestone 1 (`2026-11-13` on `feat/multi-tenant-saas-milestone1`)**:
   - `npm run pr-check`: All 11 gates passed (Format check, Architecture boundaries, Code health, Docs check, DB safety, TypeScript, ESLint, Prisma validate, Offline unit tests, Production dependency audit, Production Next.js build).
-  - Integration suite: `scripts/test-pr8-e2e-production-readiness.ts` (all 10 scenarios passed).
-  - Offline unit tests: `scripts/unit-tests.ts` (all 22 unit tests passed).
+  - Integration suite: `scripts/test-multi-tenant-saas.ts` (all 6 multi-tenant scenarios passed cleanly).
+  - Offline unit tests: `scripts/unit-tests.ts` (all 23 unit tests passed).
+  - Neon PostgreSQL migration: `20261113160000_multi_tenant_saas_foundation` applied.
+  - Backfill script: `scripts/backfill-saas-integration.ts` executed.
+  - Super Admin provisioned: `scripts/provision-superadmin.ts` (`admin@gymflow.com`).
 
 ## Next Recommended Task
 
-- Review `git status` and `git diff`, present PR8 completion report to user, wait for approval, commit and push `feat/pr8-e2e-production-readiness`.
+- Present Multi-Tenant SaaS Milestone 1 completion summary to the user, commit, push, and open PR.
