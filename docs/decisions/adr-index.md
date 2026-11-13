@@ -14,6 +14,7 @@
 |         [0008](./architecture-decisions/0008-webhook-idempotency-retry-and-recovery.md)         | Persistent Webhook Idempotency, Bounded Retries & Staff Recovery      | Accepted |          2026-11-11          | **New Decision** (PR5 Webhook Reliability)                                              |
 | [0009](./architecture-decisions/0009-crm-lifecycle-enquiry-progress-and-followup-management.md) | CRM Lead Lifecycle, Monotonic Enquiry Progress & Follow-up Management | Accepted |          2026-11-13          | **New Decision** (PR6 CRM Lifecycle & Follow-up)                                        |
 |        [0010](./architecture-decisions/0010-clients-crm-dashboard-experience.md)         | Complete Clients CRM Dashboard & Management Experience                | Accepted |          2026-11-13          | **New Decision** (PR7 Clients CRM Dashboard Experience)                                 |
+| [0011](./architecture-decisions/0011-e2e-testing-production-readiness-and-stabilisation.md) | End-to-End Testing, Production Readiness & System Verification        | Accepted |          2026-11-13          | **New Decision** (PR8 End-to-End Testing & Production Readiness)                         |
 
 ## Creating New ADRs
 
