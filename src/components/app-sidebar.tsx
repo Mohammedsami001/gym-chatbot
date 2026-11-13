@@ -3,13 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  Users,
-  Settings,
-  Smartphone,
-  Dumbbell,
-} from "lucide-react";
+import { LayoutDashboard, Users, Settings, Smartphone, Dumbbell } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -82,20 +76,20 @@ export function AppSidebar({
     <Sidebar collapsible="icon" className="border-r border-sidebar-border bg-white" {...props}>
       <SidebarHeader className="border-b border-sidebar-border px-3 py-3">
         <Link href="/" className="flex items-center gap-2.5 px-1 focus:outline-none group">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-white transition group-hover:bg-zinc-800">
-            <Dumbbell className="h-4 w-4 text-white" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-white transition group-hover:bg-zinc-800">
+            <Dumbbell className="h-5 w-5 text-white" />
           </div>
-          <div className="grid flex-1 text-left text-xs leading-tight group-data-[collapsible=icon]:hidden">
-            <span className="truncate font-semibold tracking-tight text-zinc-950 text-sm">
+          <div className="grid flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+            <span className="truncate font-bold tracking-tight text-zinc-950 text-base">
               GymFlow
             </span>
-            <span className="truncate text-xs text-zinc-400 font-medium">{gym.name}</span>
+            <span className="truncate text-xs text-zinc-500 font-medium">{gym.name}</span>
           </div>
         </Link>
       </SidebarHeader>
 
       <SidebarContent className="px-2 py-3">
-        <SidebarMenu className="gap-1">
+        <SidebarMenu className="gap-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -104,14 +98,14 @@ export function AppSidebar({
                   asChild
                   isActive={item.isActive}
                   tooltip={item.title}
-                  className={`font-medium text-xs transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 ${
+                  className={`h-9 px-3 text-sm font-medium transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:hover:bg-zinc-800 dark:hover:text-zinc-50 ${
                     item.isActive
-                      ? "text-zinc-950 font-semibold bg-transparent dark:text-zinc-100"
-                      : "text-zinc-600 dark:text-zinc-400 bg-transparent"
+                      ? "text-zinc-950 font-semibold bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-100"
+                      : "text-zinc-600 dark:text-zinc-400"
                   }`}
                 >
-                  <Link href={item.url} prefetch={true}>
-                    <Icon className="h-4 w-4" />
+                  <Link href={item.url} prefetch={true} className="flex items-center gap-2.5">
+                    <Icon className="h-4.5 w-4.5 shrink-0" />
                     <span>{item.title}</span>
                   </Link>
                 </SidebarMenuButton>
