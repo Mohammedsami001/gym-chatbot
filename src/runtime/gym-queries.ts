@@ -12,10 +12,12 @@ import {
   listTrialRequestsForGym as listTrialRequestsForGymRaw,
   getTrialMetricsForGym as getTrialMetricsForGymRaw,
   getGymSettingsData as getGymSettingsDataRaw,
+  getClientsSummaryMetricsForGym as getClientsSummaryMetricsForGymRaw,
   findLeadForGym,
   findMembershipPlanForGym,
   findTrialRequestForGym,
   extractFitnessGoal,
+  extractMembershipPreference,
   parsePlanFeatures,
 } from "@/lib/gym-data";
 
@@ -30,11 +32,13 @@ export const getMembershipPlanMetricsForGym = cache(getMembershipPlanMetricsForG
 export const listTrialRequestsForGym = cache(listTrialRequestsForGymRaw);
 export const getTrialMetricsForGym = cache(getTrialMetricsForGymRaw);
 export const getGymSettingsData = cache(getGymSettingsDataRaw);
+export const getClientsSummaryMetricsForGym = cache(getClientsSummaryMetricsForGymRaw);
 
 export {
   findLeadForGym,
   findMembershipPlanForGym,
   findTrialRequestForGym,
   extractFitnessGoal,
+  extractMembershipPreference,
   parsePlanFeatures,
 };

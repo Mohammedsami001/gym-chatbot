@@ -100,6 +100,77 @@ export function extractGoalFromSessionList(
 }
 
 /**
+ * Extracts membership preference from a session (or ordered list of sessions, newest first),
+ * falling back to converted plan or timeline activities.
+ */
+export function extractMembershipPreferenceFromSessionList(
+  sessionOrSessions?:
+    { answers?: ProfileAnswerInput[] } | Array<{ answers?: ProfileAnswerInput[] }> | null,
+  activities?: ProfileActivityInput[] | null,
+  convertedPlanName?: string | null
+): string {
+  if (convertedPlanName && convertedPlanName.trim()) {
+    return convertedPlanName.trim();
+  }
+
+  const sessionList = Array.isArray(sessionOrSessions)
+    ? sessionOrSessions
+    : sessionOrSessions
+      ? [sessionOrSessions]
+      : [];
+
+  const planAnswer = findAnswerAcrossSessions(sessionList, (rawKey) => {
+    const key = rawKey.toLowerCase();
+    return (
+      key === "plan" ||
+      key === "membership" ||
+      key === "membership_plan" ||
+      key === "membershipplan" ||
+      key === "membership_preference" ||
+      key === "package" ||
+      key.includes("plan") ||
+      key.includes("membership")
+    );
+  });
+
+  if (planAnswer && planAnswer.value !== null && planAnswer.value !== undefined) {
+    if (typeof planAnswer.value === "string" && planAnswer.value.trim()) {
+      return planAnswer.value.trim();
+    }
+    if (typeof planAnswer.value === "object" && planAnswer.value !== null) {
+      const obj = planAnswer.value as Record<string, unknown>;
+      if (typeof obj.name === "string" && obj.name.trim()) return obj.name.trim();
+      if (typeof obj.plan === "string" && obj.plan.trim()) return obj.plan.trim();
+      if (typeof obj.label === "string" && obj.label.trim()) return obj.label.trim();
+      if (typeof obj.value === "string" && obj.value.trim()) return obj.value.trim();
+    }
+    return String(planAnswer.value).trim();
+  }
+
+  if (activities && activities.length > 0) {
+    for (const act of activities) {
+      if (act.metadata && typeof act.metadata === "object") {
+        const meta = act.metadata as Record<string, unknown>;
+        if (typeof meta.planName === "string" && meta.planName.trim()) {
+          return meta.planName.trim();
+        }
+        if (typeof meta.membershipPreference === "string" && meta.membershipPreference.trim()) {
+          return meta.membershipPreference.trim();
+        }
+      }
+      if (act.description && act.description.toLowerCase().includes("membership")) {
+        const match = act.description.match(/plan[:\s]+(["']?)([^"'\n.,]+)\1/i);
+        if (match && match[2]?.trim()) {
+          return match[2].trim();
+        }
+      }
+    }
+  }
+
+  return "Not specified";
+}
+
+/**
  * Canonical profile display resolver shared across /clients and /leads/[leadId].
  * Precedence:
  * 1. Verified current AnswerHistory answers (newest session first across sessions)

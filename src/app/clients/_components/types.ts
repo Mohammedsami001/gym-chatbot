@@ -32,6 +32,47 @@ export interface SerializedTrial {
   createdAt: string;
 }
 
+export interface SerializedEnquirySession {
+  id: string;
+  status: string;
+  startedAt: string;
+  formattedStartedAt: string;
+  completedAt: string | null;
+  abandonedAt: string | null;
+  lastCustomerActivityAt: string | null;
+  formattedLastActivity: string | null;
+  answers: SerializedAnswer[];
+}
+
+export interface SerializedActivity {
+  id: string;
+  type: string;
+  description: string;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  formattedCreatedAt: string;
+}
+
+export interface SerializedFollowUp {
+  id: string;
+  status: FollowUpStatusType;
+  scheduledAt: string | null;
+  formattedScheduledAt: string | null;
+  completedAt: string | null;
+  formattedCompletedAt: string | null;
+  notes: string | null;
+  createdAt: string;
+  isAutomatic?: boolean;
+}
+
+export interface SerializedPlan {
+  id: string;
+  name: string;
+  price: number;
+  durationLabel: string;
+  currency: string;
+}
+
 export interface SerializedClient {
   id: string;
   status: LeadStatusType;
@@ -55,16 +96,16 @@ export interface SerializedClient {
     gender: string | null;
   };
   fitnessGoal: string;
+  membershipPreference: string;
+  lastCustomerActivityAt: string | null;
+  formattedLastActivity: string;
+  convertedPlan: SerializedPlan | null;
   latestTrial: SerializedTrial | null;
+  trials: SerializedTrial[];
   answers: SerializedAnswer[];
-}
-
-export interface SerializedPlan {
-  id: string;
-  name: string;
-  price: number;
-  durationLabel: string;
-  currency: string;
+  enquirySessions: SerializedEnquirySession[];
+  activities: SerializedActivity[];
+  followUps: SerializedFollowUp[];
 }
 
 export const CLIENT_STATUS_LABELS: Record<LeadStatusType, string> = {
@@ -92,6 +133,12 @@ export const CLIENT_TRIAL_STATUS_LABELS: Record<TrialStatusType, string> = {
   COMPLETED: "Completed",
   DECLINED: "Declined",
   NO_SHOW: "No Show",
+};
+
+export const FOLLOW_UP_STATUS_LABELS: Record<FollowUpStatusType, string> = {
+  PENDING: "Pending",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
 };
 
 export function formatClientGender(gender: string | null): string | null {

@@ -81,11 +81,28 @@ This file serves as persistent session memory across AI-assisted engineering ses
       - Dedicated `<LeadFollowUpCard />` component ([`LeadFollowUpCard.tsx`](src/app/leads/[leadId]/_components/LeadFollowUpCard.tsx), 433 lines) for scheduling, note editing, completion, and chronological history.
       - Integrated enquiry progress badges and follow-up alerts in `/clients` table and client detail sheet ([`ClientsListTable.tsx`](src/app/clients/_components/ClientsListTable.tsx), [`ClientDetailSheet.tsx`](src/app/clients/_components/ClientDetailSheet.tsx), [`page.tsx`](src/app/clients/page.tsx)), plus lead detail header and cards ([`LeadDetailClient.tsx`](src/app/leads/[leadId]/LeadDetailClient.tsx), [`page.tsx`](src/app/leads/[leadId]/page.tsx)).
     - Authored [ADR-0009](docs/decisions/architecture-decisions/0009-crm-lifecycle-enquiry-progress-and-followup-management.md), updated `feature_list.json` (`FEAT-CRM-LIFECYCLE-AND-FOLLOWUP`), added 20 unit tests in [`scripts/unit-tests.ts`](scripts/unit-tests.ts), and authored comprehensive 24-scenario integration suite in [`scripts/test-pr6-crm-lifecycle.ts`](scripts/test-pr6-crm-lifecycle.ts).
+14. **PR7 — Complete Clients CRM Dashboard & Management Experience (`feat/pr7-clients-crm-dashboard`, `2026-11-13`)**:
+    - Decomposed oversized `ClientsTable.tsx` (previously `501` lines) into modular sub-components under `src/app/clients/_components/` while strictly enforcing standard shadcn/ui primitives (`Table`, `Sheet`, `Dialog`, `Tabs`, `DropdownMenu`, `Select`, `Badge`, `Button`, `Input`, `Textarea`, `Card`, `Skeleton`), reducing `ClientsTable.tsx` to `273` lines:
+      - [`ClientsSummaryCards.tsx`](src/app/clients/_components/ClientsSummaryCards.tsx) (`105` lines): 5 compact KPI metrics (Total Enquiries, Active Pipeline, Free Trials, Converted Members, Follow-ups Due) with interactive status filtering.
+      - [`ClientsFilterToolbar.tsx`](src/app/clients/_components/ClientsFilterToolbar.tsx) (`185` lines): Multi-criteria filtering (Free-text search, Lead Status, Priority, Follow-up requirement, Sort Order) and filter reset.
+      - [`ClientsPagination.tsx`](src/app/clients/_components/ClientsPagination.tsx) (`86` lines): Configurable rows per page (10, 25, 50, 100), count indicator, and previous/next page navigation.
+      - [`ClientsListTable.tsx`](src/app/clients/_components/ClientsListTable.tsx) (`245` lines): Extended columns for Customer Name (with initials avatar), WhatsApp Phone, Demographics, Goal & Plan Preference, Lead Status, Priority, Follow-up Status, Last Activity, and Actions.
+      - [`ClientDetailSheet.tsx`](src/app/clients/_components/ClientDetailSheet.tsx) (`366` lines): 360° slide-over customer context organized into four tabs: `Overview`, `Journey` ([`SheetSessionsSection.tsx`](src/app/clients/_components/SheetSessionsSection.tsx)), `Follow-ups` ([`SheetFollowUpSection.tsx`](src/app/clients/_components/SheetFollowUpSection.tsx)), and `Timeline` ([`SheetTimelineSection.tsx`](src/app/clients/_components/SheetTimelineSection.tsx)).
+      - Custom hooks [`useClientFilters.ts`](src/app/clients/_components/useClientFilters.ts) (`176` lines) and [`useClientDialogs.ts`](src/app/clients/_components/useClientDialogs.ts) (`275` lines).
+    - Enhanced queries & data helpers:
+      - Extended `listLeadsForGym` in [`src/lib/gym-data.ts`](src/lib/gym-data.ts) to pre-fetch `trialRequests` (up to 5), `activities` (up to 25), `enquirySessions` (up to 5 with answers), `followUps` (up to 5), and `convertedPlan` within generational tenant cache (`gym-leads`), eliminating secondary round-trips when viewing drawer details.
+      - Added `extractMembershipPreference` and `extractMembershipPreferenceFromSessionList` in [`src/service/leads/profile-resolver.ts`](src/service/leads/profile-resolver.ts) prioritizing converted plans, questionnaire answers, and activity descriptions.
+      - Added `getClientsSummaryMetricsForGym` in [`src/lib/gym-data.ts`](src/lib/gym-data.ts) and [`src/runtime/gym-queries.ts`](src/runtime/gym-queries.ts).
+    - Testing & Verification:
+      - Authored [`scripts/test-pr7-clients-dashboard.ts`](scripts/test-pr7-clients-dashboard.ts) covering all 9 integration test suites (data extraction, metrics calculation, demographic/preference resolution, multi-criteria filtering, sorting, pagination slicing, follow-up mutations, strict tenant isolation, and synthetic test teardown).
+      - Added offline unit test case 21 in [`scripts/unit-tests.ts`](scripts/unit-tests.ts).
+      - Executed `npm run pr-check` passing all 11 gates.
+    - Authored [ADR-0010](docs/decisions/architecture-decisions/0010-clients-crm-dashboard-experience.md), registered in [`adr-index.md`](docs/decisions/adr-index.md), and updated [`feature_list.json`](feature_list.json).
 
 ## Known Issues & Active Technical Debt Queue
 
-- **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused `package.json` dependencies (`@neondatabase/serverless`, `server-only`) and `4` unused shadcn/ui primitives.
-- **Seed-Dependent Legacy Integration Scripts**: `7` older scripts (`test-chatbot-setup`, `test-auth-and-authorization`, `test-whatsapp-integration`, `test-conversation-engine`, `test-lead-actions`, `test-trial-actions`, `test-plan-actions`) require demo gym rows (`apex-fitness` from `prisma/seed.ts`) on a dedicated seeded test branch; self-seeding PR/isolation suites (`8` scripts) pass standalone.
+- **Remaining Medium/Large Legacy Files**: Non-blocking `[LARGE_FILE]` warnings remain (`500`–`732` lines) in `src/app/trials/TrialsTable.tsx` and legacy `src/lib/` files, alongside warning-level unused `package.json` dependencies (`@neondatabase/serverless`, `server-only`) and `3` unused shadcn/ui primitives.
+- **Seed-Dependent Legacy Integration Scripts**: `7` older scripts (`test-chatbot-setup`, `test-auth-and-authorization`, `test-whatsapp-integration`, `test-conversation-engine`, `test-lead-actions`, `test-trial-actions`, `test-plan-actions`) require demo gym rows (`apex-fitness` from `prisma/seed.ts`) on a dedicated seeded test branch; self-seeding PR/isolation suites (`9` scripts) pass standalone.
 - **Local CLI Constraints**: `gh` (GitHub CLI) and `rg` (ripgrep) are not installed in this environment.
 
 ## Important Discoveries
@@ -96,11 +113,11 @@ This file serves as persistent session memory across AI-assisted engineering ses
 
 ## Last Successful Verification
 
-- **PR6 — CRM Business Logic, Lead Lifecycle & Follow-up Management (`2026-11-13` on `feat/pr6-crm-business-logic`)**:
-  - `npm run pr-check`: Executed covering format, architecture boundaries, code health, docs check, DB safety, tsc, eslint, prisma validate, unit tests, audit, and next build.
-  - Integration suites: `test-pr6-crm-lifecycle.ts` (all 24 test scenarios passed), `test-pr1-1-data-integrity.ts`, `test-pr2-1-phone-extraction.ts`, `test-pr2-event-sources.ts`, `test-pr3-customer-data-integrity.ts`, `test-pr4-session-lifecycle.ts`, `test-pr5-webhook-reliability.ts`.
-  - Offline unit tests: `scripts/unit-tests.ts` (all 20 tests passed).
+- **PR7 — Complete Clients CRM Dashboard & Management Experience (`2026-11-13` on `feat/pr7-clients-crm-dashboard`)**:
+  - `npm run pr-check`: All 11 gates passed (Format check, Architecture boundaries, Code health, Docs check, DB safety, TypeScript, ESLint, Prisma validate, Offline unit tests, Production dependency audit, Production Next.js build).
+  - Integration suite: `scripts/test-pr7-clients-dashboard.ts` (all 9 test suites passed).
+  - Offline unit tests: `scripts/unit-tests.ts` (all 21 unit tests passed).
 
 ## Next Recommended Task
 
-- Review `git diff main...HEAD`, verify PR6 readiness, push `feat/pr6-crm-business-logic`, open a PR against `main`, and proceed with PR7 (Webhook Failure Recovery Dashboard UI on `/settings`).
+- Review `git diff main...HEAD`, verify PR7 readiness with the user, wait for approval, commit and push `feat/pr7-clients-crm-dashboard`.

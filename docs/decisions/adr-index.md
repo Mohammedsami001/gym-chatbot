@@ -13,6 +13,7 @@
 |       [0007](./architecture-decisions/0007-enquiry-session-lifecycle-and-abandonment.md)        | Enquiry Session Lifecycle & Dual 24-Hour Abandonment Strategy         | Accepted |          2026-11-11          | **New Decision** (PR4 Session Lifecycle)                                                |
 |         [0008](./architecture-decisions/0008-webhook-idempotency-retry-and-recovery.md)         | Persistent Webhook Idempotency, Bounded Retries & Staff Recovery      | Accepted |          2026-11-11          | **New Decision** (PR5 Webhook Reliability)                                              |
 | [0009](./architecture-decisions/0009-crm-lifecycle-enquiry-progress-and-followup-management.md) | CRM Lead Lifecycle, Monotonic Enquiry Progress & Follow-up Management | Accepted |          2026-11-13          | **New Decision** (PR6 CRM Lifecycle & Follow-up)                                        |
+|        [0010](./architecture-decisions/0010-clients-crm-dashboard-experience.md)         | Complete Clients CRM Dashboard & Management Experience                | Accepted |          2026-11-13          | **New Decision** (PR7 Clients CRM Dashboard Experience)                                 |
 
 ## Creating New ADRs
 
