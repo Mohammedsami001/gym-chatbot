@@ -1,10 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  Avatar,
-  AvatarFallback,
-} from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,42 +48,42 @@ export function NavUser({
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:bg-zinc-100"
+              className="h-12 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:bg-zinc-100"
             >
-              <Avatar className="h-8 w-8 rounded-lg border border-zinc-200">
+              <Avatar className="h-9 w-9 rounded-lg border border-zinc-200">
                 <AvatarFallback className="rounded-lg bg-zinc-950 font-bold text-white text-xs">
                   {initials}
                 </AvatarFallback>
               </Avatar>
-              <div className="grid flex-1 text-left text-xs leading-tight">
-                <span className="truncate font-semibold text-zinc-950">{user.name}</span>
-                <span className="truncate text-[11px] text-zinc-500">{user.email}</span>
+              <div className="grid flex-1 text-left leading-tight">
+                <span className="truncate font-semibold text-zinc-950 text-sm">{user.name}</span>
+                <span className="truncate text-xs text-zinc-500 font-normal">{user.email}</span>
               </div>
-              <ChevronsUpDown className="ml-auto size-3.5 text-zinc-400" />
+              <ChevronsUpDown className="ml-auto size-4 text-zinc-400" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            className="w-56 rounded-lg border-zinc-200 bg-white"
+            className="w-60 rounded-lg border-zinc-200 bg-white p-1"
             side={isMobile ? "bottom" : "right"}
             align="end"
             sideOffset={4}
           >
             <DropdownMenuLabel className="p-0 font-normal">
-              <div className="flex items-center gap-2 px-2 py-2 text-left text-xs">
-                <Avatar className="h-8 w-8 rounded-lg">
+              <div className="flex items-center gap-2.5 px-2.5 py-2 text-left">
+                <Avatar className="h-9 w-9 rounded-lg">
                   <AvatarFallback className="rounded-lg bg-zinc-950 text-white font-bold text-xs">
                     {initials}
                   </AvatarFallback>
                 </Avatar>
-                <div className="grid flex-1 text-left text-xs leading-tight">
-                  <span className="truncate font-semibold text-zinc-950">{user.name}</span>
-                  <span className="truncate text-[11px] text-zinc-500">{user.email}</span>
+                <div className="grid flex-1 text-left leading-tight">
+                  <span className="truncate font-semibold text-zinc-950 text-sm">{user.name}</span>
+                  <span className="truncate text-xs text-zinc-500">{user.email}</span>
                 </div>
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <div className="px-2 py-1 text-[11px] text-zinc-400 flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-zinc-500" />
+            <div className="px-2.5 py-1.5 text-xs text-zinc-600 flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-zinc-500" />
               <span>Role: {user.role || "Gym Owner"}</span>
             </div>
             <DropdownMenuSeparator />
@@ -97,9 +94,9 @@ export function NavUser({
                 });
               }}
               disabled={isLoggingOut}
-              className="cursor-pointer text-xs text-zinc-700 hover:text-zinc-950 focus:text-zinc-950"
+              className="cursor-pointer text-sm text-zinc-700 hover:text-zinc-950 focus:text-zinc-950 py-2"
             >
-              <LogOut className="h-3.5 w-3.5 mr-1.5" />
+              <LogOut className="h-4 w-4 mr-2" />
               <span>{isLoggingOut ? "Signing out..." : "Sign Out"}</span>
             </DropdownMenuItem>
           </DropdownMenuContent>

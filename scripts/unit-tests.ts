@@ -42,6 +42,7 @@ import { sendWhatsAppCloudApiMessage } from "../src/lib/whatsapp/adapter";
 import { sanitizeLogContext } from "../src/service/providers";
 import {
   extractGoalFromSessionList,
+  extractMembershipPreferenceFromSessionList,
   resolveCustomerProfileDisplay,
 } from "../src/service/leads/profile-resolver";
 import { isSessionInactivityExpired } from "../src/service/sessions/lifecycle";
@@ -799,6 +800,45 @@ test("Follow-up eligibility correctly exempts converted, completed, and trial le
     }),
     false
   );
+});
+
+test("extractMembershipPreferenceFromSessionList extracts plans from converted plans, questionnaire answers, or activities with clean fallbacks", () => {
+  // 1. Converted plan takes precedence
+  assert.equal(
+    extractMembershipPreferenceFromSessionList(
+      [{ answers: [{ questionKey: "plan", value: "Monthly Basic" }] }],
+      null,
+      "Annual Pro Pass"
+    ),
+    "Annual Pro Pass"
+  );
+
+  // 2. Extracts from session answers (object or string)
+  assert.equal(
+    extractMembershipPreferenceFromSessionList([
+      { answers: [{ questionKey: "membership_plan", value: "Quarterly Flex" }] },
+    ]),
+    "Quarterly Flex"
+  );
+
+  assert.equal(
+    extractMembershipPreferenceFromSessionList([
+      { answers: [{ questionKey: "plan", value: { name: "6 Months Unlimited" } }] },
+    ]),
+    "6 Months Unlimited"
+  );
+
+  // 3. Fallback to activity metadata or description
+  assert.equal(
+    extractMembershipPreferenceFromSessionList(
+      [],
+      [{ description: "Customer explored membership plan: 'Weekend Warrior'", metadata: null }]
+    ),
+    "Weekend Warrior"
+  );
+
+  // 4. Default when no plan is indicated
+  assert.equal(extractMembershipPreferenceFromSessionList([], []), "Not specified");
 });
 
 async function main() {

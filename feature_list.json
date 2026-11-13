@@ -264,6 +264,32 @@
       "knownLimitations": []
     },
     {
+      "id": "FEAT-CLIENTS-CRM-DASHBOARD",
+      "name": "Complete Clients CRM Dashboard & Management Experience",
+      "category": "product",
+      "description": "Production-ready Clients CRM management dashboard using shadcn/ui components: top KPI summary metrics, multi-criteria filtering (status, priority, follow-up, search), sorting, pagination, extended table columns (demographics, goal, plan preference, last activity, follow-up status), and 360° slide-over customer context sheet embedding enquiry sessions, questionnaire history, activity audit timeline, and interactive follow-up actions.",
+      "status": "verified",
+      "acceptanceCriteria": [
+        "Clients table displays real database records with customer name, phone, age, gender, goal, membership preference, lead status, priority, follow-up status, last activity, and created date",
+        "Top CRM summary cards display dynamic pipeline counts (total, active pipeline, trials, converted, follow-ups due) with one-click status filtering",
+        "Toolbar supports multi-criteria dropdown filtering (status, priority, follow-up), full-text search, column sorting, filter reset, and clean pagination",
+        "Slide-over 360° sheet provides tabbed navigation for Overview, historical Enquiry Sessions with answers, interactive Follow-up scheduling/completion, and chronological ActivityEvent audit timeline",
+        "All UI components strictly adhere to standard shadcn/ui primitives and maintain <= 500 lines per file across all source files under src/",
+        "Strict tenant isolation is preserved across all page loads, queries, and server actions"
+      ],
+      "docs": [
+        "docs/decisions/architecture-decisions/0010-clients-crm-dashboard-experience.md",
+        "docs/architecture/application-architecture.md"
+      ],
+      "tests": ["scripts/test-pr7-clients-dashboard.ts", "scripts/unit-tests.ts"],
+      "dependencies": [
+        "FEAT-LEAD-LIFECYCLE",
+        "FEAT-ENQUIRY-SESSION-LIFECYCLE",
+        "FEAT-CRM-LIFECYCLE-AND-FOLLOWUP"
+      ],
+      "knownLimitations": []
+    },
+    {
       "id": "HARNESS-STAGE-0",
       "name": "Stage 0: Baseline Repository Audit & Gap Analysis",
       "category": "harness",

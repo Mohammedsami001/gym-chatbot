@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { getOrSetTenantCache, invalidateTenantCache } from "@/lib/cache/tenant-cache";
-import { extractGoalFromSessionList } from "@/service/leads/profile-resolver";
+import {
+  extractGoalFromSessionList,
+  extractMembershipPreferenceFromSessionList,
+} from "@/service/leads/profile-resolver";
 
 /**
  * Server-side data access for gym-owned records with multi-tenant caching.
@@ -39,13 +42,14 @@ export async function listLeadsForGym(gymId: string) {
         where: { gymId },
         include: {
           customer: true,
+          convertedPlan: true,
           trialRequests: {
             orderBy: { createdAt: "desc" },
-            take: 1,
+            take: 5,
           },
           activities: {
             orderBy: { createdAt: "desc" },
-            take: 10,
+            take: 25,
           },
           enquirySessions: {
             orderBy: { startedAt: "desc" },
@@ -55,6 +59,10 @@ export async function listLeadsForGym(gymId: string) {
                 where: { isCurrent: true },
               },
             },
+          },
+          followUps: {
+            orderBy: { createdAt: "desc" },
+            take: 5,
           },
         },
         orderBy: { updatedAt: "desc" },
@@ -320,6 +328,92 @@ export function extractFitnessGoal(
   }> | null
 ): string {
   return extractGoalFromSessionList(sessionOrSessions, activities);
+}
+
+export function extractMembershipPreference(
+  sessionOrSessions?:
+    | {
+        answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
+      }
+    | Array<{
+        answers?: Array<{ questionKey: string; value: unknown; isCurrent?: boolean }>;
+      }>
+    | null,
+  activities?: Array<{
+    description?: string | null;
+    metadata?: unknown;
+    createdAt?: Date | string;
+  }> | null,
+  convertedPlanName?: string | null
+): string {
+  return extractMembershipPreferenceFromSessionList(
+    sessionOrSessions,
+    activities,
+    convertedPlanName
+  );
+}
+
+export interface ClientsSummaryMetrics {
+  totalClients: number;
+  activePipeline: number;
+  trialBooked: number;
+  converted: number;
+  lost: number;
+  followUpsDue: number;
+  highPriority: number;
+}
+
+export async function getClientsSummaryMetricsForGym(gymId: string): Promise<ClientsSummaryMetrics> {
+  return getOrSetTenantCache(
+    gymId,
+    "clients-metrics",
+    async () => {
+      const [
+        totalClients,
+        newLeads,
+        interestedLeads,
+        trialBooked,
+        converted,
+        lost,
+        followUpsDue,
+        highPriority,
+      ] = await Promise.all([
+        prisma.lead.count({ where: { gymId } }),
+        prisma.lead.count({ where: { gymId, status: "NEW" } }),
+        prisma.lead.count({ where: { gymId, status: "INTERESTED" } }),
+        prisma.lead.count({ where: { gymId, status: "TRIAL_BOOKED" } }),
+        prisma.lead.count({ where: { gymId, status: "CONVERTED" } }),
+        prisma.lead.count({ where: { gymId, status: "LOST" } }),
+        prisma.lead.count({
+          where: {
+            gymId,
+            followUpRequired: true,
+            followUpStatus: "PENDING",
+          },
+        }),
+        prisma.lead.count({
+          where: {
+            gymId,
+            OR: [
+              { priorityOverride: "HIGH" },
+              { priorityOverride: null, calculatedPriority: "HIGH" },
+            ],
+          },
+        }),
+      ]);
+
+      return {
+        totalClients,
+        activePipeline: newLeads + interestedLeads,
+        trialBooked,
+        converted,
+        lost,
+        followUpsDue,
+        highPriority,
+      };
+    },
+    { ttlMs: 30_000, tags: ["gym-leads", "gym-overview"] }
+  );
 }
 
 export async function findLeadForGym(gymId: string, leadId: string) {

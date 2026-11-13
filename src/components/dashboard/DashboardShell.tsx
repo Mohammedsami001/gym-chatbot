@@ -3,11 +3,7 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
-import {
-  SidebarInset,
-  SidebarProvider,
-  SidebarTrigger,
-} from "@/components/ui/sidebar";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -79,12 +75,15 @@ export function DashboardShell({
       <SidebarInset className="bg-zinc-50/40 text-zinc-950 min-w-0">
         <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-4 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 sticky top-0 z-10">
           <div className="flex items-center gap-2">
-            <SidebarTrigger className="-ml-1 text-zinc-600 hover:text-zinc-950" />
+            <SidebarTrigger className="-ml-1 text-zinc-600 hover:text-zinc-950 size-8" />
             <Separator orientation="vertical" className="mr-2 h-4 bg-zinc-200" />
             <Breadcrumb>
               <BreadcrumbList>
                 <BreadcrumbItem>
-                  <BreadcrumbLink href="/" className="text-zinc-500 hover:text-zinc-950 text-xs">
+                  <BreadcrumbLink
+                    href="/"
+                    className="text-zinc-500 hover:text-zinc-950 text-sm font-medium"
+                  >
                     GymFlow
                   </BreadcrumbLink>
                 </BreadcrumbItem>
@@ -96,15 +95,15 @@ export function DashboardShell({
                         sectionTitle === "Clients"
                           ? "/clients"
                           : sectionTitle === "Settings"
-                          ? "/settings"
-                          : "/"
+                            ? "/settings"
+                            : "/"
                       }
-                      className="text-zinc-500 hover:text-zinc-950 text-xs"
+                      className="text-zinc-500 hover:text-zinc-950 text-sm font-medium"
                     >
                       {sectionTitle}
                     </BreadcrumbLink>
                   ) : (
-                    <BreadcrumbPage className="font-semibold text-zinc-950 text-xs">
+                    <BreadcrumbPage className="font-semibold text-zinc-950 text-sm">
                       {sectionTitle}
                     </BreadcrumbPage>
                   )}
@@ -113,7 +112,7 @@ export function DashboardShell({
                   <>
                     <BreadcrumbSeparator />
                     <BreadcrumbItem>
-                      <BreadcrumbPage className="font-semibold text-zinc-950 text-xs">
+                      <BreadcrumbPage className="font-semibold text-zinc-950 text-sm">
                         {subSection}
                       </BreadcrumbPage>
                     </BreadcrumbItem>
@@ -124,7 +123,10 @@ export function DashboardShell({
           </div>
 
           <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-[10px] font-mono border-zinc-200 text-zinc-600 hidden sm:inline-flex">
+            <Badge
+              variant="outline"
+              className="text-xs font-mono border-zinc-200 text-zinc-700 hidden sm:inline-flex py-0.5 px-2.5"
+            >
               {gym.name}
             </Badge>
           </div>
